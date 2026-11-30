@@ -164,7 +164,15 @@ func Open(ctx context.Context, dsn, masterKey string, config Config) (*Store, er
 			return nil, err
 		}
 	}
-	defaults := []domain.Endpoint{{ID: "openai-official", Name: "OpenAI official", Provider: "openai", BaseURL: "https://api.openai.com", AuthMode: "bearer", Enabled: true, Models: []string{}}, {ID: "anthropic-official", Name: "Anthropic official", Provider: "anthropic", BaseURL: "https://api.anthropic.com", AuthMode: "x-api-key", Enabled: true, Models: []string{}}}
+	// The official upstreams are seeded once and never overwritten, so an
+	// operator's edits, or a row an operator created under one of these IDs,
+	// survive restarts. DeepSeek's endpoint is its vendor preset; the empty
+	// allowlist admits only DeepSeek models.
+	defaults := []domain.Endpoint{
+		{ID: "openai-official", Name: "OpenAI official", Provider: "openai", BaseURL: "https://api.openai.com", AuthMode: "bearer", Enabled: true, Models: []string{}},
+		{ID: "anthropic-official", Name: "Anthropic official", Provider: "anthropic", BaseURL: "https://api.anthropic.com", AuthMode: "x-api-key", Enabled: true, Models: []string{}},
+		{ID: domain.DeepSeekEndpointID, Name: "DeepSeek official", Provider: domain.VendorDeepSeek, BaseURL: domain.DeepSeekOpenAIBase, AuthMode: "bearer", Enabled: true, Models: []string{}},
+	}
 	for _, endpoint := range defaults {
 		raw, _ := json.Marshal(endpoint)
 		if _, err = conn.ExecContext(ctx, "INSERT IGNORE INTO endpoints(id,config) VALUES(?,?)", endpoint.ID, raw); err != nil {

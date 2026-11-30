@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"math"
 	"strings"
 	"time"
@@ -19,6 +20,34 @@ var ErrUntrackedCostBudget = errors.New("usage-only models require a credential 
 
 const usageOnlyPending = "usage_only_pending"
 const usageOnlyExpired = "usage_only_expired"
+
+// costBounding is the phase of a DeepSeek request whose usage will never be
+// known: its customer reservation is released, and after the 24-hour
+// reconciliation window the sweep records its upstream reservation as an
+// upper bound of its cost. DeepSeek has no late usage report, so waiting
+// longer would never settle it. Like cost_pending, it reads as a pending
+// cost until then.
+const costBounding = "cost_bounding"
+
+// Ledger reasons of DeepSeek settlements.
+const (
+	reasonDeepSeekPeak    = "API usage settlement at DeepSeek peak rates"
+	reasonDeepSeekOffPeak = "API usage settlement at DeepSeek off-peak rates"
+	reasonDeepSeekReview  = "DeepSeek content review refused the input; DeepSeek bills refused input at the cache-hit price."
+	reasonDeepSeekNoUsage = "No verifiable DeepSeek usage; no customer charge"
+)
+
+// routable is the store's own check that a credential's endpoint may carry a
+// request's model for its client protocol, beside the relay's choice of
+// routes, so that one bug cannot book a request on another vendor's key. A
+// backup carries any model but a DeepSeek one; a primary endpoint follows
+// domain.Routable.
+func routable(m domain.Model, e domain.Endpoint, protocol string) bool {
+	if e.IsBackup() {
+		return !m.IsDeepSeek() && e.Serves(protocol)
+	}
+	return domain.Routable(m, e, protocol)
+}
 
 // priceSnapshot is a request's immutable price record: the model with every
 // price it was admitted under, and the processing tier the request asked for.
@@ -58,6 +87,9 @@ func (s *Store) Reserve(ctx context.Context, r domain.Reservation) error {
 	}
 	if !validID(q.ID) || !validID(q.TenantID) || !validID(q.ProjectID) || !validID(q.AccessKeyID) || !validID(r.CredentialID) || q.ReservedMicros < 0 || q.ReservedMicros > maxAmount || r.CostReserve < 0 || r.CostReserve > maxAmount {
 		return errors.New("invalid reservation")
+	}
+	if domain.CheckOffPeak(r.Model) != nil {
+		return errors.New("invalid off-peak price in reservation")
 	}
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
@@ -121,13 +153,16 @@ func (s *Store) Reserve(ctx context.Context, r domain.Reservation) error {
 	if err = json.Unmarshal(endpointRaw, &endpoint); err != nil {
 		return err
 	}
-	if !endpoint.Enabled || !endpoint.Serves(q.Provider) {
+	if !endpoint.Enabled || !routable(r.Model, endpoint, q.Provider) {
 		return ErrUnauthorized
 	}
 	now := time.Now().UTC()
 	q.CreatedAt = now
 	usageRaw, _ := json.Marshal(domain.Usage{})
-	modelRaw, err := json.Marshal(priceSnapshot{Model: r.Model, ServiceTier: q.ServiceTier})
+	// The client protocols are computed on read, never part of a price.
+	snapshot := r.Model
+	snapshot.Protocols = nil
+	modelRaw, err := json.Marshal(priceSnapshot{Model: snapshot, ServiceTier: q.ServiceTier})
 	if err != nil {
 		return err
 	}
@@ -175,13 +210,38 @@ func customerCharge(reserved, charge int64, status string) int64 {
 	return charge
 }
 
+// zeroUsage reports usage that counts no token and no priced call.
+func zeroUsage(u domain.Usage) bool {
+	return u.InputTokens == 0 && u.OutputTokens == 0 && u.CachedTokens == 0 && u.CacheWriteTokens == 0 && u.ImageInputTokens == 0 && u.ImageOutputTokens == 0 && u.ImageTextTokens == 0 && u.WebSearchCalls == 0 && u.WebSearchMicros == 0
+}
+
+// Settle records a request's outcome once. For a DeepSeek model it also
+// checks the price period against the request's price snapshot, records the
+// charge priced above the reservation (usage.overrun_micros), charges a
+// refusal by DeepSeek's content review its bounded cost
+// (usage.cost_basis:"content_review_bound"), and releases the customer
+// reservation at once, without a charge, when the usage is unknown: DeepSeek
+// never reports usage later. The upstream cost of such a request stays held
+// in the cost_bounding phase until Recover bounds it.
 func (s *Store) Settle(ctx context.Context, requestID string, v domain.Settlement) error {
 	if v.ChargeMicros < 0 || v.ChargeMicros > maxAmount || v.CostMicros < 0 || v.CostMicros > maxAmount || v.Usage.InputTokens < 0 || v.Usage.OutputTokens < 0 || v.Usage.CachedTokens < 0 || v.Usage.CacheWriteTokens < 0 || v.Usage.ImageInputTokens < 0 || v.Usage.ImageOutputTokens < 0 || v.Usage.ImageTextTokens < 0 || v.Usage.WebSearchCalls < 0 || v.Usage.WebSearchMicros < 0 || v.LatencyMS < 0 || len(v.ErrorCode) > 128 {
+		return errors.New("invalid settlement")
+	}
+	if v.Usage.ReasoningTokens < 0 || v.Usage.ReasoningTokens > v.Usage.OutputTokens || v.Usage.ImagesRemoved < 0 || v.Usage.ToolsRemoved < 0 {
 		return errors.New("invalid settlement")
 	}
 	if tier := v.Usage.ServiceTier; tier != "" && tier != domain.ServiceTierFlex && tier != domain.ServiceTierDefault {
 		return errors.New("invalid settlement service tier")
 	}
+	if period := v.Usage.PricePeriod; period != "" && period != domain.PricePeriodPeak && period != domain.PricePeriodOffPeak {
+		return errors.New("invalid settlement price period")
+	}
+	// The sweep alone records a reservation as the cost.
+	if basis := v.Usage.CostBasis; basis != "" && basis != domain.CostBasisContentReview {
+		return errors.New("invalid settlement cost basis")
+	}
+	// Store.Settle computes the overrun itself.
+	v.Usage.OverrunMicros = 0
 	switch v.Status {
 	case "completed", "success", "canceled", "error", "failed", "unknown", "pending_usage", "not_sent":
 	default:
@@ -214,6 +274,17 @@ func (s *Store) Settle(ctx context.Context, requestID string, v domain.Settlemen
 	if err = json.Unmarshal(modelRaw, &model); err != nil {
 		return err
 	}
+	review := v.Usage.CostBasis == domain.CostBasisContentReview
+	if review && (!model.IsDeepSeek() || v.Status != "failed" || !v.Usage.Known || !zeroUsage(v.Usage)) {
+		return errors.New("invalid content review settlement")
+	}
+	// A DeepSeek cost is measured by usage, except the content review's bound.
+	if model.IsDeepSeek() && !review && v.Usage.Known && v.CostMicros > 0 && zeroUsage(v.Usage) {
+		return errors.New("invalid settlement: an upstream cost without usage")
+	}
+	if v.Usage.PricePeriod == domain.PricePeriodOffPeak && (model.OffPeak == nil || domain.CheckOffPeak(model) != nil) {
+		return errors.New("invalid settlement: off-peak price period without an off-peak price")
+	}
 	if model.EffectiveBillingMode() == domain.BillingUsageOnly {
 		if customerHeld || costHeld || reserved != 0 || costReserved != 0 || oldCharge != 0 {
 			return errors.New("usage-only monetary state invariant violated")
@@ -234,21 +305,48 @@ func (s *Store) Settle(ctx context.Context, requestID string, v domain.Settlemen
 		return dbError(err)
 	}
 	failed := v.Status == "error" || v.Status == "failed" || v.Status == "not_sent"
+	// DeepSeek reports no usage after a request ends, so unknown usage is
+	// final: the customer reservation is released now instead of after the
+	// 24-hour window, with the same zero charge.
+	noUsage := model.IsDeepSeek() && !v.Usage.Known
+	if model.IsDeepSeek() && v.Usage.Known && (!failed || review) {
+		// The priced charge above the reservation, which the customer is
+		// never charged. Operators only.
+		v.Usage.OverrunMicros = max(0, v.ChargeMicros-reserved)
+	}
 	charge := oldCharge
 	status := v.Status
 	newPhase := "pending_usage"
-	if customerHeld && (v.Usage.Known || failed) {
+	if customerHeld && (v.Usage.Known || failed || noUsage) {
 		charge = customerCharge(reserved, v.ChargeMicros, v.Status)
+		reason := "API usage settlement"
+		switch {
+		case review:
+			// DeepSeek bills a refused input at the cache-hit price, and so is
+			// the customer, within the reservation.
+			charge = min(reserved, v.ChargeMicros)
+			reason = reasonDeepSeekReview
+		case noUsage:
+			charge = 0
+			reason = reasonDeepSeekNoUsage
+			if !failed && v.Status != "canceled" {
+				// Unknown usage of a request that did not fail or end with the
+				// client is as Recover would leave it after 24 hours.
+				status = "usage_unavailable"
+			}
+		case v.Usage.Known && v.Usage.PricePeriod == domain.PricePeriodOffPeak:
+			reason = reasonDeepSeekOffPeak
+		case v.Usage.Known && v.Usage.PricePeriod == domain.PricePeriodPeak:
+			reason = reasonDeepSeekPeak
+		case v.Usage.Known && v.Usage.ServiceTier == domain.ServiceTierFlex:
+			reason = "API usage settlement at Flex rates"
+		}
 		if walletHeld < reserved || balance < charge {
 			return errors.New("wallet reservation invariant violated")
 		}
 		_, err = tx.ExecContext(ctx, "UPDATE wallets SET held_micros=held_micros-?,balance_micros=balance_micros-? WHERE tenant_id=?", reserved, charge, tenant)
 		if err != nil {
 			return err
-		}
-		reason := "API usage settlement"
-		if v.Usage.Known && v.Usage.ServiceTier == domain.ServiceTierFlex {
-			reason = "API usage settlement at Flex rates"
 		}
 		if err = insertLedger(ctx, tx, tenant, "charge", -charge, "request:"+requestID, reason); err != nil {
 			return err
@@ -269,6 +367,9 @@ func (s *Store) Settle(ctx context.Context, requestID string, v domain.Settlemen
 		newPhase = "settled"
 	} else if !customerHeld {
 		newPhase = "cost_pending"
+		if model.IsDeepSeek() {
+			newPhase = costBounding
+		}
 	}
 	if customerHeld {
 		status = "pending_usage"
@@ -386,23 +487,43 @@ func (s *Store) CreditTx(ctx context.Context, tx *sql.Tx, tenantID string, amoun
 // Recover releases customer reservations only after the published 24-hour
 // reconciliation window. Unknown upstream costs remain held for operator
 // reconciliation; late trustworthy usage can settle those costs with Settle.
+// DeepSeek reports no late usage, so its unknown costs are then recorded as
+// upper bounds (boundDeepSeekCosts), even when a hold could not be released.
 func (s *Store) Recover(ctx context.Context) error {
 	cutoff := time.Now().UTC().Add(-24 * time.Hour)
-	rows, err := s.DB.QueryContext(ctx, "SELECT id FROM requests WHERE (customer_hold_active=TRUE OR phase=?) AND created_at<? ORDER BY created_at LIMIT 500", usageOnlyPending, cutoff)
+	released := s.releaseExpiredHolds(ctx, cutoff)
+	bounded := s.boundDeepSeekCosts(ctx, cutoff)
+	if released != nil || bounded != nil {
+		return errors.Join(released, bounded)
+	}
+	_, err := s.DB.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at<?", time.Now().UTC())
+	return err
+}
+
+// requestIDs reads one column of request IDs.
+func (s *Store) requestIDs(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ids := []string{}
 	for rows.Next() {
 		var id string
 		if err = rows.Scan(&id); err != nil {
 			rows.Close()
-			return err
+			return nil, err
 		}
 		ids = append(ids, id)
 	}
 	err = rows.Err()
 	rows.Close()
+	return ids, err
+}
+
+// releaseExpiredHolds releases the customer reservations older than the
+// reconciliation window, oldest first, and stops at the first failure.
+func (s *Store) releaseExpiredHolds(ctx context.Context, cutoff time.Time) error {
+	ids, err := s.requestIDs(ctx, "SELECT id FROM requests WHERE (customer_hold_active=TRUE OR phase=?) AND created_at<? ORDER BY created_at LIMIT 500", usageOnlyPending, cutoff)
 	if err != nil {
 		return err
 	}
@@ -411,8 +532,87 @@ func (s *Store) Recover(ctx context.Context) error {
 			return err
 		}
 	}
-	_, err = s.DB.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at<?", time.Now().UTC())
-	return err
+	return nil
+}
+
+// boundDeepSeekCosts records the upstream cost of DeepSeek requests whose
+// usage will never be known (phase cost_bounding), once they are older than
+// the reconciliation window: the upstream reservation, an upper bound of what
+// DeepSeek billed, with usage.cost_basis "reservation_bound". It records half
+// of it when the snapshot has a valid off-peak price, off-peak prices are not
+// suspended, and the request lay wholly in DeepSeek's off-peak period, from
+// its start to its settlement (or now, when the gateway never settled it).
+// A row that cannot be bounded is logged and retried by a later sweep; it
+// never stops the others. Only a failed read of the rows is returned.
+func (s *Store) boundDeepSeekCosts(ctx context.Context, cutoff time.Time) error {
+	ids, err := s.requestIDs(ctx, "SELECT id FROM requests WHERE phase=? AND created_at<? ORDER BY created_at LIMIT 500", costBounding, cutoff)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	// A state that cannot be read counts as suspended, as in the relay.
+	state, err := s.DeepSeekOffPeakState(ctx)
+	suspended := err != nil || state.Suspended
+	for _, id := range ids {
+		if err := s.boundDeepSeekCost(ctx, id, cutoff, suspended); err != nil {
+			slog.Warn("A DeepSeek upstream cost could not be bounded; it will be retried", "request_id", id, "error", err)
+		}
+	}
+	return nil
+}
+
+func (s *Store) boundDeepSeekCost(ctx context.Context, id string, cutoff time.Time, offPeakSuspended bool) error {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var credential, phase string
+	var customerHeld, costHeld bool
+	var costReserved int64
+	var created, updated time.Time
+	var modelRaw []byte
+	err = tx.QueryRowContext(ctx, "SELECT credential_id,phase,customer_hold_active,cost_hold_active,cost_reserved_micros,created_at,updated_at,price_snapshot FROM requests WHERE id=? FOR UPDATE", id).Scan(&credential, &phase, &customerHeld, &costHeld, &costReserved, &created, &updated, &modelRaw)
+	if err != nil {
+		return dbError(err)
+	}
+	// Late usage or another pod may have settled it meanwhile.
+	if phase != costBounding || !created.Before(cutoff) {
+		return tx.Commit()
+	}
+	if customerHeld || !costHeld {
+		return errors.New("DeepSeek cost bounding invariant violated")
+	}
+	var model domain.Model
+	if err = json.Unmarshal(modelRaw, &model); err != nil {
+		return err
+	}
+	if !model.IsDeepSeek() || model.EffectiveBillingMode() != domain.BillingMetered {
+		return errors.New("only metered DeepSeek costs are bounded")
+	}
+	cost := costReserved
+	if model.OffPeak != nil && domain.CheckOffPeak(model) == nil && !offPeakSuspended && domain.DeepSeekPricePeriod(created, updated) == domain.PricePeriodOffPeak {
+		// Every off-peak rate is at most half its peak rate, which the
+		// reservation used.
+		cost = (costReserved + 1) / 2
+	}
+	var held, spent int64
+	if err = tx.QueryRowContext(ctx, "SELECT held_micros,spent_micros FROM credentials WHERE id=? FOR UPDATE", credential).Scan(&held, &spent); err != nil {
+		return dbError(err)
+	}
+	if held < costReserved || spent > math.MaxInt64-cost {
+		return errors.New("upstream reservation invariant violated")
+	}
+	now := time.Now().UTC()
+	if _, err = tx.ExecContext(ctx, "UPDATE credentials SET held_micros=held_micros-?,spent_micros=spent_micros+? WHERE id=?", costReserved, cost, credential); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE requests SET phase='settled',cost_hold_active=FALSE,cost_micros=?,usage_json=JSON_SET(usage_json,'$.cost_basis',?),updated_at=? WHERE id=?", cost, domain.CostBasisReservation, now, id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE attempts SET status='cost_bounded',cost_micros=?,updated_at=? WHERE request_id=? AND status<>?", cost, now, id, attemptFailedOver); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 func (s *Store) recoverRequest(ctx context.Context, id string, cutoff time.Time) error {
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
@@ -476,6 +676,9 @@ func (s *Store) recoverRequest(ctx context.Context, id string, cutoff time.Time)
 	phase := "settled"
 	if costActive {
 		phase = "cost_pending"
+		if model.IsDeepSeek() {
+			phase = costBounding
+		}
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE requests SET status='usage_unavailable',phase=?,customer_hold_active=FALSE,charge_micros=0,error_code='reconciliation_expired',updated_at=? WHERE id=?", phase, time.Now().UTC(), id)
 	if err != nil {

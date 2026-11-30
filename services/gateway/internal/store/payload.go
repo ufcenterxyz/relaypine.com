@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"regexp"
 	"sync"
 	"time"
 
@@ -47,6 +48,9 @@ const (
 	payloadInObject   = "object"
 )
 
+// upstreamTraceID is the shape of DeepSeek's x-ds-trace-id, or empty.
+var upstreamTraceID = regexp.MustCompile(`^(?:[A-Za-z0-9-]{1,128})?$`)
+
 // ObjectStore keeps sealed bodies outside MySQL. objectstore.Client
 // implements it for S3-compatible storage.
 type ObjectStore interface {
@@ -66,6 +70,10 @@ func (s *Store) SavePayload(ctx context.Context, requestID string, p domain.Requ
 	}
 	if !validID(requestID) {
 		return errors.New("invalid request ID")
+	}
+	// An upstream trace ID is kept only in DeepSeek's own shape.
+	if !upstreamTraceID.MatchString(p.UpstreamTraceID) {
+		p.UpstreamTraceID = ""
 	}
 	sealed, err := s.packPayload(p, requestID)
 	if err != nil {
@@ -166,6 +174,7 @@ func (s *Store) RequestDetail(ctx context.Context, user domain.User, id string) 
 		detail.Payload, detail.PayloadStatus = s.loadPayload(ctx, request.ID, location.String, key.String, sealed)
 		if detail.Payload != nil && !user.Operator {
 			detail.Payload.Upstream = nil
+			detail.Payload.UpstreamTraceID = ""
 		}
 	}
 	return detail, nil

@@ -22,6 +22,21 @@ var (
 	// ErrBackupManaged keeps generic endpoint and credential edits away from
 	// vendor backups, whose addresses and routing role are fixed presets.
 	ErrBackupManaged = errors.New("backup routes are managed in the backup settings")
+	// ErrDeepSeekPreset refuses to enable an OpenAI- or Anthropic-provider
+	// endpoint at DeepSeek's API host: DeepSeek is reached through its vendor
+	// preset, whose routes carry DeepSeek's protections.
+	ErrDeepSeekPreset = errors.New("DeepSeek's official API requires the DeepSeek official host")
+	// ErrEndpointProviderLocked refuses to change a saved endpoint's provider,
+	// which its credentials, models and routing were set up for, and keeps the
+	// ID deepseek-official for DeepSeek's preset.
+	ErrEndpointProviderLocked = errors.New("a saved endpoint's provider cannot change")
+	// ErrStoredKeyEndpointMismatch refuses to move a saved key to another
+	// endpoint without entering it again, so a key is never sent to an
+	// upstream it was not given for.
+	ErrStoredKeyEndpointMismatch = errors.New("a stored key can only be used with its saved endpoint")
+	// ErrModelVendorName refuses a DeepSeek model published under the name of
+	// another vendor's model (domain.VendorNamedID).
+	ErrModelVendorName = errors.New("a DeepSeek model cannot name another vendor's model")
 )
 
 // Backup endpoint and credential IDs are reserved for SaveBackup.
@@ -62,9 +77,19 @@ func listConfig[T any](ctx context.Context, db *sql.DB, table string) ([]T, erro
 	}
 	return out, rows.Err()
 }
+
+// ListEndpoints returns every endpoint with the official API it reaches,
+// which is computed on read and never stored.
 func (s *Store) ListEndpoints(ctx context.Context) ([]domain.Endpoint, error) {
-	return listConfig[domain.Endpoint](ctx, s.DB, "endpoints")
+	endpoints, err := listConfig[domain.Endpoint](ctx, s.DB, "endpoints")
+	for i := range endpoints {
+		endpoints[i].Official = endpoints[i].OfficialVendor()
+	}
+	return endpoints, err
 }
+
+// ListModels returns every model with the client protocols that serve it,
+// which are computed on read and never stored.
 func (s *Store) ListModels(ctx context.Context) ([]domain.Model, error) {
 	models, err := listConfig[domain.Model](ctx, s.DB, "models")
 	for i := range models {
@@ -72,6 +97,7 @@ func (s *Store) ListModels(ctx context.Context) ([]domain.Model, error) {
 		// Models saved before image support carry no kind; derive it from
 		// where they route, as every save does.
 		models[i].Kind = domain.ModelKindFor(models[i].Provider, models[i].UpstreamModel)
+		models[i].Protocols = models[i].ProtocolsServed()
 	}
 	return models, err
 }
@@ -127,6 +153,15 @@ func (s *Store) ListProxies(ctx context.Context) ([]domain.Proxy, error) {
 	}
 	return out, rows.Err()
 }
+
+// SaveEndpoint creates or updates an OpenAI-, Anthropic- or DeepSeek-provider
+// endpoint. A DeepSeek endpoint is a vendor preset: it is stored with
+// DeepSeek's address and Bearer authentication whatever the caller sends,
+// and its keys reach both of DeepSeek's formats at fixed addresses. An
+// OpenAI- or Anthropic-provider endpoint at DeepSeek's host can be saved
+// only disabled (ErrDeepSeekPreset). A saved endpoint keeps its provider
+// (ErrEndpointProviderLocked), and the computed official vendor is never
+// stored.
 func (s *Store) SaveEndpoint(ctx context.Context, e domain.Endpoint) (domain.Endpoint, error) {
 	if e.ID == "" {
 		e.ID = newID("end_")
@@ -134,8 +169,16 @@ func (s *Store) SaveEndpoint(ctx context.Context, e domain.Endpoint) (domain.End
 	if e.Role != "" || e.Vendor != "" || strings.HasPrefix(e.ID, backupIDPrefix) {
 		return e, ErrBackupManaged
 	}
-	if e.Provider != "openai" && e.Provider != "anthropic" {
+	e.Official = ""
+	switch e.Provider {
+	case "openai", "anthropic":
+	case domain.VendorDeepSeek:
+		e.BaseURL, e.AuthMode = domain.DeepSeekOpenAIBase, "bearer"
+	default:
 		return e, errors.New("unsupported provider")
+	}
+	if e.ID == domain.DeepSeekEndpointID && e.Provider != domain.VendorDeepSeek {
+		return e, ErrEndpointProviderLocked
 	}
 	if e.BaseURL == "" {
 		if e.Provider == "openai" {
@@ -165,12 +208,38 @@ func (s *Store) SaveEndpoint(ctx context.Context, e domain.Endpoint) (domain.End
 		e.Models = []string{}
 	}
 	e.BaseURL = strings.TrimRight(e.BaseURL, "/")
+	if e.Provider != domain.VendorDeepSeek && e.Enabled && domain.DeepSeekHost(e.BaseURL) {
+		return e, ErrDeepSeekPreset
+	}
 	raw, err := json.Marshal(e)
 	if err != nil {
 		return e, err
 	}
-	_, err = s.DB.ExecContext(ctx, "INSERT INTO endpoints(id,config) VALUES(?,?) ON DUPLICATE KEY UPDATE config=VALUES(config)", e.ID, raw)
-	return e, dbError(err)
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return e, err
+	}
+	defer tx.Rollback()
+	var oldRaw []byte
+	err = tx.QueryRowContext(ctx, "SELECT config FROM endpoints WHERE id=? FOR UPDATE", e.ID).Scan(&oldRaw)
+	if err == nil {
+		var old domain.Endpoint
+		if err = json.Unmarshal(oldRaw, &old); err != nil {
+			return e, err
+		}
+		if old.IsBackup() {
+			return e, ErrBackupManaged
+		}
+		if old.Provider != e.Provider {
+			return e, ErrEndpointProviderLocked
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return e, err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO endpoints(id,config) VALUES(?,?) ON DUPLICATE KEY UPDATE config=VALUES(config)", e.ID, raw); err != nil {
+		return e, dbError(err)
+	}
+	return e, tx.Commit()
 }
 func (s *Store) SaveCredential(ctx context.Context, c domain.Credential) (domain.Credential, error) {
 	if c.ID == "" {
@@ -301,7 +370,8 @@ func (s *Store) saveCredentialTx(ctx context.Context, tx *sql.Tx, c domain.Crede
 	}
 	var encrypted []byte
 	var oldRaw []byte
-	err = tx.QueryRowContext(ctx, "SELECT encrypted_secret,config,spent_micros,held_micros FROM credentials WHERE id=? FOR UPDATE", c.ID).Scan(&encrypted, &oldRaw, &c.SpentMicros, &c.HeldMicros)
+	var oldEndpointID string
+	err = tx.QueryRowContext(ctx, "SELECT encrypted_secret,config,spent_micros,held_micros,endpoint_id FROM credentials WHERE id=? FOR UPDATE", c.ID).Scan(&encrypted, &oldRaw, &c.SpentMicros, &c.HeldMicros, &oldEndpointID)
 	exists := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return c, err
@@ -313,6 +383,11 @@ func (s *Store) saveCredentialTx(ctx context.Context, tx *sql.Tx, c domain.Crede
 	if c.Secret == "" {
 		if !exists {
 			return c, errors.New("upstream API key required")
+		}
+		// A stored key was given for one upstream. Moving it to another
+		// needs the key entered again.
+		if oldEndpointID != c.EndpointID {
+			return c, ErrStoredKeyEndpointMismatch
 		}
 		c.Secret, err = s.decrypt(encrypted, "credential:"+c.ID)
 		if err != nil {
@@ -409,12 +484,14 @@ func (s *Store) saveModel(ctx context.Context, m domain.Model, createOnly, manua
 	}
 	m.BillingMode = m.EffectiveBillingMode()
 	m.Kind = domain.ModelKindFor(m.Provider, m.UpstreamModel)
-	// Client edits cannot assert an official reference or Flex price. Preserve
-	// verified metadata only when the authoritative stored price and routing
-	// identity are unchanged.
+	// Client edits cannot assert an official reference, Flex or off-peak
+	// price. Preserve verified metadata only when the authoritative stored
+	// price and routing identity are unchanged. Protocols are computed on read.
 	m.PricingReference = nil
 	m.PricingNote = ""
 	m.Flex = nil
+	m.OffPeak = nil
+	m.Protocols = nil
 	if err := validateModel(m); err != nil {
 		return m, err
 	}
@@ -437,10 +514,12 @@ func (s *Store) saveModel(ctx context.Context, m domain.Model, createOnly, manua
 			return m, err
 		}
 		if !manual && pricing.SameRates(old, m) && old.Provider == m.Provider && old.UpstreamModel == m.UpstreamModel {
-			// The Flex price was verified with this reference and these rates.
+			// The Flex and off-peak prices were verified with this reference
+			// and these rates.
 			m.PricingReference = old.PricingReference
 			m.PricingNote = old.PricingNote
 			m.Flex = old.Flex
+			m.OffPeak = old.OffPeak
 		}
 	}
 	m.Version = version + 1
@@ -460,8 +539,11 @@ func (s *Store) saveModel(ctx context.Context, m domain.Model, createOnly, manua
 }
 
 func validateModel(m domain.Model) error {
-	if !validID(m.ID) || !validName(m.Name) || !validName(m.UpstreamModel) || (m.Provider != "openai" && m.Provider != "anthropic") || m.MaxOutputTokens < 1 || m.MaxOutputTokens > 1000000 {
+	if !validID(m.ID) || !validName(m.Name) || !validName(m.UpstreamModel) || (m.Provider != "openai" && m.Provider != "anthropic" && m.Provider != domain.VendorDeepSeek) || m.MaxOutputTokens < 1 || m.MaxOutputTokens > 1000000 {
 		return errors.New("invalid model configuration")
+	}
+	if err := validateDeepSeekModel(m); err != nil {
+		return err
 	}
 	mode := m.EffectiveBillingMode()
 	if mode != domain.BillingMetered && mode != domain.BillingUsageOnly {
@@ -490,6 +572,9 @@ func validateModel(m domain.Model) error {
 	if err := domain.CheckLongContext(m); err != nil {
 		return err
 	}
+	if err := domain.CheckOffPeak(m); err != nil {
+		return err
+	}
 	if mode == domain.BillingMetered && m.Enabled {
 		if m.IsImage() {
 			// GPT Image 2 and 2.5 publish no text output price.
@@ -501,6 +586,52 @@ func validateModel(m domain.Model) error {
 		}
 	}
 	return nil
+}
+
+// validateDeepSeekModel checks the fields only DeepSeek models have. A DeepSeek
+// model sends DeepSeek only deepseek-* upstream IDs, never names another
+// vendor's model, has no long context price (DeepSeek publishes none), and
+// may carry DeepSeek's limits: an output limit, a context window and input
+// modalities, which other models leave empty. Its output cap may reach its
+// effective output limit, 393,216 or more.
+func validateDeepSeekModel(m domain.Model) error {
+	if err := domain.CheckDefaultThinking(m); err != nil {
+		return err
+	}
+	if !m.IsDeepSeek() {
+		if m.OutputLimit != 0 || m.ContextWindow != 0 || len(m.InputModalities) != 0 {
+			return errors.New("only DeepSeek models have upstream limits")
+		}
+		return nil
+	}
+	if !domain.DeepSeekModelID(m.UpstreamModel) {
+		return errors.New("DeepSeek models need an upstream model ID that starts with deepseek-")
+	}
+	if domain.VendorNamedID(m.ID) || domain.VendorNamedID(m.Name) {
+		return ErrModelVendorName
+	}
+	if m.LongContext != nil {
+		return errors.New("DeepSeek models have no long context price")
+	}
+	if m.OutputLimit < 0 || m.OutputLimit > 1000000 || m.ContextWindow < 0 || m.ContextWindow > 100000000 || !validInputModalities(m.InputModalities) {
+		return errors.New("invalid DeepSeek model limits")
+	}
+	if m.MaxOutputTokens > m.EffectiveOutputLimit() {
+		return errors.New("invalid model configuration")
+	}
+	return nil
+}
+
+// validInputModalities accepts text and image, each at most once.
+func validInputModalities(modalities []string) bool {
+	seen := map[string]bool{}
+	for _, v := range modalities {
+		if v != "text" && v != "image" || seen[v] {
+			return false
+		}
+		seen[v] = true
+	}
+	return true
 }
 
 // CreateModels imports one bounded batch without overwriting any catalog entry.
@@ -526,6 +657,7 @@ func (s *Store) CreateModels(ctx context.Context, models []domain.Model) (ModelI
 		seen[m.ID] = true
 		m.BillingMode = m.EffectiveBillingMode()
 		m.Kind = domain.ModelKindFor(m.Provider, m.UpstreamModel)
+		m.Protocols = nil
 		if err := validateModel(m); err != nil {
 			return ModelImportResult{}, fmt.Errorf("%w: item %d: %v", ErrInvalidModelBatch, i, err)
 		}

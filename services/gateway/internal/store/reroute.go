@@ -84,7 +84,7 @@ func (s *Store) Reroute(ctx context.Context, requestID string, v domain.Reroute)
 	if err = json.Unmarshal(endpointRaw, &endpoint); err != nil {
 		return err
 	}
-	if !endpoint.Enabled || !endpoint.Serves(provider) {
+	if !endpoint.Enabled || !routable(model, endpoint, provider) {
 		return ErrUnauthorized
 	}
 	if !budgetAllows(to.budget, to.spent, to.held, v.CostReserve) {

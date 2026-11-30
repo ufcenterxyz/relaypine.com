@@ -54,7 +54,9 @@ func (s *Store) UpdateModelPrices(ctx context.Context, edits []ModelPriceUpdate)
 			return result, err
 		}
 		// Only price metadata, billing mode and disabling an unpriced model may
-		// change. Publication names, routing aliases and limits remain untouched.
+		// change. Publication names, routing aliases and output caps remain
+		// untouched. A DeepSeek reference also carries the upstream limits
+		// stated beside its price, which bound holds.
 		m := current
 		m.BillingMode = e.Model.EffectiveBillingMode()
 		m.Kind = domain.ModelKindFor(m.Provider, m.UpstreamModel)
@@ -63,6 +65,9 @@ func (s *Store) UpdateModelPrices(ctx context.Context, edits []ModelPriceUpdate)
 		m.ImageInputRate, m.ImageOutputRate, m.CostImageInputRate, m.CostImageOutputRate = e.Model.ImageInputRate, e.Model.ImageOutputRate, e.Model.CostImageInputRate, e.Model.CostImageOutputRate
 		m.LongContext = e.Model.LongContext
 		m.Flex = e.Model.Flex
+		m.OffPeak = e.Model.OffPeak
+		m.ContextWindow, m.OutputLimit, m.InputModalities = e.Model.ContextWindow, e.Model.OutputLimit, e.Model.InputModalities
+		m.Protocols = nil
 		m.PricingReference, m.PricingNote = e.Model.PricingReference, e.Model.PricingNote
 		m.Enabled = current.Enabled && e.Model.Enabled
 		m.Version = version + 1

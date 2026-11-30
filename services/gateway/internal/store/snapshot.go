@@ -61,6 +61,12 @@ func (s *Store) Snapshot(ctx context.Context, user domain.User) (domain.Snapshot
 				}
 				m.Flex = &f
 			}
+			// Customers see DeepSeek's off-peak selling rates, never its cost.
+			if m.OffPeak != nil {
+				o := *m.OffPeak
+				o.CostInputRate, o.CostOutputRate, o.CostCachedRate, o.CostCacheWriteRate = 0, 0, 0, 0
+				m.OffPeak = &o
+			}
 			m.UpstreamModel = ""
 			m.PricingReference = nil
 			m.PricingNote = ""
@@ -98,6 +104,19 @@ func (s *Store) Snapshot(ctx context.Context, user domain.User) (domain.Snapshot
 		}
 		if result.Customers, err = s.listTenants(ctx); err != nil {
 			return result, err
+		}
+		if through := domain.DeepSeekCalendarThrough(); !through.IsZero() {
+			result.DeepSeekCalendarThrough = through.Format(time.DateOnly)
+		}
+		// The off-peak check's verdict, absent before its first one. A
+		// verdict that cannot be read is shown as suspended, as the relay
+		// then settles DeepSeek requests at peak rates.
+		state, err := s.DeepSeekOffPeakState(ctx)
+		if err != nil {
+			state = domain.OffPeakState{Suspended: true, Reason: "The off-peak state could not be read, so DeepSeek requests settle at peak rates."}
+		}
+		if err != nil || !state.CheckedAt.IsZero() {
+			result.DeepSeekOffPeak = &state
 		}
 	}
 	return result, nil
@@ -150,12 +169,17 @@ func scanRequest(row interface{ Scan(...any) error }, user domain.User, extra ..
 	r.CostStatus = "pending"
 	if r.BillingMode == domain.BillingUsageOnly {
 		r.CostStatus = "untracked"
+	} else if r.BillingMode == domain.BillingMetered && !costHeld && r.Usage.CostBasis != "" {
+		// An upper bound was recorded in place of a measured cost.
+		r.CostStatus = "bounded"
 	} else if r.BillingMode == domain.BillingMetered && !costHeld && r.Usage.Known {
 		r.CostStatus = "recorded"
 	}
 	if !user.Operator {
 		r.CredentialID = ""
 		r.CostMicros = 0
+		r.Usage.CostBasis = ""
+		r.Usage.OverrunMicros = 0
 	}
 	return r, nil
 }

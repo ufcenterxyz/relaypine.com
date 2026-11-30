@@ -3,7 +3,9 @@
 `Open` requires a MySQL DSN and a base64-encoded 32-byte AES key. It creates the
 embedded `schema.sql` under a MySQL advisory lock, selects UTC, and enables
 `parseTime`. Tables use InnoDB. The only seeded records are official upstream
-endpoint definitions and the routing defaults; there are no seeded users,
+endpoint definitions (`openai-official`, `anthropic-official` and
+`deepseek-official`, each inserted only when its ID is absent, so an operator's
+edits survive restarts) and the routing defaults; there are no seeded users,
 passwords, customer credits, API keys, or sale prices.
 
 ## Money
@@ -101,6 +103,55 @@ vendor, sealed with AES-GCM under `backup-management:<vendor>`. `SaveBackup`
 replaces, keeps or deletes it in the same transaction and records
 `management_key=true` on the backup endpoint while one exists. The key is used
 only to read the vendor account balance and is never returned.
+
+## DeepSeek
+
+A `provider:"deepseek"` endpoint is DeepSeek's vendor preset: `SaveEndpoint`
+stores it with `base_url` `https://api.deepseek.com` and `auth_mode` `bearer`
+whatever the caller sends, and its keys reach both of DeepSeek's formats at
+fixed addresses. An enabled `openai` or `anthropic` endpoint whose host is
+`api.deepseek.com` is refused (`ErrDeepSeekPreset`); it can be saved disabled.
+A saved endpoint keeps its provider and the ID `deepseek-official` belongs to
+DeepSeek (`ErrEndpointProviderLocked`). `endpoints[].official` and
+`models[].protocols` are computed on read and never stored. Moving a saved
+credential to another endpoint needs its key again
+(`ErrStoredKeyEndpointMismatch`); a DeepSeek credential may have no quota
+group and never has a workspace.
+
+A `provider:"deepseek"` model has a `deepseek-*` upstream ID, an ID and name
+that do not start with another vendor's model name (`ErrModelVendorName`), no
+`long_context`, an output cap up to the larger of its `output_limit` and
+393,216, and alone may carry `output_limit`, `context_window`,
+`input_modalities` and `default_thinking`. `off_peak` comes only with
+DeepSeek's reference price (`domain.CheckOffPeak`): a save that leaves the
+rates, provider and upstream unchanged keeps both, any other save drops both,
+and `UpdateModelPrices` copies them with the page's limits. The customer
+snapshot hides the `off_peak` cost rates. `Reserve` and `Reroute` check every
+route with `domain.Routable` (backups never carry a DeepSeek model) and refuse
+an invalid off-peak price in the snapshot.
+
+`Settle` checks a DeepSeek settlement against the price snapshot:
+`usage.price_period` is `peak` or `off_peak`, and `off_peak` needs the
+snapshot's off-peak price; `reasoning_tokens` lies within `output_tokens`. It
+computes `usage.overrun_micros`, the charge priced above the customer
+reservation, which the customer is never charged, ignoring any value the
+relay sends. The ledger reason names the period. A refusal by DeepSeek's
+content review settles `failed` with zero tokens and
+`usage.cost_basis:"content_review_bound"`: its bounded cost is recorded and
+charged to the customer within the reservation, the only charge on a failed
+request. DeepSeek reports no usage after a request ends, so a DeepSeek
+settlement with unknown usage releases the customer reservation at once
+without a charge ("No verifiable DeepSeek usage; no customer charge") and
+moves the request to phase `cost_bounding`, as `Recover` does for a DeepSeek
+request the gateway never settled. Such requests read as `cost_status`
+`pending`. After 24 hours the sweep in `Recover` selects them by phase (so
+pending OpenAI and Anthropic costs never starve it), books the upstream
+reservation as the cost, or half of it for a request that lay wholly in
+DeepSeek's off-peak period while off-peak prices are not suspended, writes
+`usage.cost_basis:"reservation_bound"`, and closes the attempt as
+`cost_bounded`; the request then reads `cost_status:"bounded"`. A row the sweep
+cannot book is logged and retried later without stopping the others. Customers
+never see `cost_basis`, `overrun_micros` or a payload's `upstream_trace_id`.
 
 ## Image models and usage
 
