@@ -105,10 +105,12 @@ export const deepseek = {
   codexTitle: "Codex with DeepSeek",
   agentBodyLimit:
     "Requests are limited to 2 MiB, about 300,000–600,000 tokens; images count at their base64 size. Keep automatic compaction below 300,000 tokens and do not use the [1m] model suffix.",
+  claudeCodeImages:
+    "Claude Code sends pasted screenshots to the model it runs, so every Claude Code model here is {model}, which accepts images.",
+  claudeCodeOptIn: "Optional: run {model} as the main model.",
   claudeCodeWebSearch:
     "DeepSeek's web search is not available through RelayPine. Deny Claude Code's WebSearch tool in settings.json.",
-  codexWebSearch:
-    "Live web search is not available for DeepSeek models through RelayPine, so web_search stays disabled.",
+  codexWebSearch: `Codex's default cached web search is removed before the request reaches DeepSeek, so the web_search line is optional. Live web search is refused; Codex uses it by default with --yolo or another full-access sandbox, so keep web_search = "disabled" (or "cached") there.`,
   textOnly: "{model} reads text only: images reach it as [Unsupported Image].",
 } as const;
 

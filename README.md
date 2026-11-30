@@ -148,15 +148,18 @@ DeepSeek models are served by DeepSeek's official API. DeepSeek processes reques
 ```sh
 export ANTHROPIC_BASE_URL=https://relaypine.com/anthropic
 export ANTHROPIC_AUTH_TOKEN=<RelayPine API key>
-export ANTHROPIC_MODEL=deepseek-v4-pro
-export ANTHROPIC_DEFAULT_OPUS_MODEL=deepseek-v4-pro
-export ANTHROPIC_DEFAULT_SONNET_MODEL=deepseek-v4-pro
+export ANTHROPIC_MODEL=deepseek-flash
+export ANTHROPIC_DEFAULT_OPUS_MODEL=deepseek-flash
+export ANTHROPIC_DEFAULT_SONNET_MODEL=deepseek-flash
 export ANTHROPIC_DEFAULT_HAIKU_MODEL=deepseek-flash
 export CLAUDE_CODE_SUBAGENT_MODEL=deepseek-flash
 export CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000
+# Optional: run deepseek-v4-pro as the main model.
+# deepseek-v4-pro reads text only: images reach it as [Unsupported Image].
+# export ANTHROPIC_MODEL=deepseek-v4-pro
 ```
 
-DeepSeek's web search is not available through RelayPine, so deny Claude Code's WebSearch tool in `settings.json`: `"permissions": {"deny": ["WebSearch"]}`. Codex (`~/.codex/config.toml`):
+Claude Code sends pasted screenshots to whichever model it runs and cannot tell which models read text only, so every model above, the small model for background tasks (`ANTHROPIC_DEFAULT_HAIKU_MODEL`) included, is `deepseek-flash`, which accepts images. Uncomment the last line to run `deepseek-v4-pro` as the main model. DeepSeek's web search is not available through RelayPine, so deny Claude Code's WebSearch tool in `settings.json`: `"permissions": {"deny": ["WebSearch"]}`. Codex (`~/.codex/config.toml`):
 
 ```toml
 model = "deepseek-v4-pro"
@@ -172,7 +175,7 @@ wire_api = "responses"
 env_key = "RELAYPINE_API_KEY"
 ```
 
-A Codex model catalog based on DeepSeek's `models.json`, with a 300,000-token context window and text-only `deepseek-v4-pro`, adds reasoning levels; see the [DeepSeek guide](docs/deepseek-compatibility.md#在编程-agent-中使用).
+The `web_search` line is optional with Codex's default sandbox: Codex's default cached search tool (`external_web_access: false`) is removed before the request reaches DeepSeek, and only live web search is refused. Keep the line, or set `"cached"`, when Codex runs with `--yolo` or another full-access sandbox, where it defaults to live search. A Codex model catalog based on DeepSeek's `models.json`, with a 300,000-token context window and text-only `deepseek-v4-pro`, adds reasoning levels; see the [DeepSeek guide](docs/deepseek-compatibility.md#在编程-agent-中使用).
 
 ## Limits and accounting
 

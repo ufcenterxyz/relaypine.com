@@ -114,7 +114,7 @@ DeepSeek 模型由 DeepSeek 官方 API 提供服务，请求由 DeepSeek 在中�
 
 - **计价**：空闲时段为高峰价的一半。高峰时段为周一至周五 UTC 01:00–04:00 与 06:00–10:00（北京时间 9:00–12:00、14:00–18:00），中国法定节假日除外；周末全天为空闲时段，调休上班日也一样；节假日期间不属于法定节假日的工作日调休放假日按高峰价计费。请求从开始前一分钟到结束后一分钟都不在高峰时段内才按空闲价结算，预留始终按高峰价。成本按 DeepSeek 美元价记录，人民币充值账户的记录成本只是估算。手动定价会同时取消客户售价和上游成本的空闲价。
 - **行为差异**：Responses 无状态，`previous_response_id` 被拒绝，续接时把之前的输出项放回 `input`；`deepseek-v4-pro` 只读取文本，图片以 `[Unsupported Image]` 送达；实时联网搜索、不是 `{"level":"low"}` 的 `safety_check` 和不是 `{"enabled":false}` 的 `title` 因无法限定成本而被拒绝，图像生成和 Flex 因 DeepSeek 不提供而被拒绝；未写输出上限的请求按思考模式取 8,192 / 65,536 / 131,072，Messages 未关闭思考时按 DeepSeek 输出上限 393,216 预留。长请求建议流式，单个 DeepSeek 请求最长 90 分钟。
-- **编程 Agent**：单个请求上限 2 MiB，约 30 万–60 万 Token，自动压缩阈值请设在 30 万 Token 以下，不使用 `[1m]` 后缀；Claude Code 请禁用 WebSearch 工具，Codex 设置 `web_search = "disabled"`。
+- **编程 Agent**：单个请求上限 2 MiB，约 30 万–60 万 Token，自动压缩阈值请设在 30 万 Token 以下，不使用 `[1m]` 后缀。Claude Code 会把粘贴的截图发给当前模型，因此默认全部使用支持图片的 `deepseek-flash`（包括后台任务使用的小模型 `ANTHROPIC_DEFAULT_HAIKU_MODEL`）；`deepseek-v4-pro` 可选作主模型，它只读取文本，图片以 `[Unsupported Image]` 送达。Claude Code 请在 `settings.json` 中禁用 WebSearch 工具（`"permissions": {"deny": ["WebSearch"]}`）。Codex 默认的缓存模式搜索工具会在转发前移除，只有实时联网搜索被拒绝，所以 `web_search = "disabled"` 可以省略；以 `--yolo` 或其他完全访问沙箱运行时 Codex 默认使用实时搜索，这时请保留该设置或改为 `"cached"`。
 
 配置步骤、拒绝消息、预留示例、Claude Code 与 Codex 配置、合规说明和运维命令见 [DeepSeek 接入说明](docs/deepseek-compatibility.md)。
 

@@ -94,7 +94,9 @@ export const deepseekZh: DeepSeekCopy = {
   codexTitle: "在 Codex 中使用 DeepSeek",
   agentBodyLimit:
     "单个请求上限 2 MiB，约 30 万–60 万 Token；图片按 base64 大小计算。请把自动压缩阈值设在 30 万 Token 以下，并且不要使用 [1m] 模型后缀。",
+  claudeCodeImages: "Claude Code 会把粘贴的截图发给当前模型，所以这里的 Claude Code 模型都使用支持图片的 {model}。",
+  claudeCodeOptIn: "可选：主模型改用 {model}。",
   claudeCodeWebSearch: "通过 RelayPine 无法使用 DeepSeek 的联网搜索。请在 settings.json 中禁用 Claude Code 的 WebSearch 工具。",
-  codexWebSearch: "通过 RelayPine 调用 DeepSeek 模型时不能实时联网搜索，因此 web_search 保持关闭。",
+  codexWebSearch: `Codex 默认的缓存模式联网搜索会在请求发给 DeepSeek 前移除，所以 web_search 这一行可以省略。实时联网搜索会被拒绝；Codex 在 --yolo 或其他完全访问沙箱下默认使用实时搜索，这类运行请保留 web_search = "disabled"（或 "cached"）。`,
   textOnly: "{model} 只读取文本：图片会以 [Unsupported Image] 送达。",
 };

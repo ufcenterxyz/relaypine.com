@@ -65,25 +65,45 @@ export function sdkModels(models: Model[]): Record<SdkProvider, Model[]> {
 // Claude Code and Codex settings for a workspace's DeepSeek models. The
 // context limits keep agent sessions within the 2 MiB request limit.
 export function deepSeekAgentSnippets(appURL: string, models: Model[]) {
-  const ids = models.filter((model) => model.enabled && isDeepSeekModel(model) && model.kind !== "image").map((model) => model.id);
-  if (!ids.length) return null;
-  const main = ids.includes("deepseek-v4-pro") ? "deepseek-v4-pro" : ids.includes("deepseek-flash") ? "deepseek-flash" : ids[0];
-  const small = ids.includes("deepseek-flash") ? "deepseek-flash" : main;
+  const deepseek = models.filter((model) => model.enabled && isDeepSeekModel(model) && model.kind !== "image");
+  if (!deepseek.length) return null;
+  const ids = deepseek.map((model) => model.id);
+  const readsImages = (id: string) => !!deepseek.find((model) => model.id === id)?.input_modalities?.includes("image");
+  // A model that reads text only receives images as "[Unsupported Image]".
+  const textOnly = (id: string) => (readsImages(id) ? "" : ds.textOnly.replace("{model}", id));
+  // Claude Code sends pasted screenshots to whichever model it runs and
+  // cannot tell which models read text only, so every model it is given, the
+  // small one for background tasks included, is one that accepts images:
+  // deepseek-flash where it is published. deepseek-v4-pro, which reads text
+  // only, is an opt-in main model.
+  const claude = ids.includes("deepseek-flash") ? "deepseek-flash" : (ids.find(readsImages) ?? ids[0]);
+  const optIn = ids.includes("deepseek-v4-pro") && claude !== "deepseek-v4-pro" ? "deepseek-v4-pro" : "";
+  // Codex runs deepseek-v4-pro where it is published, with a note when that
+  // model reads text only.
+  const codex = ids.includes("deepseek-v4-pro") ? "deepseek-v4-pro" : ids.includes("deepseek-flash") ? "deepseek-flash" : ids[0];
   const base = appURL.replace(/\/$/, "");
   return {
     claudeCode: [
       `export ANTHROPIC_BASE_URL=${base}/anthropic`,
       "export ANTHROPIC_AUTH_TOKEN=<RelayPine API key>",
-      `export ANTHROPIC_MODEL=${main}`,
-      `export ANTHROPIC_DEFAULT_OPUS_MODEL=${main}`,
-      `export ANTHROPIC_DEFAULT_SONNET_MODEL=${main}`,
-      `export ANTHROPIC_DEFAULT_HAIKU_MODEL=${small}`,
-      `export CLAUDE_CODE_SUBAGENT_MODEL=${small}`,
+      `export ANTHROPIC_MODEL=${claude}`,
+      `export ANTHROPIC_DEFAULT_OPUS_MODEL=${claude}`,
+      `export ANTHROPIC_DEFAULT_SONNET_MODEL=${claude}`,
+      `export ANTHROPIC_DEFAULT_HAIKU_MODEL=${claude}`,
+      `export CLAUDE_CODE_SUBAGENT_MODEL=${claude}`,
       "export CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000",
+      ...(optIn
+        ? [
+            `# ${ds.claudeCodeOptIn.replace("{model}", optIn)}`,
+            ...(textOnly(optIn) ? [`# ${textOnly(optIn)}`] : []),
+            `# export ANTHROPIC_MODEL=${optIn}`,
+          ]
+        : []),
     ].join("\n"),
+    claudeCodeNote: readsImages(claude) ? ds.claudeCodeImages.replace("{model}", claude) : textOnly(claude),
     claudeCodeSettings: `{\n  "permissions": {\n    "deny": ["WebSearch"]\n  }\n}`,
     codex: [
-      `model = "${main}"`,
+      `model = "${codex}"`,
       'model_provider = "relaypine"',
       "model_context_window = 300000",
       "model_auto_compact_token_limit = 250000",
@@ -95,8 +115,8 @@ export function deepSeekAgentSnippets(appURL: string, models: Model[]) {
       'wire_api = "responses"',
       'env_key = "RELAYPINE_API_KEY"',
     ].join("\n"),
-    // A text-only main model receives images as "[Unsupported Image]".
-    textOnly: models.find((model) => model.id === main)?.input_modalities?.includes("image") ? "" : main,
+    // The Claude Code note already covers a model both agents use.
+    codexNote: codex === claude ? "" : textOnly(codex),
   };
 }
 
@@ -183,11 +203,12 @@ export function Integration({
               <p className="text-sm leading-6 text-default-500">{ds.servedBy}</p>
               <p className="text-sm leading-6 text-default-500">{ds.agentBodyLimit}</p>
               <CodeBlock label={ds.claudeCodeTitle} code={agents.claudeCode} />
+              {agents.claudeCodeNote && <p className="text-sm leading-6 text-default-500">{agents.claudeCodeNote}</p>}
               <p className="text-sm leading-6 text-default-500">{ds.claudeCodeWebSearch}</p>
               <CodeBlock label="settings.json" code={agents.claudeCodeSettings} />
               <CodeBlock label={ds.codexTitle} code={agents.codex} />
               <p className="text-sm leading-6 text-default-500">{ds.codexWebSearch}</p>
-              {agents.textOnly && <p className="text-sm leading-6 text-default-500">{ds.textOnly.replace("{model}", agents.textOnly)}</p>}
+              {agents.codexNote && <p className="text-sm leading-6 text-default-500">{agents.codexNote}</p>}
             </section>
           )}
         </ModalBody>

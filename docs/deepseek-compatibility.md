@@ -148,13 +148,18 @@ DeepSeek 按终端用户 ID 隔离提示缓存。网关在每个 DeepSeek 请求
 ```sh
 export ANTHROPIC_BASE_URL=https://relaypine.com/anthropic
 export ANTHROPIC_AUTH_TOKEN=<RelayPine API key>
-export ANTHROPIC_MODEL=deepseek-v4-pro
-export ANTHROPIC_DEFAULT_OPUS_MODEL=deepseek-v4-pro
-export ANTHROPIC_DEFAULT_SONNET_MODEL=deepseek-v4-pro
+export ANTHROPIC_MODEL=deepseek-flash
+export ANTHROPIC_DEFAULT_OPUS_MODEL=deepseek-flash
+export ANTHROPIC_DEFAULT_SONNET_MODEL=deepseek-flash
 export ANTHROPIC_DEFAULT_HAIKU_MODEL=deepseek-flash
 export CLAUDE_CODE_SUBAGENT_MODEL=deepseek-flash
 export CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000
+# 可选：主模型改用 deepseek-v4-pro。
+# deepseek-v4-pro 只读取文本：图片会以 [Unsupported Image] 送达。
+# export ANTHROPIC_MODEL=deepseek-v4-pro
 ```
+
+Claude Code 不知道哪个模型只读取文本，粘贴的截图会发给当前模型，所以默认全部使用支持图片的 `deepseek-flash`，包括后台任务使用的小模型（`ANTHROPIC_DEFAULT_HAIKU_MODEL`）。需要 `deepseek-v4-pro` 时取消最后一行的注释：它只读取文本，图片以 `[Unsupported Image]` 送达；`/model` 中的 opus、sonnet 和 haiku 仍指向 `deepseek-flash`。
 
 通过 RelayPine 无法使用 DeepSeek 的联网搜索，请在 `~/.claude/settings.json` 或项目的 `.claude/settings.json` 中禁用 WebSearch 工具：
 
@@ -165,8 +170,6 @@ export CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000
   }
 }
 ```
-
-`deepseek-v4-pro` 只读取文本，粘贴的截图会以 `[Unsupported Image]` 送达；需要看图时把 `ANTHROPIC_MODEL` 改为 `deepseek-flash`。
 
 **Codex**（`~/.codex/config.toml`，`RELAYPINE_API_KEY` 为 RelayPine 访问 Key）：
 
@@ -185,7 +188,7 @@ wire_api = "responses"
 env_key = "RELAYPINE_API_KEY"
 ```
 
-不要启用 DeepSeek 一键脚本写入的 `standalone_web_search` 和 `supports_standalone_web_search`：它们调用的是 DeepSeek 单独计费的搜索接口，RelayPine 不提供。`web_search = "cached"` 也可以使用，网关会移除该工具。
+`web_search` 这一行可以省略：Codex 默认的 `cached` 模式发送 `external_web_access:false` 的搜索工具，网关在转发前移除它（计入 `tools_removed`）；只有实时联网搜索被拒绝（消息见上文的拒绝列表）。Codex 在 `--yolo` 或其他完全访问沙箱下默认使用实时搜索（`live`），这类运行请保留 `web_search = "disabled"` 或改为 `"cached"`。不要启用 DeepSeek 一键脚本写入的 `standalone_web_search` 和 `supports_standalone_web_search`：它们调用的是 DeepSeek 单独计费的搜索接口，RelayPine 不提供。
 
 模型目录 `relaypine-models.json` 让 Codex 知道模型的上下文窗口、思考等级和输入类型。以 DeepSeek Codex 接入文档中的 `models.json`（与其一键脚本写入的 `~/.codex/models.json` 相同）为基础，把两个模型的 `context_window` 和 `max_context_window` 改为 300000，并保持 `deepseek-v4-pro` 的 `input_modalities` 为 `["text"]`。已运行过 DeepSeek 脚本时可以直接转换：
 
