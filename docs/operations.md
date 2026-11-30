@@ -46,6 +46,7 @@ Go 网关每 15 秒运行请求恢复；另一个后台任务每 15 秒删除超
 - 并发占用以最长 5 分钟加余量的租约记录，请求运行时每 60 秒续期、换路时随请求转移；网关崩溃后，它占用的并发几分钟内自动释放。
 - `wallets.held_micros` 与 `credentials.held_micros` 分别表示调用额度和上游成本预留。
 - 配置代理不可用时拒绝相应路线；不允许静默绕过代理。
+- 数据库不可用时（连接断开、被拒绝或超时）返回 503，客户端和监控应按服务故障而不是参数错误处理：控制台接口返回 503 `service_unavailable` “The service is temporarily unavailable. Retry later.”；原生 API 无法查询访问 Key 时返回 503 `service_unavailable` “The gateway cannot check API keys right now. Retry later.”，带 `Retry-After: 5`。只有不存在、已撤销或已停用的 Key 返回 401 “Invalid API key”。
 - 内部额度调整需填写原因，保留操作者及唯一业务参考。
 - 备用通道（OpenRouter / ZenMux）在 Upstreams 配置，使用 **Check key** 确认 Key 和模型覆盖范围；Key 检查不发起付费推理。备用通道只在官方路线全部不可用时承接 Chat Completions 和 Messages，消费上限需在服务商账户设置。管理员请求记录中带多次尝试的请求即发生过换路，可按尝试的 `error_code` 判断官方故障类型。被拒绝的 Key 会暂时冷却（401/402/403 五分钟，5xx 与未发出请求 30 秒），冷却期间请求直接走下一条路线。429 按原因处理：某个模型触发限额时，只在该 Key 和额度组上暂停这个模型（按 Retry-After），其他模型照常；计费、额度或消费上限类 429 让整把 Key 暂停至少五分钟。
 - Flex 处理：升级到支持 Flex 的版本后，在 Models & rates 点“更新参考价格”，选中 OpenAI 模型并应用，Flex 价格才会写入；预览中每个模型下方显示 “Flex rates”。应用前，`service_tier: "flex"` 的请求以 400 拒绝。请求记录的 `error_code`：`flex_unavailable` 是 OpenAI Flex 容量不足（429，不收费，不暂停 Key 或模型），`service_tier_unknown` 是回复没有报告处理等级（用量待核对，不向客户扣费）。流式 Flex 请求最长 15 分钟，期间一直占用工作空间和上游 Key 的并发，工作空间的并发上限需按同时运行的 Flex 请求数调高。发布时旧网关最多再等 30 秒，之后仍在运行的请求会被中断，按客户端断开处理（用量未知时不向客户扣费，上游成本待核对）；长时间运行的 Flex 请求更容易遇到，发布尽量避开批量 Flex 任务。
@@ -81,7 +82,7 @@ DeepSeek 的配置、计费和行为见 [DeepSeek 接入说明](deepseek-compati
 
 **节假日数据。** 农历节假日（春节、清明、端午、中秋）和节假日安排按年写在 `services/gateway/internal/domain/deepseek_schedule.go`，当前覆盖到 2027-12-31。每年 11 月国务院办公厅公布下一年的节假日安排后，按通知和香港天文台的农历对照表补充下一年数据（每年的来源链接写在注释中，无法核实的年份不写），测试后发布；Models 页在数据截止前 30 天开始提示，未补充的年份其农历节假日按高峰日计价。2027-02-09 是发布后第一个“调休放假”工作日：取 DeepSeek 用量明细核对当天高峰时段的请求是否按高峰价计费，如果 DeepSeek 按空闲价计费，把 `DeepSeekBridgedWeekdayPeak` 改为 `false` 后发布。
 
-**价格变化。** DeepSeek 以公告调整价格。看到价格公告后，在 Models & rates 运行 **Update reference prices**，选中 DeepSeek 模型并应用。网关每 6 小时核对价格页：时段说明或空闲价变化会自动暂停空闲价（Models 页显示提示，全部按高峰价结算），高峰价变化只记录日志，需要管理员应用更新。
+**价格变化。** DeepSeek 以公告调整价格。看到价格公告后，在 Models & rates 运行 **Update reference prices**，选中 DeepSeek 模型并应用。网关启动 2 分钟后核对价格页，保存结论后每 6 小时再核对；没读到价格页（请求失败、不是 200、超过 1 MiB，或缺少 `## Model Details` 与 `## Search & Fetch API Pricing` 两个标题）或结论保存失败时，10 分钟后重试，间隔逐次加倍，最长 6 小时。时段说明、空闲价、价格表的行或单元格、或参考的模型发生变化时，自动暂停空闲价：Models 页显示提示，全部按高峰价结算，客户的模型价格中只显示高峰价。高峰价变化只记录日志，需要管理员应用更新。
 
 ## 既有模型价格迁移
 

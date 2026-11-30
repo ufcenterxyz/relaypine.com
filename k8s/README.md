@@ -123,7 +123,8 @@ after confirming support and testing ingress isolation. No namespace isolation
 claim depends on merely creating a NetworkPolicy object. If an egress policy is
 ever added, the gateway must still reach the upstream APIs and price pages,
 including `api.deepseek.com` (DeepSeek's API) and `api-docs.deepseek.com`
-(DeepSeek's price page, read every six hours).
+(DeepSeek's price page, read every six hours, and retried from 10 minutes
+after a read that failed).
 
 ## Gateway memory
 

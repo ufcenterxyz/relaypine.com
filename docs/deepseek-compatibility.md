@@ -26,8 +26,8 @@ DeepSeek 模型由 DeepSeek 处理请求，DeepSeek 在中华人民共和国境�
 
 | 接口 | 支持 | 注意 |
 | --- | --- | --- |
-| Chat Completions | `thinking`、`reasoning_effort`、函数工具、`tool_choice`、`response_format`、`stop`、`logprobs`、`top_logprobs`、`temperature`、`top_p`、`latest_reminder` 消息、assistant 的 `reasoning_content` 和 `prefix`；JSON 与流式 | 只向 DeepSeek 发送 `max_tokens`（客户端的 `max_completion_tokens` 会被改名，两者同时出现仍为 400）；非流式请求去掉 `stream_options`，流式请求强制 `include_usage:true` |
-| Responses | 创建（JSON 与流式）；`store`（DeepSeek 返回 `store:false`）、`include`、`metadata`、`truncation`、`text`、`reasoning`、`parallel_tool_calls`、`max_tool_calls`、`prompt_cache_key`；`function`、`custom` 工具；客户端执行的 `{"type":"tool_search","execution":"client"}` 及其 `tool_search_call`、`tool_search_output` | 无状态：`previous_response_id` 被拒绝，`GET` / `DELETE /openai/v1/responses/{id}` 返回 404；续接时把之前的输出项（包括 reasoning 项）放进 `input`，`encrypted_content` 在转发前去掉 |
+| Chat Completions | `thinking`、`reasoning_effort`、函数工具、`tool_choice`、`response_format`、`stop`、`logprobs`、`top_logprobs`、`temperature`、`top_p`、`latest_reminder` 消息、assistant 的 `reasoning_content`；JSON 与流式 | 只向 DeepSeek 发送 `max_tokens`（客户端的 `max_completion_tokens` 会被改名，两者同时出现仍为 400）；非流式请求去掉 `stream_options`，流式请求强制 `include_usage:true`。对话前缀续写（assistant 的 `prefix`）需要 DeepSeek 的 `/beta` 地址，RelayPine 不使用该地址，因此不可用 |
+| Responses | 创建（JSON 与流式）；`store`（DeepSeek 返回 `store:false`）、`include`、`metadata`、`truncation`、`text`、`reasoning`、`parallel_tool_calls`、`max_tool_calls`、`prompt_cache_key`；`function`、`custom` 工具，只含 `function` 工具的 `namespace` 工具（Codex 的多 Agent 工具）；客户端执行的 `{"type":"tool_search","execution":"client"}` 及其 `tool_search_call`、`tool_search_output` | 无状态：`previous_response_id` 被拒绝，`GET` / `DELETE /openai/v1/responses/{id}` 返回 404；续接时把之前的输出项（包括 reasoning 项）放进 `input`，所有 `encrypted_content` 无论位于何处都在转发前去掉 |
 | Messages | `thinking`（任意 `budget_tokens`）、`output_config`、`top_k`、`cache_control.ttl:"1h"`、`tool_reference` 与 `tool_addition` 块；任何格式正确的 `anthropic-beta` 都接受后丢弃 | `context_management` 接受后在转发前去掉；工作区头和 beta 头从不发给 DeepSeek |
 | count_tokens | 转发到 `https://api.deepseek.com/anthropic/v1/messages/count_tokens` | 不预留、不向客户收费；上游成本记为零（若确认 DeepSeek 对其计费，改为按输入价记录成本） |
 
@@ -43,11 +43,11 @@ DeepSeek 模型由 DeepSeek 处理请求，DeepSeek 在中华人民共和国境�
 | `title` 不是缺省、`null` 或 `{"enabled":false}` | `title is not supported for DeepSeek models: with it DeepSeek limits output per inference step, so the request's cost cannot be bounded. Omit it or send {"enabled":false}.` |
 | `service_tier:"flex"` | `DeepSeek models have no Flex processing tier. Omit service_tier or send "default".` |
 | Messages / count_tokens 的 `metadata` 既不是对象也不是 `null` | `metadata must be an object.` |
-| 用户字段不是字符串（Chat `user_id`、`safety_identifier`、`user`；Responses `user`、`safety_identifier`；Messages `metadata.user_id`） | `<field> must be a string` |
+| 用户字段不是字符串（Chat `user_id`、`safety_identifier`、`user`；Responses `user`、`safety_identifier`、`user_id`；Messages `metadata.user_id`、`user_id`） | `<field> must be a string` |
 | Responses 的 `tool_search` 工具的 `execution` 不是 `client`（包括缺省） | `Server-side tool search is not supported for DeepSeek models: DeepSeek runs tool search only on the client. Send {"type":"tool_search","execution":"client"} and return the tools found in a tool_search_output item.` |
 | `encrypted_content` 不是不超过 65,536 字节的字符串 | `encrypted_content must be a string of at most 65,536 bytes` |
 
-Codex 默认的缓存模式联网搜索工具（`external_web_access:false`）不会被拒绝，而是在转发前移除，计入请求用量的 `tools_removed`；移除后 `tools` 为空时，整个字段不再发送。`tool_search` 工具只在 Responses 上接受，Chat Completions 和 Messages 上的 `tool_search` 工具按内置工具拒绝（`built-in tools are not supported`）。其他拒绝规则（输出上限、`n`、内置工具、2 MiB 请求体等）与其他模型相同。通过这些检查后，网关缺少租户隔离密钥时返回 503（见 [租户隔离](#租户隔离)），内容审核暂停中的工作空间收到 429（见 [内容审核](#内容审核)）。
+Codex 默认的缓存模式联网搜索工具（`external_web_access:false`）不会被拒绝，而是在转发前移除，计入请求用量的 `tools_removed`；移除后 `tools` 为空时，整个字段不再发送。`tool_search` 工具只在 Responses 上接受，Chat Completions 和 Messages 上的 `tool_search` 工具按内置工具拒绝（`built-in tools are not supported`）。Codex 以 `namespace` 工具（`{"type":"namespace","name":…,"tools":[…]}`）发送多 Agent 协作工具：在 `/openai/v1/responses` 上，内部全是 `function` 工具的 `namespace` 不做检查、原样转发，所有模型都如此；内部含其他类型工具的 `namespace`，以及 Chat Completions 和 Messages 上的 `namespace`，仍按内置工具拒绝。其他拒绝规则（输出上限、`n`、内置工具、2 MiB 请求体等）与其他模型相同。通过这些检查后，网关缺少租户隔离密钥时返回 503（见 [租户隔离](#租户隔离)），内容审核暂停中的工作空间收到 429（见 [内容审核](#内容审核)）。
 
 ## 价格与计价时段
 
@@ -68,7 +68,7 @@ Codex 默认的缓存模式联网搜索工具（`external_web_access:false`）�
 
 **预留始终按高峰价。** 空闲价不高于高峰价，所以按高峰价的预留能覆盖任一时段的结算。
 
-**价格核对。** 网关启动 2 分钟后及之后每 6 小时，按导入预览相同的方式读取 DeepSeek 价格页，与所有启用的 DeepSeek 参考价模型核对。价格页的时段说明、空闲价或模型发生可核实的变化时，暂停空闲价（`deepseek_offpeak.suspended:true`），所有 DeepSeek 请求按高峰价结算，Models 页显示提示；之后核对一致时自动恢复。价格页读取失败不会改变状态；状态无法读取时按暂停处理。价格页说明文字变化时，导入预览仍给出高峰价，但不给空闲价，并显示 “DeepSeek's off-peak schedule changed; off-peak rates are not applied.”。
+**价格核对。** 网关启动 2 分钟后，按导入预览相同的方式读取 DeepSeek 价格页，与所有启用的 DeepSeek 参考价模型核对。只有 DeepSeek 返回 200、正文不超过 1 MiB，且同时包含 `## Model Details` 和 `## Search & Fetch API Pricing` 两个标题时，才算读到价格页；请求失败或缺少任一标题时只记录日志，不改变状态。每次读到价格页都会保存结论并更新 `checked_at`，无论结论是否变化。以下任一情况暂停空闲价（`deepseek_offpeak.suspended:true`）：时段说明缺失或与原文不完全一致；任一 `PRICING` 或 `OFF-PEAK` 行或单元格缺失或无法读取；空闲价的两倍不等于高峰价；模型的空闲价与价格页不同；参考的模型不在价格页上。暂停期间所有 DeepSeek 请求按高峰价结算，Models 页显示提示，客户看到的模型价格中没有空闲价，只有高峰价。之后的核对一致时恢复空闲价。保存结论后 6 小时再核对；没读到价格页或结论保存失败时，10 分钟后重试，之后每次间隔加倍，最长 6 小时。状态无法读取时按暂停处理。价格页说明文字变化时，导入预览仍给出高峰价，但不给空闲价，并显示 “DeepSeek's off-peak schedule changed; off-peak rates are not applied.”。
 
 **美元与人民币。** 金额字段只用美元。以人民币充值的 DeepSeek 账户按 DeepSeek 的人民币价格扣费，人民币价不是美元价按同一汇率换算（2026-11-30 的两份价表隐含汇率分别约为 6.67 和 6.82），所以该账户的记录成本只是按美元价的估算。控制台对人民币账户给出提示。
 
@@ -114,9 +114,9 @@ DeepSeek 的错误按 HTTP 状态分类。错误消息中的 `(request_id: …)`
 
 ## 超时与流式
 
-- 每个 DeepSeek 请求最多运行 10 分钟加上每 40 个预留输出 Token 一秒，至少 15 分钟、最多 90 分钟（count_tokens 为 5 分钟）。超时的请求记为 `failed` / `gateway_deadline`，流式请求收到错误事件 “The request exceeded the gateway's time limit.”。
+- 每个 DeepSeek 请求最多运行 10 分钟加上每 40 个预留输出 Token 一秒，至少 15 分钟、最多 90 分钟（count_tokens 为 5 分钟）。超时的请求记为 `failed` / `gateway_deadline`：已经向客户端发送过内容的流式请求收到错误事件 “The request exceeded the gateway's time limit.”，尚未发送任何内容的流式请求与非流式请求一样收到 503 `upstream_timeout` 和同一消息。
 - 非流式请求：DeepSeek 立即返回响应头、生成完成后才返回正文。响应头须在 90 秒内到达（否则 503 `upstream_timeout`，带 `X-Should-Retry: false`）；等待正文期间，网关每 15 秒空闲写一个 `\n`（JSON 解析器会忽略），直到正文开始。正文被请求时限截断时返回 503 `upstream_timeout` “The request exceeded the gateway's time limit.”（记为 `gateway_deadline`）；正文只有 keep-alive 空白时表示 DeepSeek 没能及时开始处理，返回 503 `upstream_overloaded` “DeepSeek could not start this request in time. Retry later.”，记为 `failed` / `upstream_queue_timeout`。网关已经写出 `\n` 之后，这些错误以 HTTP 200 和同样的 JSON 错误正文返回。长推理请求建议使用流式。
-- 流式请求：DeepSeek 的 `: keep-alive` 注释原样转发；上游 3 分钟没有任何数据（包括注释）时记为 `failed` / `upstream_stalled`。已经收到最终用量（Chat 带 `finish_reason` 和 usage 的块，Messages 带 `stop_reason` 的 `message_delta`）但没有收到 `[DONE]` 或 `message_stop` 的流按完成结算，网关补发结束标记。`/anthropic` 上 DeepSeek 排队超时的无名错误帧改写为 `event: error`（`overloaded_error`），尚未向客户端发送任何内容时返回 503 `upstream_overloaded`。任何格式下，第一个数据事件就是没有用量的错误（包括该错误帧），或只收到 keep-alive 注释就结束的流，记为 `failed` / `upstream_queue_timeout`；之后才出现的错误事件记为 `upstream_stream_error`。超过 1 MiB 的 Responses 事件分段原样转发，网关只读取其中的类型、状态、错误和用量。
+- 流式请求：DeepSeek 的 `: keep-alive` 注释原样转发；上游 3 分钟没有任何数据（包括注释）时记为 `failed` / `upstream_stalled`。已经收到最终用量（Chat 带 `finish_reason` 和 usage 的块，Messages 带 `stop_reason` 的 `message_delta`）但没有收到 `[DONE]` 或 `message_stop` 的流按完成结算，网关补发结束标记。`/anthropic` 上 DeepSeek 排队超时的无名错误帧改写为 `event: error`（`overloaded_error`），尚未向客户端发送任何内容时返回 503 `upstream_overloaded`。只有 DeepSeek 文档中的排队超时形态记为 `failed` / `upstream_queue_timeout`：任何格式下第一个数据事件是没有 `event:` 行的 `data: {"error":…}` 帧的流，以及正文只有空白的非流式回复（见上一条）。其他没有用量的错误事件，包括第一个事件，都记为 `upstream_stream_error`。超过 1 MiB 的 Responses 事件分段原样转发，网关只读取其中的类型、状态、错误和用量。
 - 发布时，运行时间超过发布宽限期的 DeepSeek 请求会被中断；网关停止前最多等待 5 秒让它们完成结算并释放并发，没有用量的请求按下文的上限规则核对成本。
 
 ## 图片
@@ -125,7 +125,7 @@ DeepSeek 的错误按 HTTP 状态分类。错误消息中的 `(request_id: …)`
 
 ## Responses：无状态续接
 
-DeepSeek 的 Responses API 不保存回复。RelayPine 不为 DeepSeek 回复建立绑定，`GET` 和 `DELETE /openai/v1/responses/{id}` 直接返回 404 `not_found`，不调用上游。多轮对话由客户端把之前的输出项（包括 `reasoning` 项，其 `content` 为 `reasoning_text`）放回 `input`；`encrypted_content` 在转发前去掉，DeepSeek 本身也不使用它。请求详情会把 reasoning 项显示为思考内容。
+DeepSeek 的 Responses API 不保存回复。RelayPine 不为 DeepSeek 回复建立绑定，`GET` 和 `DELETE /openai/v1/responses/{id}` 直接返回 404 `not_found`，不调用上游。多轮对话由客户端把之前的输出项（包括 `reasoning` 项，其 `content` 为 `reasoning_text`）放回 `input`；请求体中所有的 `encrypted_content`，无论位于哪一项，都在转发前去掉，DeepSeek 本身也不使用它。请求详情会把 reasoning 项显示为思考内容。
 
 ## Anthropic 格式
 
@@ -137,7 +137,7 @@ DeepSeek 的 Responses API 不保存回复。RelayPine 不为 DeepSeek 回复建
 
 ## 租户隔离
 
-DeepSeek 按终端用户 ID 隔离提示缓存。网关在每个 DeepSeek 请求（count_tokens 除外）中写入自己的用户 ID：Chat 的 `user_id`（并去掉 `user` 和 `safety_identifier`）、Responses 的 `user`（并去掉 `safety_identifier`）、Messages 的 `metadata.user_id`（保留其他 `metadata` 字段）。该 ID 为 `rp_` 加上由 `MASTER_KEY` 派生的密钥对租户、项目和客户端自己的用户字段计算的 HMAC-SHA256 前 40 位十六进制，DeepSeek 看不到客户端原始值，请求详情保留客户端原始请求体。2026-11-30 的实测确认：相同 ID 命中缓存，不同 ID 或不带 ID 都不命中，所以不同租户不会共享缓存的提示前缀。网关缺少该密钥时（它在启动时由 `MASTER_KEY` 派生）不发送请求：DeepSeek 模型的请求通过校验后、预留前返回 503 `configuration_unavailable` “DeepSeek tenant isolation is not configured.”；其他厂商模型在指向 `api.deepseek.com` 的旧上游上的这次尝试不发送，改走下一条路线，没有路线时返回同样的 503。count_tokens 不需要该密钥。
+DeepSeek 按终端用户 ID 隔离提示缓存。网关在每个 DeepSeek 请求（count_tokens 除外）中写入自己的用户 ID：Chat 的 `user_id`（并去掉 `user` 和 `safety_identifier`）、Responses 的 `user`（并去掉 `safety_identifier` 和顶层的 `user_id`）、Messages 的 `metadata.user_id`（保留其他 `metadata` 字段，去掉顶层的 `user_id`）。该 ID 为 `rp_` 加上由 `MASTER_KEY` 派生的密钥对租户、项目和客户端自己的用户字段计算的 HMAC-SHA256 前 40 位十六进制；客户端自己的用户字段取以下字段中第一个非空字符串：Chat 的 `user_id`、`safety_identifier`、`user`，Responses 的 `user`、`safety_identifier`、`user_id`，Messages 的 `metadata.user_id`、`user_id`。DeepSeek 看不到客户端原始值，请求详情保留客户端原始请求体。2026-11-30 的实测确认：相同 ID 命中缓存，不同 ID 或不带 ID 都不命中，所以不同租户不会共享缓存的提示前缀。网关缺少该密钥时（它在启动时由 `MASTER_KEY` 派生）不发送请求：DeepSeek 模型的请求通过校验后、预留前返回 503 `configuration_unavailable` “DeepSeek tenant isolation is not configured.”；其他厂商模型在指向 `api.deepseek.com` 的旧上游上的这次尝试不发送，改走下一条路线，没有路线时返回同样的 503。count_tokens 不需要该密钥。
 
 ## 在编程 Agent 中使用
 
@@ -212,6 +212,8 @@ jq '.models |= map(select(.slug == "deepseek-flash" or .slug == "deepseek-v4-pro
   ]
 }
 ```
+
+DeepSeek 的模型目录带有 `multi_agent_version`（v2），Codex 因此会把多 Agent 协作工具作为 `namespace` 工具发送。网关接受内部全是函数工具的 `namespace` 并原样转发，所以目录的其余字段保持原样即可，不需要删除或清空 `multi_agent_version`。
 
 不使用模型目录时 Codex 使用默认元数据：上下文窗口按 272,000 计算，没有思考等级选择。
 
