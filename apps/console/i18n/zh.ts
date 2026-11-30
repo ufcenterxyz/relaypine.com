@@ -278,6 +278,7 @@ export const zh: Copy = {
   welcome: "欢迎",
   loading: "正在加载工作空间",
   stillWorking: "仍在处理中…",
+  requestTimedOut: "30 秒内没有收到回复，请稍后重试。",
   operator: "超级管理员",
   member: "客户",
   connection: "连接地址",

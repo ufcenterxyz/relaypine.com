@@ -1,3 +1,4 @@
+import { en as t } from "@/i18n/en";
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -8,6 +9,8 @@ export class ApiError extends Error {
     super(message);
   }
 }
+// The console waits this long for a reply, its body included.
+const replyTimeout = 30000;
 export async function api<T>(
   path: string,
   body?: unknown,
@@ -18,7 +21,11 @@ export async function api<T>(
   const abort = () => controller.abort();
   if (signal?.aborted) controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
-  const timeout = setTimeout(() => controller.abort(), 30000);
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, replyTimeout);
   try {
     const response = await fetch(path, {
       method,
@@ -29,6 +36,9 @@ export async function api<T>(
       cache: "no-store",
     });
     const data = await response.json().catch(() => ({}));
+    // A body an abort cut short is no reply, not an empty one.
+    if (controller.signal.aborted)
+      throw controller.signal.reason ?? new DOMException("The request was aborted.", "AbortError");
     if (!response.ok)
       throw new ApiError(
         data.error?.message || `Request failed (${response.status})`,
@@ -39,6 +49,10 @@ export async function api<T>(
         ) || undefined,
       );
     return data as T;
+  } catch (error) {
+    // The browser words this abort "signal is aborted without reason".
+    if (timedOut) throw new ApiError(t.requestTimedOut, 0, "request_timeout");
+    throw error;
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener("abort", abort);

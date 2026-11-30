@@ -304,6 +304,7 @@ export const en = {
   welcome: "Welcome",
   loading: "Loading your workspace",
   stillWorking: "Still working…",
+  requestTimedOut: "No reply came within 30 seconds. Try again in a moment.",
   operator: "Super administrator",
   member: "Customer",
   connection: "Connection",
