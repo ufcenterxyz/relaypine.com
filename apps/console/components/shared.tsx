@@ -10,9 +10,12 @@ import {
   ModalHeader,
   ModalBody,
   ModalFooter,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   addToast,
 } from "@heroui/react";
-import { Copy, Check, Inbox, RefreshCw, Moon, Sun } from "lucide-react";
+import { Copy, Check, Inbox, Info, RefreshCw, Moon, Sun } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { en as t } from "@/i18n/en";
@@ -112,6 +115,23 @@ export function IconButton({
         {children}
       </Button>
     </Tooltip>
+  );
+}
+// An info button that opens a short explanation. Unlike a tooltip it opens
+// by keyboard and touch alike.
+export function InfoTip({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
+  return (
+    <Popover placement="bottom" showArrow>
+      <PopoverTrigger>
+        <Button isIconOnly variant="light" size="sm" aria-label={label} className="h-7 min-h-7 w-7 min-w-7 align-middle text-default-500">
+          <Info size={14} />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="max-w-[min(22rem,calc(100vw-2rem))] items-start px-4 py-3 text-left">
+        {title && <p className="mb-1 text-sm font-medium">{title}</p>}
+        <div className="space-y-2 text-xs leading-5 text-default-600">{children}</div>
+      </PopoverContent>
+    </Popover>
   );
 }
 export function Status({

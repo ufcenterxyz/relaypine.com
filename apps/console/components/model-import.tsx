@@ -20,15 +20,11 @@ import { validPricePreview, type PricePreview } from "@/lib/pricing";
 import { ModelPricePreview } from "./model-price-preview";
 import { en as t } from "@/i18n/en";
 import { api, count, errorMessage } from "@/lib/api";
-import type { Credential, Endpoint, Model } from "@/lib/types";
+import type { Credential, DiscoveredModel, Endpoint, Model } from "@/lib/types";
+import { isDeepSeekEndpoint } from "@/lib/vendors";
 import { ErrorBox } from "./shared";
 import { ModelImportSelection, type ModelImportOption } from "./model-import-selection";
 
-interface DiscoveredModel {
-  id: string;
-  name: string;
-  max_output_tokens?: number;
-}
 interface Discovery {
   status: "verified" | "workspace_required";
   models: DiscoveredModel[];
@@ -47,6 +43,8 @@ function validDiscovery(value: unknown): value is Discovery {
     return false;
   if (!Array.isArray(data.models) || !Array.isArray(data.workspaces))
     return false;
+  const finiteOrAbsent = (value: unknown) => value === undefined || (typeof value === "number" && Number.isFinite(value));
+  const stringsOrAbsent = (value: unknown) => value === undefined || (Array.isArray(value) && value.every((item) => typeof item === "string"));
   const validModels = data.models.every((model: unknown) => {
     if (!model || typeof model !== "object") return false;
     const item = model as Record<string, unknown>;
@@ -54,9 +52,10 @@ function validDiscovery(value: unknown): value is Discovery {
       typeof item.id === "string" &&
       item.id.trim().length > 0 &&
       typeof item.name === "string" &&
-      (item.max_output_tokens === undefined ||
-        (typeof item.max_output_tokens === "number" &&
-          Number.isFinite(item.max_output_tokens)))
+      finiteOrAbsent(item.max_output_tokens) &&
+      finiteOrAbsent(item.context_window) &&
+      stringsOrAbsent(item.input_modalities) &&
+      stringsOrAbsent(item.reasoning_efforts)
     );
   });
   const validWorkspaces = data.workspaces.every((workspace: unknown) => {
@@ -314,13 +313,25 @@ export function ModelImport({
     const controller = new AbortController();
     pending.current = controller;
     try {
+      // A DeepSeek model may be capped at DeepSeek's own output limit, and
+      // carries its discovered limits and input types.
+      const deepSeek = isDeepSeekEndpoint(endpoint);
+      const discovered = (value?: number) => (value && value > 0 ? Math.floor(value) : 0);
       const drafts = selectedModels.map((model) => ({
         id: model.id, name: model.name.trim() || model.id, provider: endpoint.provider,
         upstream_model: model.id, enabled: true, billing_mode: "metered",
         input_rate: 0, output_rate: 0, cached_rate: 0, cache_write_rate: 0,
         cost_input_rate: 0, cost_output_rate: 0, cost_cached_rate: 0, cost_cache_write_rate: 0,
-        max_output_tokens: model.max_output_tokens && model.max_output_tokens > 0
-          ? Math.min(65536, Math.max(1, Math.floor(model.max_output_tokens))) : 4096,
+        max_output_tokens: discovered(model.max_output_tokens)
+          ? Math.max(1, deepSeek ? Math.min(1_000_000, discovered(model.max_output_tokens)) : Math.min(65536, discovered(model.max_output_tokens)))
+          : 4096,
+        ...(deepSeek
+          ? {
+              output_limit: Math.min(1_000_000, discovered(model.max_output_tokens)),
+              context_window: Math.min(100_000_000, discovered(model.context_window)),
+              input_modalities: [...new Set(model.input_modalities ?? [])].filter((kind) => kind === "text" || kind === "image"),
+            }
+          : {}),
       }));
       const value = await api<unknown>("/api/admin/models/prices/preview", {
         credential_id: credential.id, models: drafts,

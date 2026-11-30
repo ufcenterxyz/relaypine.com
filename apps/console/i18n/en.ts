@@ -291,7 +291,7 @@ export const en = {
   configureModels: "Configure models",
   viewModels: "View models",
   apiHostHelp:
-    "Choose a provider to start with its official API host. Override it for a compatible service.",
+    "Choose OpenAI, Anthropic or DeepSeek to use its official API host, or choose a compatible service and enter its URL.",
   customerID: "Workspace ID",
   modelAccessHelp:
     "Only configured model IDs are accepted. Empty means all enabled models.",
@@ -310,7 +310,7 @@ export const en = {
   requestID: "Request ID",
   apiKeys: "API keys",
   providerNote:
-    "Provider names identify API compatibility, not an affiliation.",
+    "Provider and model names identify supported APIs and upstream services, not an affiliation.",
   loginRequired: "Sign in to continue",
   disabledAction: "Disable",
   enabledAction: "Enable",
@@ -424,7 +424,7 @@ export const en = {
   modelsEmptySetup: "Verifying an upstream key does not publish models. Import models to enable them with usage tracking, or add a model with explicit rates.",
   modelsNextStepTitle: "Next: publish models for this upstream",
   modelsNextStepBody: "Your credential is saved, but a provider has no enabled models. Import models to make them available to client API keys; rates can be configured later.",
-  modelOutputCapRange: "Use a whole number from 1 to 65,536 tokens.",
+  modelOutputCapRange: "Use a whole number from 1 to {max} tokens.",
   modelExplicitCacheRates:
     "Enter all eight rates explicitly. Use 0 only when a cache category is free or not used; cache rates are never inferred.",
   modelImportDiscoveryInvalid:

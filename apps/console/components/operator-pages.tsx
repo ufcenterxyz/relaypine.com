@@ -13,9 +13,11 @@ import {
   addToast,
 } from "@heroui/react";
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUpRight,
   ArrowDownToLine,
+  CalendarClock,
   Check,
   Edit3,
   GitBranch,
@@ -38,13 +40,27 @@ import { imageEn as im } from "@/i18n/image-en";
 import { longContextEn as lc } from "@/i18n/long-context-en";
 import { flexEn as fx } from "@/i18n/flex-en";
 import { limitsEn as lm } from "@/i18n/limits-en";
+import { deepseek as ds } from "@/i18n/deepseek-en";
 import { isImageUpstream, isPriced } from "@/lib/images";
 import { compactTokens, longContextFormKeys, longContextRates, maxLongContextThreshold } from "@/lib/long-context";
-import { api, count, date, dollars, errorMessage, money } from "@/lib/api";
+import { ApiError, api, count, date, dollars, errorMessage, money } from "@/lib/api";
 import { backupRoutes, isBackup, type BackupRoute } from "@/lib/backups";
-import type { BackupBalance, Credential, Endpoint, Model, Proxy, ReportedLimit, Snapshot } from "@/lib/types";
+import {
+  deepSeekAddresses,
+  deepSeekHost,
+  deepSeekModelID,
+  deepSeekOutputLimit,
+  isDeepSeekEndpoint,
+  isDeepSeekModel,
+  isLegacyDeepSeekHost,
+  routable,
+  vendorGlyph,
+  vendorLabel,
+} from "@/lib/vendors";
+import type { BackupBalance, Credential, Endpoint, Model, Proxy, ReportedLimit, Snapshot, UpstreamBalance } from "@/lib/types";
 import { useConsole } from "./console-provider";
 import { BackupForm } from "./backup-form";
+import { ScheduleInfo, UpstreamBalanceCell } from "./deepseek";
 import { CredentialForm } from "./credential-form";
 import { ModelImport } from "./model-import";
 import {
@@ -57,10 +73,40 @@ import {
   ErrorBox,
 } from "./shared";
 import { ResourceForm, type Field, type FormValues } from "./resource-form";
-const providers = [
+const hostProviders = [
   { key: "openai", label: t.openai },
   { key: "anthropic", label: t.anthropic },
+  { key: "deepseek", label: ds.hostPreset },
 ];
+const modelProviders = [
+  { key: "openai", label: t.openai },
+  { key: "anthropic", label: t.anthropic },
+  { key: "deepseek", label: ds.vendor },
+];
+// The official address and authentication each provider choice starts with.
+const hostPresets: Record<string, { base_url: string; auth_mode: string }> = {
+  openai: { base_url: "https://api.openai.com", auth_mode: "bearer" },
+  anthropic: { base_url: "https://api.anthropic.com", auth_mode: "x-api-key" },
+  deepseek: { base_url: deepSeekAddresses.openai, auth_mode: "bearer" },
+};
+// Errors whose text the console words itself.
+function hostError(error: unknown) {
+  if (error instanceof ApiError && error.code === "deepseek_host_requires_preset") return new Error(ds.hostRequiresPreset);
+  if (error instanceof ApiError && error.code === "endpoint_provider_locked") return new Error(ds.providerLocked);
+  return error;
+}
+// A vendor glyph and label; DeepSeek adds the APIs it serves.
+function VendorCell({ provider, detail }: { provider: string; detail?: string }) {
+  return (
+    <span className="rp-management-provider">
+      <i aria-hidden="true" data-provider={provider}>{vendorGlyph(provider)}</i>
+      <span>
+        {vendorLabel(provider)}
+        {detail && <small>{detail}</small>}
+      </span>
+    </span>
+  );
+}
 const modelList = (value: unknown) =>
   String(value ?? "")
     .split(",")
@@ -165,16 +211,57 @@ export function Upstreams() {
       setRefreshingBalances(false);
     }
   }
+  // DeepSeek account balances, read through each key's own proxy.
+  const deepSeekEndpointIDs = new Set(endpoints.filter(isDeepSeekEndpoint).map((endpoint) => endpoint.id));
+  const deepSeekCredentials = credentials.filter((credential) => deepSeekEndpointIDs.has(credential.endpoint_id));
+  const [upstreamBalances, setUpstreamBalances] = useState<Record<string, UpstreamBalance>>({});
+  const [loadedUpstreamSignature, setLoadedUpstreamSignature] = useState("");
+  const [refreshingUpstream, setRefreshingUpstream] = useState(false);
+  const fetchUpstreamBalances = useCallback(
+    (refresh: boolean) =>
+      api<{ balances: UpstreamBalance[] }>("/api/admin/credentials/balances", { refresh }).then((data) =>
+        setUpstreamBalances(
+          Object.fromEntries((data.balances ?? []).filter((balance) => balance.credential_id).map((balance) => [balance.credential_id!, balance])),
+        ),
+      ),
+    [],
+  );
+  // Read them whenever a DeepSeek key is added, removed, rotated or rerouted.
+  const upstreamSignature = deepSeekCredentials
+    .map((credential) => `${credential.id}:${credential.endpoint_id}:${credential.masked_key}:${credential.proxy_id}`)
+    .join("|");
+  useEffect(() => {
+    if (!upstreamSignature) return;
+    let active = true;
+    fetchUpstreamBalances(false)
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setLoadedUpstreamSignature(upstreamSignature);
+      });
+    return () => {
+      active = false;
+    };
+  }, [upstreamSignature, fetchUpstreamBalances]);
+  const upstreamLoading = refreshingUpstream || (!!upstreamSignature && loadedUpstreamSignature !== upstreamSignature);
+  async function refreshUpstreamBalances() {
+    setRefreshingUpstream(true);
+    try {
+      await fetchUpstreamBalances(true);
+    } catch (e) {
+      addToast({ title: errorMessage(e), color: "danger" });
+    } finally {
+      setRefreshingUpstream(false);
+    }
+  }
+  // An enabled key whose host can route no enabled model needs models.
   const needsModels = credentials.some((credential) => {
     const endpoint = state.endpoints?.find(
       (host) => host.id === credential.endpoint_id,
     );
     return (
       credential.enabled &&
-      endpoint?.enabled &&
-      !state.models.some(
-        (model) => model.enabled && model.provider === endpoint.provider,
-      )
+      !!endpoint?.enabled &&
+      !state.models.some((model) => model.enabled && routable(model, endpoint))
     );
   });
   async function save(path: string, body: unknown) {
@@ -201,6 +288,10 @@ export function Upstreams() {
     }
   }
   function hostForm(endpoint?: Endpoint) {
+    // DeepSeek's addresses are fixed, and a saved host keeps its provider.
+    const deepSeek = (values: FormValues) => values.provider === "deepseek";
+    const legacy = (values: FormValues) =>
+      (values.provider === "openai" || values.provider === "anthropic") && deepSeekHost(String(values.base_url));
     setForm({
       title: endpoint ? t.editHost : t.addHost,
       description: t.apiHostHelp,
@@ -210,14 +301,23 @@ export function Upstreams() {
           key: "provider",
           label: t.provider,
           type: "select",
-          options: providers,
+          options: hostProviders,
           required: true,
+          readOnly: !!endpoint,
+          description: endpoint ? ds.providerLocked : undefined,
         },
-        { key: "base_url", label: t.baseURL, required: true },
+        {
+          key: "base_url",
+          label: t.baseURL,
+          required: true,
+          readOnly: deepSeek,
+          description: (values) => (deepSeek(values) ? ds.hostLocked : legacy(values) ? ds.legacyHostHelp : undefined),
+        },
         {
           key: "auth_mode",
           label: t.authMode,
           type: "select",
+          readOnly: deepSeek,
           options: [
             { key: "bearer", label: t.bearer },
             { key: "x-api-key", label: t.apiKeyHeader },
@@ -226,7 +326,7 @@ export function Upstreams() {
         {
           key: "models",
           label: t.allowedModels,
-          description: t.endpointModelsHelp,
+          description: (values) => (deepSeek(values) ? ds.hostAllowlistHelp : t.endpointModelsHelp),
         },
         enabledField,
       ],
@@ -235,20 +335,16 @@ export function Upstreams() {
         : {
             name: "",
             provider: "openai",
-            base_url: "https://api.openai.com",
-            auth_mode: "bearer",
+            ...hostPresets.openai,
             models: "",
             enabled: true,
           },
       onChange: (key, value, values) =>
-        key === "provider"
+        key === "provider" && hostPresets[value]
           ? {
               ...values,
-              base_url:
-                value === "openai"
-                  ? "https://api.openai.com"
-                  : "https://api.anthropic.com",
-              auth_mode: value === "openai" ? "bearer" : "x-api-key",
+              ...hostPresets[value],
+              ...(value === "deepseek" && !String(values.name).trim() ? { name: ds.hostPreset } : {}),
             }
           : values,
       onSubmit: async (values) => {
@@ -258,11 +354,17 @@ export function Upstreams() {
         } catch {
           throw new Error(t.urlRequired);
         }
-        await save("endpoints", {
-          ...values,
-          id: endpoint?.id,
-          models: modelList(values.models),
-        });
+        try {
+          await save("endpoints", {
+            // official is computed by the gateway and never saved.
+            ...Object.fromEntries(Object.entries(values).filter(([key]) => key !== "official")),
+            ...(deepSeek(values) ? hostPresets.deepseek : {}),
+            id: endpoint?.id,
+            models: modelList(values.models),
+          });
+        } catch (e) {
+          throw hostError(e);
+        }
       },
     });
   }
@@ -271,7 +373,11 @@ export function Upstreams() {
   }
   async function toggle(kind: string, row: Endpoint | Credential) {
     const run = async () => {
-      await save(kind, { ...row, enabled: !row.enabled });
+      try {
+        await save(kind, Object.fromEntries(Object.entries({ ...row, enabled: !row.enabled }).filter(([key]) => key !== "official")));
+      } catch (e) {
+        throw hostError(e);
+      }
     };
     if (row.enabled) {
       setDisable({ name: row.name, run });
@@ -331,9 +437,24 @@ export function Upstreams() {
         columns={[t.name, t.provider, t.baseURL, t.status, t.actions]}
         rows={endpoints.map((endpoint) => [
           endpoint.name,
-          <span key="provider" className="rp-management-provider"><i aria-hidden="true" data-provider={endpoint.provider}>{endpoint.provider === "anthropic" ? "A" : "O"}</i>{endpoint.provider === "anthropic" ? t.anthropic : t.openai}</span>,
+          <div key="provider">
+            <VendorCell provider={endpoint.provider} detail={isDeepSeekEndpoint(endpoint) ? ds.hostFormats : undefined} />
+            {isLegacyDeepSeekHost(endpoint) && (
+              <Chip radius="sm" size="sm" variant="flat" color="warning" className="mt-2">
+                {ds.legacyHost}
+              </Chip>
+            )}
+          </div>,
           <code key="url" className="text-xs">
-            {endpoint.base_url}
+            {isDeepSeekEndpoint(endpoint) ? (
+              <>
+                {deepSeekAddresses.openai}
+                <br />
+                {deepSeekAddresses.anthropic}
+              </>
+            ) : (
+              endpoint.base_url
+            )}
           </code>,
           <Status key="enabled" enabled={endpoint.enabled} />,
           <div key="actions" className="flex">
@@ -363,9 +484,16 @@ export function Upstreams() {
       />
       <div className="rp-management-section-heading rp-management-section-spaced">
         <h2>{t.credentials}<span>{count(credentials.length)}</span></h2>
-        <IconButton label={t.addCredential} onPress={() => credentialForm()}>
-          <Plus size={18} />
-        </IconButton>
+        <div className="flex">
+          {deepSeekCredentials.length > 0 && (
+            <IconButton label={ds.balanceRefresh} isLoading={refreshingUpstream} onPress={() => void refreshUpstreamBalances()}>
+              <RefreshCw size={16} />
+            </IconButton>
+          )}
+          <IconButton label={t.addCredential} onPress={() => credentialForm()}>
+            <Plus size={18} />
+          </IconButton>
+        </div>
       </div>
       <DataTable
         caption={t.credentials}
@@ -374,6 +502,7 @@ export function Upstreams() {
           t.endpoint,
           t.key,
           t.budgetAvailable,
+          ...(deepSeekCredentials.length ? [ds.balanceLabel] : []),
           lm.limits,
           t.proxy,
           t.status,
@@ -417,6 +546,19 @@ export function Upstreams() {
               {t.spent}: {money(credential.spent_micros, true)}
             </p>
           </div>,
+          ...(deepSeekCredentials.length
+            ? [
+                deepSeekEndpointIDs.has(credential.endpoint_id) ? (
+                  <UpstreamBalanceCell
+                    key="balance"
+                    balance={upstreamBalances[credential.id]}
+                    loading={upstreamLoading && !upstreamBalances[credential.id]}
+                  />
+                ) : (
+                  <span key="balance" className="text-default-400">{im.notApplicable}</span>
+                ),
+              ]
+            : []),
           <CredentialLimits key="limits" credential={credential} reported={state.reported_limits?.[credential.id] ?? []} />,
           state.proxies?.find((p) => p.id === credential.proxy_id)?.name ||
             t.direct,
@@ -527,6 +669,7 @@ export function Upstreams() {
       {credentialDialog && (
         <CredentialForm
           credential={credentialDialog.credential}
+          credentials={credentials}
           endpoints={endpoints}
           proxies={state.proxies || []}
           onClose={() => setCredentialDialog(null)}
@@ -734,6 +877,9 @@ const rateLabels = [
   t.costCacheWriteRate,
 ];
 const imageRateFields = ["image_input_rate", "image_output_rate", "cost_image_input_rate", "cost_image_output_rate"];
+// Model fields only DeepSeek models have, and the form fields behind them.
+const deepSeekModelKeys = ["context_window", "output_limit", "input_modalities", "default_thinking"];
+const deepSeekFormKeys = ["accepts_images", "default_thinking_disabled", "off_peak_rates", "margin_warning"];
 const imageRateLabels = [im.imageInputRate, im.imageOutputRate, im.costImageInputRate, im.costImageOutputRate];
 const routesImages = (values: Record<string, unknown>) =>
   isImageUpstream(String(values.provider ?? ""), String(values.upstream_model ?? ""));
@@ -764,12 +910,20 @@ function modelRateCells(model: Model) {
   if (model.kind !== "image") {
     const long = model.long_context;
     const flex = model.flex;
+    // A DeepSeek model's standard rates are its peak rates; its off-peak
+    // price is half, and DeepSeek bills cache writes as cache-miss input.
+    const offPeak = isDeepSeekModel(model) ? model.off_peak : undefined;
+    const writeAsInput = isDeepSeekModel(model) && model.cache_write_rate === model.input_rate;
     const longRates = long ? [long.input_rate, long.output_rate, long.cached_rate, long.cache_write_rate] : [];
     const flexRates = flex ? [flex.input_rate, flex.output_rate, flex.cached_rate, flex.cache_write_rate] : [];
+    const offPeakRates = offPeak ? [offPeak.input_rate, offPeak.output_rate, offPeak.cached_rate, offPeak.cache_write_rate] : [];
     return [model.input_rate, model.output_rate, model.cached_rate, model.cache_write_rate].map((rate, i) =>
-      long || flex ? (
+      long || flex || offPeak || writeAsInput ? (
         <span key={i} className="rp-management-rate flex flex-col gap-0.5">
-          <span>{money(rate, true)}</span>
+          <span>
+            {money(rate, true)}
+            {offPeak && <small className="ml-1.5 text-xs text-default-500">{ds.peakPrice}</small>}
+          </span>
           {long && (
             <small className="text-xs text-default-500">
               {lc.over.replace("{tokens}", compactTokens(long.above_input_tokens))}: {money(longRates[i], true)}
@@ -780,6 +934,13 @@ function modelRateCells(model: Model) {
               {fx.flex}: {money(flexRates[i], true)}
             </small>
           )}
+          {offPeak && (
+            <small className="text-xs text-default-500">
+              {ds.offPeakPrice}: {money(offPeakRates[i], true)}
+              {i === 0 && <ScheduleInfo />}
+            </small>
+          )}
+          {writeAsInput && i === 3 && <small className="text-xs text-default-500">{ds.cacheWriteEqualsInput}</small>}
         </span>
       ) : (
         <span key={i} className="rp-management-rate">{money(rate, true)}</span>
@@ -820,15 +981,30 @@ export function Models() {
       )
     )
       throw new Error(t.modelPositiveRates);
-    await api("/api/admin/models", body);
+    // protocols is computed by the gateway, and off_peak comes only with
+    // DeepSeek's reference price, which the gateway keeps itself.
+    await api(
+      "/api/admin/models",
+      Object.fromEntries(Object.entries(body).filter(([key]) => key !== "protocols" && key !== "off_peak")),
+    );
     await refresh();
     addToast({ title: t.saved, color: "success" });
   }
   function open(model?: Model) {
     // Long context rates are edited with the other manual rates. A verified
-    // reference keeps the provider's published long context price.
+    // reference keeps the provider's published long context price. DeepSeek
+    // has no long context price.
+    const deepSeek = (values: FormValues) => values.provider === "deepseek";
     const editsLongContext = (values: FormValues) =>
-      !routesImages(values) && (!model?.pricing_reference || !!values.manual_pricing);
+      !routesImages(values) && !deepSeek(values) && (!model?.pricing_reference || !!values.manual_pricing);
+    // DeepSeek may produce up to its output limit, never below 393,216, so a
+    // DeepSeek model's cap may go that high.
+    const outputCap = (values: FormValues) =>
+      deepSeek(values) ? Math.max(Number(values.output_limit) || 0, deepSeekOutputLimit) : 65536;
+    // A DeepSeek model must not carry another vendor's model name.
+    const vendorNamed = (value: string, values: FormValues) =>
+      deepSeek(values) && /^(claude|anthropic|gpt|chatgpt|codex|o[0-9])/i.test(value.trim()) ? ds.vendorNamed : undefined;
+    const offPeak = isDeepSeekModel(model) ? model?.off_peak : undefined;
     setForm({
       title: model ? t.editModel : t.addModel,
       description: `${p.balanceHelp} ${p.manualHelp}`,
@@ -838,23 +1014,29 @@ export function Models() {
           label: t.modelID,
           required: true,
           readOnly: !!model,
-          validate: (value) =>
+          validate: (value, values) =>
             !model &&
             state.models.some((existing) => existing.id === value.trim())
               ? t.modelIDExists
-              : undefined,
+              : vendorNamed(value, values),
         },
-        { key: "name", label: t.name, required: true },
+        { key: "name", label: t.name, required: true, validate: vendorNamed },
         {
           key: "provider",
           label: t.provider,
           type: "select",
-          options: providers,
+          options: modelProviders,
           required: true,
           validate: (value, values) => model?.pricing_reference && !values.manual_pricing && value !== model.provider ? p.manualRequired : undefined,
         },
         { key: "upstream_model", label: t.upstreamModel, required: true,
-          validate: (value, values) => model?.pricing_reference && !values.manual_pricing && value !== model.upstream_model ? p.manualRequired : undefined,
+          description: (values) => (deepSeek(values) ? ds.upstreamHint : undefined),
+          validate: (value, values) =>
+            model?.pricing_reference && !values.manual_pricing && value !== model.upstream_model
+              ? p.manualRequired
+              : deepSeek(values) && !deepSeekModelID(value.trim())
+                ? ds.upstreamInvalid
+                : undefined,
         },
         {
           key: "manual_pricing", label: p.useManual, type: "switch",
@@ -890,6 +1072,60 @@ export function Models() {
             section: i === 0 ? im.imageRates : undefined,
           }),
         ),
+        {
+          key: "off_peak_rates",
+          label: ds.offPeakRates,
+          type: "note",
+          visibleWhen: (values) => !!offPeak && deepSeek(values) && !values.manual_pricing,
+          description: offPeak
+            ? ds.offPeakRatesValue
+                .replace("{input}", money(offPeak.input_rate, true))
+                .replace("{output}", money(offPeak.output_rate, true))
+                .replace("{cached}", money(offPeak.cached_rate, true))
+                .replace("{write}", money(offPeak.cache_write_rate, true))
+            : undefined,
+        },
+        {
+          key: "margin_warning",
+          label: ds.marginWarningTitle,
+          type: "note",
+          tone: "warning",
+          visibleWhen: (values) => !!model?.pricing_reference && isDeepSeekModel(model) && !!values.manual_pricing,
+          description: ds.marginWarning,
+        },
+        {
+          key: "context_window",
+          label: ds.contextWindow,
+          type: "number",
+          half: true,
+          section: ds.limitsSection,
+          visibleWhen: deepSeek,
+          validate: (value) =>
+            value.trim() && (!Number.isInteger(Number(value)) || Number(value) < 0 || Number(value) > 100_000_000) ? ds.contextWindowRange : undefined,
+        },
+        {
+          key: "output_limit",
+          label: ds.outputLimit,
+          type: "number",
+          half: true,
+          visibleWhen: deepSeek,
+          validate: (value) =>
+            value.trim() && (!Number.isInteger(Number(value)) || Number(value) < 0 || Number(value) > 1_000_000) ? ds.outputLimitRange : undefined,
+        },
+        {
+          key: "accepts_images",
+          label: ds.acceptsImages,
+          type: "switch",
+          description: ds.acceptsImagesHelp,
+          visibleWhen: deepSeek,
+        },
+        {
+          key: "default_thinking_disabled",
+          label: ds.defaultThinking,
+          type: "switch",
+          description: ds.defaultThinkingHelp,
+          visibleWhen: deepSeek,
+        },
         {
           key: "long_context_enabled",
           label: lc.longContextEnabled,
@@ -933,11 +1169,11 @@ export function Models() {
           type: "number",
           min: 1,
           required: true,
-          validate: (value) =>
+          validate: (value, values) =>
             !Number.isInteger(Number(value)) ||
             Number(value) < 1 ||
-            Number(value) > 65536
-              ? t.modelOutputCapRange
+            Number(value) > outputCap(values)
+              ? t.modelOutputCapRange.replace("{max}", count(outputCap(values)))
               : undefined,
         },
         enabledField,
@@ -966,6 +1202,10 @@ export function Models() {
             ...Object.fromEntries(
               longContextRates.map(({ field, key }) => [field, model.long_context ? model.long_context[key] / 1e6 : ""]),
             ),
+            context_window: model.context_window || "",
+            output_limit: model.output_limit || "",
+            accepts_images: !!model.input_modalities?.includes("image"),
+            default_thinking_disabled: model.default_thinking === "disabled",
           }
         : {
             id: "",
@@ -981,7 +1221,21 @@ export function Models() {
             long_context_enabled: false,
             long_context_above: "",
             ...Object.fromEntries(longContextRates.map(({ field }) => [field, ""])),
+            context_window: "",
+            output_limit: "",
+            accepts_images: false,
+            default_thinking_disabled: false,
           },
+      // A new DeepSeek model starts with DeepSeek's published limits.
+      onChange: (key, value, values) =>
+        key === "provider" && value === "deepseek" && !model
+          ? {
+              ...values,
+              context_window: values.context_window || 1048576,
+              output_limit: values.output_limit || deepSeekOutputLimit,
+              max_output_tokens: Number(values.max_output_tokens) === 4096 ? deepSeekOutputLimit : values.max_output_tokens,
+            }
+          : values,
       onSubmit: async (values) => {
         if (model && values.id !== model.id)
           throw new Error(t.modelID + ": " + model.id);
@@ -991,9 +1245,20 @@ export function Models() {
           if (latest.models.some((existing) => existing.id === id))
             throw new Error(t.modelIDExists);
         }
+        // DeepSeek's limits and modes belong to DeepSeek models only.
+        const deepSeekFields = deepSeek(values)
+          ? {
+              context_window: Number(values.context_window) || 0,
+              output_limit: Number(values.output_limit) || 0,
+              input_modalities: values.accepts_images ? ["text", "image"] : ["text"],
+              default_thinking: values.default_thinking_disabled ? "disabled" : "",
+            }
+          : {};
+        const formOnly = [...longContextFormKeys, ...deepSeekFormKeys, ...(deepSeek(values) ? [] : deepSeekModelKeys)];
         await save({
-          ...model,
-          ...Object.fromEntries(Object.entries(values).filter(([key]) => !longContextFormKeys.includes(key))),
+          ...Object.fromEntries(Object.entries(model ?? {}).filter(([key]) => deepSeek(values) || !deepSeekModelKeys.includes(key))),
+          ...Object.fromEntries(Object.entries(values).filter(([key]) => !formOnly.includes(key))),
+          ...deepSeekFields,
           billing_mode: "metered",
           manual_pricing: !!values.manual_pricing,
           ...(values.manual_pricing ? { pricing_reference: null, pricing_note: "" } : {}),
@@ -1009,7 +1274,7 @@ export function Models() {
             imageRateFields.map((key) => [key, routesImages(values) ? dollars(values[key]) : 0]),
           ),
           long_context:
-            !routesImages(values) && values.long_context_enabled
+            !routesImages(values) && !deepSeek(values) && values.long_context_enabled
               ? {
                   above_input_tokens: Number(values.long_context_above),
                   ...Object.fromEntries(longContextRates.map(({ field, key }) => [key, dollars(values[field])])),
@@ -1030,6 +1295,20 @@ export function Models() {
   const referenceCount = state.models.filter((model) => !!model.pricing_reference).length;
   const missingPriceCount = state.models.filter((model) => !isPriced(model)).length;
   const hasFilters = !!search || provider !== "all" || status !== "all";
+  const hasDeepSeek = state.models.some(isDeepSeekModel);
+  const offPeakState = operator && hasDeepSeek ? state.deepseek_offpeak : undefined;
+  // Holiday data that ends within 30 days, or is missing, leaves later lunar
+  // holidays at peak prices.
+  const [opened] = useState(() => Date.now());
+  const calendarThrough = state.deepseek_calendar_through;
+  const calendarNotice =
+    operator && hasDeepSeek
+      ? !calendarThrough
+        ? ds.calendarMissing
+        : Date.parse(`${calendarThrough}T23:59:59Z`) - opened < 30 * 86_400_000
+          ? ds.calendarWarning.replace("{date}", calendarThrough)
+          : ""
+      : "";
   return (
     <div className="rp-management-models">
       <PageHeader
@@ -1049,6 +1328,26 @@ export function Models() {
           ) : undefined
         }
       />
+      {offPeakState?.suspended && (
+        <div className="rp-management-banner" role="status">
+          <AlertTriangle size={17} aria-hidden="true" />
+          <div>
+            <h2>{ds.offPeakSuspended}</h2>
+            <p>{ds.offPeakSuspendedBody}</p>
+            {offPeakState.reason && <p>{ds.offPeakReason.replace("{reason}", offPeakState.reason)}</p>}
+            {offPeakState.checked_at && <p>{ds.offPeakChecked.replace("{time}", date(offPeakState.checked_at))}</p>}
+          </div>
+        </div>
+      )}
+      {calendarNotice && (
+        <div className="rp-management-banner" role="status">
+          <CalendarClock size={17} aria-hidden="true" />
+          <div>
+            <h2>{ds.scheduleTitle}</h2>
+            <p>{calendarNotice}</p>
+          </div>
+        </div>
+      )}
       {operator && <div className="rp-management-metrics" role="group" aria-label={p.catalog}>
         {[
           { label: p.enabledModels, value: enabledCount, total: state.models.length, tone: "active" },
@@ -1095,6 +1394,7 @@ export function Models() {
           <SelectItem key="all">{t.all}</SelectItem>
           <SelectItem key="openai">{t.openai}</SelectItem>
           <SelectItem key="anthropic">{t.anthropic}</SelectItem>
+          <SelectItem key="deepseek">{ds.vendor}</SelectItem>
         </Select>
         <span className="rp-management-result-count" role="status">{p.results.replace("{visible}", count(models.length)).replace("{total}", count(state.models.length))}</span>
       </div>
@@ -1132,7 +1432,7 @@ export function Models() {
               </Link>
             )}
           </div>,
-          <span key="provider" className="rp-management-provider"><i aria-hidden="true" data-provider={model.provider}>{model.provider === "anthropic" ? "A" : "O"}</i>{model.provider === "anthropic" ? t.anthropic : t.openai}</span>,
+          <VendorCell key="provider" provider={model.provider} detail={isDeepSeekModel(model) ? ds.apisBoth : undefined} />,
           ...modelRateCells(model),
           <Status key="enabled" enabled={model.enabled} />,
           ...(operator
@@ -1186,6 +1486,15 @@ export function Models() {
         }
       />
       <div className="rp-management-catalog-footer"><ShieldCheck size={14} /><p>{p.balanceHelp}</p></div>
+      {hasDeepSeek && (
+        <div className="rp-management-catalog-footer">
+          <ShieldCheck size={14} />
+          <p>
+            {ds.servedBy}
+            <ScheduleInfo />
+          </p>
+        </div>
+      )}
       </section>
       {updatingPrices && <ModelPriceUpdate onClose={() => setUpdatingPrices(false)} onUpdated={() => refresh({ throwOnError: true })} />}
       {importing && (

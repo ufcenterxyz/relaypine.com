@@ -55,6 +55,23 @@ export function money(micros: number, precise = false) {
     maximumFractionDigits: precise ? 6 : 2,
   }).format((micros || 0) / 1e6);
 }
+// An upstream balance as the provider states it: an exact decimal string in
+// its own currency. It is formatted from the string, never converted to USD
+// or added to RelayPine's micro-USD amounts.
+export function currencyAmount(value: string, currency: string) {
+  if (!/^[0-9]{1,12}(\.[0-9]{1,6})?$/.test(value) || !/^[A-Z]{3}$/.test(currency))
+    return `${value} ${currency}`;
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 6,
+    }).format(value as Intl.StringNumericLiteral);
+  } catch {
+    return `${value} ${currency}`;
+  }
+}
 export function count(n: number) {
   return new Intl.NumberFormat("en-US").format(n || 0);
 }

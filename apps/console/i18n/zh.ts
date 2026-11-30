@@ -266,7 +266,7 @@ export const zh: Copy = {
   totalRecords: "条记录",
   configureModels: "配置模型",
   viewModels: "查看模型",
-  apiHostHelp: "选择平台后使用官方 API 地址，也可修改为兼容服务。",
+  apiHostHelp: "选择 OpenAI、Anthropic 或 DeepSeek 即使用其官方 API 地址；也可选择兼容服务并填写地址。",
   customerID: "工作空间 ID",
   modelAccessHelp: "只能填写已配置的模型 ID，留空代表所有已启用模型。",
   endpointModelsHelp:
@@ -283,7 +283,7 @@ export const zh: Copy = {
   connection: "连接地址",
   requestID: "请求 ID",
   apiKeys: "API 密钥",
-  providerNote: "提供商名称用于标识 API 兼容性，不代表合作关系。",
+  providerNote: "提供商与模型名称仅用于标识支持的 API 和上游服务，不代表合作关系。",
   loginRequired: "请登录后继续",
   disabledAction: "停用",
   enabledAction: "启用",
@@ -387,7 +387,7 @@ export const zh: Copy = {
   modelsEmptySetup: "验证上游密钥不会发布模型。可批量导入并启用仅记录用量的模型，也可手动添加并设置明确费率。",
   modelsNextStepTitle: "下一步：发布此上游的模型",
   modelsNextStepBody: "密钥已保存，但对应平台尚无启用的模型。导入模型后客户端 API 密钥即可使用，费率可稍后配置。",
-  modelOutputCapRange: "请输入 1 至 65,536 之间的整数 Token 数。",
+  modelOutputCapRange: "请输入 1 至 {max} 之间的整数 Token 数。",
   modelExplicitCacheRates:
     "请明确填写全部八项费率。仅在缓存类别免费或不使用时填 0；系统不会推测缓存价格。",
   modelImportDiscoveryInvalid:

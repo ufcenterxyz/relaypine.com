@@ -6,7 +6,10 @@ import { pricingEn as p } from "@/i18n/pricing-en";
 import { imageEn as im } from "@/i18n/image-en";
 import { longContextEn as lc } from "@/i18n/long-context-en";
 import { flexEn as fx } from "@/i18n/flex-en";
+import { deepseek as ds } from "@/i18n/deepseek-en";
 import { isPriced } from "@/lib/images";
+import { isDeepSeekModel } from "@/lib/vendors";
+import { ScheduleInfo } from "./deepseek";
 import { compactTokens } from "@/lib/long-context";
 import { count, date, money } from "@/lib/api";
 import { safeReferenceURL, type PricePreview } from "@/lib/pricing";
@@ -105,6 +108,10 @@ export function ModelPricePreview({ preview, selected, onSelection, disabled = f
           const unchanged = !available && isPriced(item.after);
           const prices = item.after.kind === "image" ? imagePrices : textPrices;
           const sourceURL = safeReferenceURL(item.source_url);
+          // DeepSeek's standard rates are its peak prices; off-peak is half,
+          // and cache writes bill as cache-miss input.
+          const deepSeek = isDeepSeekModel(item.after);
+          const writeAsInput = deepSeek && item.after.cache_write_rate === item.after.input_rate;
           return (
             <section key={item.id} className="rp-management-price-item" data-selected={selected.includes(item.id)}>
               <div className="rp-management-price-item-heading">
@@ -120,6 +127,12 @@ export function ModelPricePreview({ preview, selected, onSelection, disabled = f
                     </Chip>
                   </div>
                   <p className="mt-1 break-all font-mono text-xs text-default-500">{item.id}</p>
+                  {available && deepSeek && (
+                    <p className="mt-1 text-xs text-default-500">
+                      {ds.peakBasis}
+                      <ScheduleInfo />
+                    </p>
+                  )}
                 </div>
               </div>
               {available ? (
@@ -128,6 +141,7 @@ export function ModelPricePreview({ preview, selected, onSelection, disabled = f
                     <div key={field} className="rp-management-price-cell">
                       <span className="rp-management-price-label">{prices.labels[index]}</span>
                       <strong className="rp-management-new-price">{money(item.after[field] ?? 0, true)}</strong>
+                      {writeAsInput && field === "cache_write_rate" && <span className="rp-management-old-price">{ds.cacheWriteEqualsInput}</span>}
                       {!importMode && <span className="rp-management-old-price">{p.before}: {item.before.billing_mode === "usage_only" ? p.noPrice : money(item.before[field] ?? 0, true)}</span>}
                       {!importMode && <span className="rp-management-old-price">{p.currentCost}: {item.before.billing_mode === "usage_only" ? p.noPrice : money(item.before[prices.costs[index]] ?? 0, true)}</span>}
                     </div>
@@ -137,6 +151,10 @@ export function ModelPricePreview({ preview, selected, onSelection, disabled = f
               {available && item.after.kind !== "image" && (
                 <TextTierPrices after={item.after} before={item.before} importMode={importMode} labels={textPrices.labels} />
               )}
+              {available && deepSeek && (
+                <TierPrices title={ds.offPeakRates} after={item.after.off_peak} before={item.before.off_peak} importMode={importMode} labels={textPrices.labels} none={lc.noLongContext} />
+              )}
+              {available && item.reason && <p className="mt-2 text-xs leading-5 text-warning-700 dark:text-warning-400">{item.reason}</p>}
               {available && <div className="rp-management-price-source"><span>{p.nextRates}</span>{sourceURL && <Link href={sourceURL} target="_blank" rel="noopener noreferrer" size="sm" className="text-xs" color="foreground" underline="hover">
                 {item.source_name || p.source}<ArrowUpRight size={12} />
               </Link>}</div>}

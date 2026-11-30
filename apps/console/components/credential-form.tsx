@@ -20,9 +20,13 @@ import { Check, RefreshCw, KeyRound } from "lucide-react";
 import { en as t } from "@/i18n/en";
 import { limitsEn as lm } from "@/i18n/limits-en";
 import { pricingEn as p } from "@/i18n/pricing-en";
+import { deepseek as ds } from "@/i18n/deepseek-en";
 import { api, count, dollars, errorMessage } from "@/lib/api";
-import type { Credential, Endpoint, Proxy } from "@/lib/types";
+import { compactTokens } from "@/lib/long-context";
+import type { Credential, DiscoveredModel, Endpoint, Proxy, UpstreamBalance } from "@/lib/types";
+import { deepSeekHost, isDeepSeekEndpoint, officialVendor, vendorLabel } from "@/lib/vendors";
 import { ErrorBox } from "./shared";
+import { UpstreamBalanceCell } from "./deepseek";
 
 interface CredentialDefaults {
   name: string;
@@ -36,13 +40,15 @@ interface CredentialDefaults {
 }
 interface Discovery {
   status: "verified" | "workspace_required";
-  models: { id: string; name: string; max_output_tokens?: number }[];
+  models: DiscoveredModel[];
   workspaces: { id: string; name: string }[];
   workspace_id: string;
   organization_id: string;
   defaults: CredentialDefaults;
   limits_source: "provider" | "default";
   warnings: string[];
+  // A DeepSeek key's account balance, when it could be read.
+  balance?: UpstreamBalance;
   checked_at: string;
 }
 interface Values {
@@ -81,18 +87,23 @@ const numericFields = [
   { key: "priority", label: t.priority, min: 0, max: 1000 },
 ] as const;
 
+// Local defaults, as the gateway applies them. DeepSeek publishes no per-key
+// limits and limits concurrency per account, so its keys get limits that
+// never throttle before DeepSeek does, 20 concurrent requests, and no quota
+// group: only the operator knows which keys share an account.
 function fallback(endpoint?: Endpoint): CredentialDefaults {
   const name = Array.from(
     (endpoint?.name || endpoint?.provider || t.credential).trim(),
   );
   const suffix = ` ${t.credentialNameSuffix}`;
   while (new TextEncoder().encode(name.join("") + suffix).length > 120) name.pop();
+  const deepSeek = isDeepSeekEndpoint(endpoint);
   return {
     name: name.join("") + suffix,
-    quota_group: `auto:${endpoint?.id || ""}`,
-    rpm: 60,
-    tpm: 100000,
-    max_concurrency: 10,
+    quota_group: deepSeek ? "" : `auto:${endpoint?.id || ""}`,
+    rpm: deepSeek ? 10000 : 60,
+    tpm: deepSeek ? 100000000 : 100000,
+    max_concurrency: deepSeek ? 20 : 10,
     budget_micros: 0,
     priority: 0,
     enabled: true,
@@ -112,19 +123,12 @@ function fromDefaults(
     enabled: defaults.enabled,
   };
 }
-function official(endpoint: Endpoint) {
-  try {
-    const host = new URL(endpoint.base_url).hostname;
-    return endpoint.provider === "openai"
-      ? host === "api.openai.com"
-      : endpoint.provider === "anthropic" && host === "api.anthropic.com";
-  } catch {
-    return false;
-  }
-}
+// A host's label in the host list: its vendor, then its name.
+const hostLabel = (endpoint: Endpoint) => `${vendorLabel(endpoint.provider)} · ${endpoint.name}`;
 
 export function CredentialForm({
   credential,
+  credentials = [],
   endpoints,
   proxies,
   onSave,
@@ -132,6 +136,7 @@ export function CredentialForm({
   onAddHost,
 }: {
   credential?: Credential;
+  credentials?: Credential[];
   endpoints: Endpoint[];
   proxies: Proxy[];
   onSave: (body: unknown) => Promise<void>;
@@ -140,7 +145,7 @@ export function CredentialForm({
 }) {
   const initialEndpoint =
     endpoints.find((endpoint) => endpoint.id === credential?.endpoint_id) ||
-    endpoints.find((endpoint) => endpoint.enabled && official(endpoint)) ||
+    endpoints.find((endpoint) => endpoint.enabled && !!officialVendor(endpoint)) ||
     endpoints.find((endpoint) => endpoint.enabled) ||
     endpoints[0];
   const [values, setValues] = useState<Values>(() => ({
@@ -168,7 +173,20 @@ export function CredentialForm({
   const busy = useRef(false);
   const autoWorkspace = useRef(false);
   const endpoint = endpoints.find((item) => item.id === values.endpoint_id);
-  const anthropic = endpoint?.provider === "anthropic";
+  // Anthropic workspaces exist only on Anthropic's own API, never on
+  // DeepSeek's Anthropic format.
+  const anthropic = endpoint?.provider === "anthropic" && !deepSeekHost(endpoint.base_url);
+  const deepSeek = isDeepSeekEndpoint(endpoint);
+  // Keys of one DeepSeek account belong in one group, each account its own.
+  const sharedGroup =
+    deepSeek &&
+    !!values.quota_group.trim() &&
+    credentials.some(
+      (other) =>
+        other.id !== credential?.id &&
+        other.quota_group === values.quota_group.trim() &&
+        isDeepSeekEndpoint(endpoints.find((item) => item.id === other.endpoint_id)),
+    );
   const verified = result?.status === "verified";
   const saving = phase === "save";
 
@@ -265,7 +283,7 @@ export function CredentialForm({
       next.workspace_id = t.credentialWorkspaceSelect;
     if (manual) {
       if (!values.name.trim()) next.name = t.required;
-      if (!values.quota_group.trim()) next.quota_group = t.required;
+      if (!deepSeek && !values.quota_group.trim()) next.quota_group = t.required;
       for (const field of numericFields) {
         const value = Number(values[field.key]);
         if (
@@ -477,7 +495,7 @@ export function CredentialForm({
                   onChange={(event) =>
                     update("endpoint_id", event.target.value)
                   }
-                  description={endpoint?.base_url}
+                  description={deepSeek ? ds.hostFormats : endpoint?.base_url}
                   isDisabled={saving}
                   isInvalid={!!errors.endpoint_id}
                   errorMessage={errors.endpoint_id}
@@ -485,11 +503,10 @@ export function CredentialForm({
                   {endpoints.map((item) => (
                     <SelectItem
                       key={item.id}
-                      textValue={`${item.provider === "anthropic" ? t.anthropic : t.openai} · ${item.name}`}
-                      description={item.base_url}
+                      textValue={hostLabel(item)}
+                      description={isDeepSeekEndpoint(item) ? ds.hostFormats : item.base_url}
                     >
-                      {item.provider === "anthropic" ? t.anthropic : t.openai} ·{" "}
-                      {item.name}
+                      {hostLabel(item)}
                     </SelectItem>
                   ))}
                 </Select>
@@ -565,6 +582,19 @@ export function CredentialForm({
                             <code className="break-all text-default-500">
                               {model.id}
                             </code>
+                            {deepSeek && (
+                              <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-default-500">
+                                {!!model.max_output_tokens && (
+                                  <span>{ds.discoveredOutput.replace("{tokens}", compactTokens(model.max_output_tokens))}</span>
+                                )}
+                                {!!model.context_window && (
+                                  <span>{ds.discoveredContext.replace("{tokens}", compactTokens(model.context_window))}</span>
+                                )}
+                                {model.input_modalities?.includes("image") && (
+                                  <Chip radius="sm" size="sm" variant="flat">{ds.discoveredImages}</Chip>
+                                )}
+                              </span>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -575,7 +605,12 @@ export function CredentialForm({
                           ? t.credentialProviderLimits
                           : t.credentialDefaultLimits}
                       </p>
-                      <div className="rp-management-limit-values"><div><strong>{count(result.defaults.rpm)}</strong><span>RPM</span></div><div><strong>{count(result.defaults.tpm)}</strong><span>TPM</span></div></div>
+                      <div className="rp-management-limit-values">
+                        <div><strong>{count(result.defaults.rpm)}</strong><span>RPM</span></div>
+                        <div><strong>{count(result.defaults.tpm)}</strong><span>TPM</span></div>
+                        {deepSeek && <div><strong>{count(result.defaults.max_concurrency)}</strong><span>{t.concurrency}</span></div>}
+                      </div>
+                      {deepSeek && <p className="mt-2 text-xs leading-5 text-default-500">{ds.limitsHelp}</p>}
                       <p className="mt-2 text-xs leading-5 text-default-500">
                         {credential
                           ? t.credentialEditPreserved
@@ -601,6 +636,12 @@ export function CredentialForm({
                         </>
                       )}
                     </div>
+                    {deepSeek && result.balance && (
+                      <div className="rp-management-discovered-limits">
+                        <p className="mb-2 text-xs font-medium">{ds.balanceLabel}</p>
+                        <UpstreamBalanceCell balance={result.balance} loading={false} />
+                      </div>
+                    )}
                     {!!result.warnings?.length && (
                       <ul className="space-y-1 text-xs leading-5 text-default-500">
                         {result.warnings.map((warning, index) => (
@@ -614,7 +655,7 @@ export function CredentialForm({
                       </p>
                     )}
                     <p className="text-xs leading-5 text-default-500">
-                      {t.credentialVerificationScope}
+                      {deepSeek ? ds.verifyScope : t.credentialVerificationScope}
                     </p>
                   </section>
                 )}
@@ -689,11 +730,16 @@ export function CredentialForm({
                         label={t.quotaGroup}
                         value={values.quota_group}
                         onValueChange={(value) => update("quota_group", value)}
-                        description={t.credentialAutoQuota}
+                        description={deepSeek ? ds.quotaGroupHelp : t.credentialAutoQuota}
                         isDisabled={saving}
                         isInvalid={!!errors.quota_group}
                         errorMessage={errors.quota_group}
                       />
+                      {sharedGroup && (
+                        <p role="status" className="text-xs leading-5 text-warning-700 dark:text-warning-400">
+                          {ds.quotaGroupShared}
+                        </p>
+                      )}
                       <Switch
                         isSelected={values.enabled}
                         onValueChange={(value) => update("enabled", value)}
@@ -702,7 +748,7 @@ export function CredentialForm({
                         {t.enabled}
                       </Switch>
                       <p className="text-xs leading-5 text-default-500">
-                        {t.credentialLimitsCaveat}
+                        {deepSeek ? ds.limitsHelp : t.credentialLimitsCaveat}
                       </p>
                       {!credential && !verified && (
                         <div className="border-t border-default-200 pt-4">

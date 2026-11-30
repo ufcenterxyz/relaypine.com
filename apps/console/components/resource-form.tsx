@@ -19,17 +19,25 @@ import { SlidersHorizontal } from "lucide-react";
 export interface Field {
   key: string;
   label: string;
-  type?: "text" | "number" | "password" | "select" | "switch";
-  description?: string;
+  // "note" shows its label and description as text, with no value.
+  type?: "text" | "number" | "password" | "select" | "switch" | "note";
+  description?: string | ((values: FormValues) => string | undefined);
   placeholder?: string;
   required?: boolean;
-  readOnly?: boolean;
+  // A read-only select shows its chosen option as read-only text.
+  readOnly?: boolean | ((values: FormValues) => boolean);
   min?: number;
   options?: { key: string; label: string }[];
   section?: string;
+  // A half-width field shares its row with the next one.
+  half?: boolean;
+  // A warning note is styled and announced as one.
+  tone?: "warning";
   visibleWhen?: (values: FormValues) => boolean;
   validate?: (value: string, values: FormValues) => string | undefined;
 }
+const resolve = <T,>(value: T | ((values: FormValues) => T), values: FormValues): T =>
+  typeof value === "function" ? (value as (values: FormValues) => T)(values) : value;
 export type FormValues = Record<string, string | number | boolean>;
 export function ResourceForm({
   title,
@@ -86,6 +94,7 @@ export function ResourceForm({
     if (busy) return;
     const next: Record<string, string> = {};
     for (const field of visibleFields) {
+      if (field.type === "note") continue;
       const value = values[field.key];
       if (field.required && !String(value ?? "").trim())
         next[field.key] = t.required;
@@ -144,15 +153,27 @@ export function ResourceForm({
               </div>
             )}{" "}
             <div className="rp-management-fields">
-            {visibleFields.map((field, index) => (
+            {visibleFields.map((field, index) => {
+              const description = resolve(field.description, values);
+              const readOnly = !!resolve(field.readOnly, values);
+              return (
               <Fragment key={field.key}>
                 {field.section && (
                   <h3 className="rp-management-field-section">
                     {field.section}
                   </h3>
                 )}
-              <div className={field.key.endsWith("_rate") ? "rp-management-rate-field" : "rp-management-full-field"}>
-                {field.type === "switch" ? (
+              <div className={field.key.endsWith("_rate") || field.half ? "rp-management-rate-field" : "rp-management-full-field"}>
+                {field.type === "note" ? (
+                  <div
+                    className="rp-management-form-note"
+                    data-tone={field.tone}
+                    role={field.tone === "warning" ? "status" : undefined}
+                  >
+                    <p className="text-sm font-medium">{field.label}</p>
+                    {description && <p className="mt-1 text-xs leading-5">{description}</p>}
+                  </div>
+                ) : field.type === "switch" ? (
                   <div>
                   <Switch
                     isDisabled={busy}
@@ -161,8 +182,22 @@ export function ResourceForm({
                   >
                     {field.label}
                   </Switch>
-                  {field.description && <p className="mt-2 text-xs leading-5 text-default-500">{field.description}</p>}
+                  {description && <p className="mt-2 text-xs leading-5 text-default-500">{description}</p>}
                   </div>
+                ) : field.type === "select" && readOnly ? (
+                  <Input
+                    isDisabled={busy}
+                    variant="bordered"
+                    isReadOnly
+                    label={field.label}
+                    value={
+                      field.options?.find((option) => option.key === String(values[field.key]))?.label ??
+                      String(values[field.key] ?? "")
+                    }
+                    description={description}
+                    isInvalid={!!errors[field.key]}
+                    errorMessage={errors[field.key]}
+                  />
                 ) : field.type === "select" ? (
                   <Select
                     isDisabled={busy}
@@ -175,7 +210,7 @@ export function ResourceForm({
                         : []
                     }
                     onChange={(e) => update(field.key, e.target.value)}
-                    description={field.description}
+                    description={description}
                     isInvalid={!!errors[field.key]}
                     errorMessage={errors[field.key]}
                   >
@@ -187,7 +222,7 @@ export function ResourceForm({
                   <Input
                     isDisabled={busy}
                     variant="bordered"
-                    isReadOnly={field.readOnly}
+                    isReadOnly={readOnly}
                     autoFocus={index === 0}
                     label={field.label}
                     type={field.type ?? "text"}
@@ -196,7 +231,7 @@ export function ResourceForm({
                     }
                     value={String(values[field.key] ?? "")}
                     onValueChange={(v) => update(field.key, v)}
-                    description={field.description}
+                    description={description}
                     placeholder={field.placeholder}
                     isInvalid={!!errors[field.key]}
                     errorMessage={errors[field.key]}
@@ -206,7 +241,8 @@ export function ResourceForm({
                 )}
               </div>
               </Fragment>
-            ))}
+              );
+            })}
             </div>
           </ModalBody>
           <ModalFooter className="rp-management-modal-footer">
