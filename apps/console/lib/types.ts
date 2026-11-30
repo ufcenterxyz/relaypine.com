@@ -30,6 +30,10 @@ export interface AccessKey {
   created_at: string;
 }
 export type BackupVendor = "openrouter" | "zenmux";
+// The vendor whose official API an endpoint reaches.
+export type OfficialVendor = "openai" | "anthropic" | "deepseek";
+// A client protocol: the OpenAI or the Anthropic API format.
+export type ApiProtocol = "openai" | "anthropic";
 export interface Endpoint {
   id: string;
   name: string;
@@ -43,6 +47,9 @@ export interface Endpoint {
   vendor?: BackupVendor;
   // A backup has a saved management key for reading the account balance.
   management_key?: boolean;
+  // Computed by the gateway: the official API this primary endpoint reaches.
+  // A DeepSeek endpoint serves both protocols at DeepSeek's fixed addresses.
+  official?: OfficialVendor;
 }
 export interface BackupBalance {
   vendor: BackupVendor;
@@ -117,6 +124,26 @@ export interface FlexPrice {
   cost_cache_write_rate: number;
   long_context?: LongContext | null;
 }
+// DeepSeek's off-peak price. The model's standard rates are its peak rates
+// and price every reservation; off-peak rates are never higher.
+export interface OffPeakPrice {
+  schedule: string;
+  input_rate: number;
+  output_rate: number;
+  cached_rate: number;
+  cache_write_rate: number;
+  cost_input_rate: number;
+  cost_output_rate: number;
+  cost_cached_rate: number;
+  cost_cache_write_rate: number;
+}
+// The gateway's latest check that DeepSeek still publishes the off-peak
+// prices the models carry. While suspended, DeepSeek requests settle at peak.
+export interface OffPeakState {
+  suspended: boolean;
+  reason?: string;
+  checked_at: string;
+}
 export interface Model {
   pricing_reference?: { provider: string; model: string; source_url: string; source_name: string; checked_at: string; hash: string; scope: "standard_text" | "standard_image"; max_input_tokens?: number; all_prompt_lengths?: boolean };
   pricing_note?: string;
@@ -144,6 +171,16 @@ export interface Model {
   cost_image_output_rate?: number;
   long_context?: LongContext | null;
   flex?: FlexPrice | null;
+  // DeepSeek models only.
+  off_peak?: OffPeakPrice | null;
+  context_window?: number;
+  output_limit?: number;
+  // Empty on a DeepSeek model means text only.
+  input_modalities?: ("text" | "image")[];
+  // "disabled" runs requests that name no reasoning mode with thinking off.
+  default_thinking?: "" | "disabled";
+  // Computed by the gateway: the client protocols that serve the model.
+  protocols?: ApiProtocol[];
 }
 export interface RequestLog {
   id: string;
@@ -155,7 +192,8 @@ export interface RequestLog {
   model: string;
   status: string;
   billing_mode?: "metered" | "usage_only";
-  cost_status?: "untracked" | "recorded" | "pending";
+  // "bounded": an upper bound named by usage.cost_basis was recorded as the cost.
+  cost_status?: "untracked" | "recorded" | "pending" | "bounded";
   usage: {
     input_tokens: number;
     output_tokens: number;
@@ -170,6 +208,19 @@ export interface RequestLog {
     web_search_micros?: number;
     // The tier OpenAI ran a Flex request at, and priced it by.
     service_tier?: "flex" | "default";
+    // The DeepSeek price period the request was priced at.
+    price_period?: "peak" | "off_peak";
+    // Already included in output_tokens.
+    reasoning_tokens?: number;
+    // Administrator only: the recorded cost is an upper bound, and why.
+    cost_basis?: "reservation_bound" | "content_review_bound";
+    // Administrator only: the priced charge above the reservation, not charged.
+    overrun_micros?: number;
+    // Image parts replaced by "[Unsupported Image]" for a DeepSeek model
+    // without image input.
+    images_removed?: number;
+    // Cached-mode web search tools removed for a DeepSeek model.
+    tools_removed?: number;
     known: boolean;
   };
   charge_micros: number;
@@ -205,6 +256,8 @@ export interface RequestPayload {
   response: CapturedResponse;
   /** The provider's reply when the client did not receive it. Administrator only. */
   upstream?: CapturedResponse;
+  /** DeepSeek's x-ds-trace-id of the last attempt. Administrator only. */
+  upstream_trace_id?: string;
 }
 /** Why a request detail has no payload; "stored" when it has one. */
 export type PayloadStatus =
@@ -252,6 +305,31 @@ export interface ReportedLimit {
   output_tokens?: number;
   observed_at: string;
 }
+// An upstream account balance, as DeepSeek reports it: exact decimal strings
+// per currency, never converted.
+export interface UpstreamBalanceCurrency {
+  currency: string;
+  total_balance: string;
+  granted_balance: string;
+  topped_up_balance: string;
+}
+export interface UpstreamBalance {
+  credential_id?: string;
+  vendor: "deepseek";
+  available?: boolean;
+  currencies: UpstreamBalanceCurrency[];
+  checked_at: string;
+  error?: string;
+}
+// A model an upstream key can call, as credential discovery reads it.
+export interface DiscoveredModel {
+  id: string;
+  name: string;
+  max_output_tokens?: number;
+  context_window?: number;
+  input_modalities?: string[];
+  reasoning_efforts?: string[];
+}
 export interface Snapshot {
   surface: "admin" | "customer";
   app_url: string;
@@ -272,4 +350,9 @@ export interface Snapshot {
   waitlist?: WaitlistEntry[];
   // Administrator only: reported limits by credential ID.
   reported_limits?: Record<string, ReportedLimit[]>;
+  // Administrator only: the last date (YYYY-MM-DD) with verified Chinese
+  // holiday data for DeepSeek's price periods.
+  deepseek_calendar_through?: string;
+  // Administrator only: the off-peak check's latest verdict.
+  deepseek_offpeak?: OffPeakState;
 }
