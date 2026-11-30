@@ -32,10 +32,16 @@ type imageInputSummary struct {
 	// remote image's dimensions are unknown before OpenAI reads it.
 	OpenAIImages int
 	OpenAITokens int64
+	// policy is the content rule of the request's model.
+	policy contentPolicy
 }
 
 func inspectAnthropicImages(raw json.RawMessage) (imageInputSummary, error) {
-	var summary imageInputSummary
+	return contentPolicy{}.inspectAnthropic(raw)
+}
+
+func (c contentPolicy) inspectAnthropic(raw json.RawMessage) (imageInputSummary, error) {
+	summary := imageInputSummary{policy: c}
 	if len(raw) == 0 {
 		return summary, nil
 	}
@@ -51,7 +57,7 @@ func inspectAnthropicImages(raw json.RawMessage) (imageInputSummary, error) {
 		if err != nil {
 			return imageInputSummary{}, errors.New("invalid message object")
 		}
-		if err := validateImageContainer(m, "content"); err != nil {
+		if err := c.validateContainer(m, "content"); err != nil {
 			return imageInputSummary{}, err
 		}
 		if err := summary.inspectContent(m["content"], str(m["role"]) == "user", true); err != nil {
@@ -73,7 +79,7 @@ func (s *imageInputSummary) inspectContent(raw json.RawMessage, allowImages, all
 		if json.Unmarshal(raw, &value) != nil {
 			return errors.New("invalid message content")
 		}
-		return validateContent(value, "content")
+		return s.policy.validate(value, "content")
 	}
 	var blocks []json.RawMessage
 	if json.Unmarshal(raw, &blocks) != nil {
@@ -96,14 +102,14 @@ func (s *imageInputSummary) inspectContent(raw json.RawMessage, allowImages, all
 			if !allowToolResults {
 				return errors.New("nested tool result content is not supported")
 			}
-			if err := validateImageContainer(block, "content"); err != nil {
+			if err := s.policy.validateContainer(block, "content"); err != nil {
 				return err
 			}
 			if err := s.inspectContent(block["content"], allowImages, false); err != nil {
 				return err
 			}
 		default:
-			if err := validateImageContainer(block, ""); err != nil {
+			if err := s.policy.validateContainer(block, ""); err != nil {
 				return err
 			}
 		}
@@ -113,7 +119,7 @@ func (s *imageInputSummary) inspectContent(raw json.RawMessage, allowImages, all
 
 // Preserve all existing capability/cache validation around the protocol's
 // image positions. The original validator treats input/arguments as opaque.
-func validateImageContainer(m map[string]json.RawMessage, omit string) error {
+func (c contentPolicy) validateContainer(m map[string]json.RawMessage, omit string) error {
 	v := make(map[string]any, len(m))
 	for k, raw := range m {
 		if k == omit {
@@ -125,7 +131,7 @@ func validateImageContainer(m map[string]json.RawMessage, omit string) error {
 		}
 		v[k] = item
 	}
-	return validateContent(v, "")
+	return c.validate(v, "")
 }
 
 func (s *imageInputSummary) addImage(block map[string]json.RawMessage) error {
@@ -142,7 +148,7 @@ func (s *imageInputSummary) addImage(block map[string]json.RawMessage) error {
 		if json.Unmarshal(cache, &v) != nil {
 			return errors.New("invalid image cache control")
 		}
-		if err := validateContent(v, "cache_control"); err != nil {
+		if err := s.policy.validate(v, "cache_control"); err != nil {
 			return err
 		}
 	}

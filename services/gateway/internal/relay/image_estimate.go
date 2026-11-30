@@ -1,6 +1,10 @@
 package relay
 
-import "errors"
+import (
+	"errors"
+
+	"relaypine.com/gateway/internal/domain"
+)
 
 // Keep the existing conservative text/wrapper allowance, excluding only the
 // logical base64 bytes that the image validator actually inspected. JSON escapes
@@ -27,6 +31,18 @@ func estimatedInputTokens(bodyBytes int, images imageInputSummary) (int64, error
 		input += 2*patches + 256
 	}
 	return input, nil
+}
+
+// deepseekInputTokens is estimatedInputTokens for a DeepSeek model: DeepSeek
+// counts at most 1,024 tokens per image whatever its size, so each Messages
+// image adds domain.DeepSeekImageTokens instead of Claude's pixel formula.
+// OpenAI-format images already carry that bound in OpenAITokens.
+func deepseekInputTokens(bodyBytes int, images imageInputSummary) (int64, error) {
+	text, err := estimatedInputTokens(bodyBytes, imageInputSummary{Base64Bytes: images.Base64Bytes, OpenAIImages: images.OpenAIImages, OpenAITokens: images.OpenAITokens})
+	if err != nil {
+		return 0, err
+	}
+	return text + domain.DeepSeekImageTokens*int64(len(images.Images)), nil
 }
 
 // admissionTokens is the rate-limit estimate of a request's input: about one

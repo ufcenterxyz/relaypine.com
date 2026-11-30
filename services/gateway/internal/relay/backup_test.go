@@ -36,6 +36,11 @@ func TestBackupModelMapping(t *testing.T) {
 		{"openrouter", "openai", "my-fine-tune", "", false},
 		{"openrouter", "openai", "gpt-5:free", "", false},
 		{"unknown", "openai", "gpt-5", "", false},
+		// DeepSeek models are served only by DeepSeek: no backup name exists.
+		{"openrouter", "openai", "deepseek-flash", "", false},
+		{"zenmux", "openai", "deepseek-v4-pro", "", false},
+		{"openrouter", "anthropic", "deepseek-flash", "", false},
+		{"zenmux", "anthropic", "deepseek-v4-pro", "", false},
 	}
 	for _, tc := range cases {
 		got, ok := BackupModel(tc.vendor, tc.protocol, tc.upstream)

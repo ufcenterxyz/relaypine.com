@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -36,6 +37,15 @@ type streamTracker struct {
 	// costs nothing.
 	tier                string
 	flexRefused, output bool
+	// deepseek follows a stream from a DeepSeek route. finished marks a Chat
+	// chunk with a finish_reason, usageFinal the final usage of a Chat or
+	// Messages stream, which DeepSeek sends before its terminal event, and
+	// interrupted a Chat finish_reason of insufficient_system_resource or
+	// aborted.
+	deepseek, finished, usageFinal, interrupted bool
+	// disagree marks a Chat usage whose cached_tokens and
+	// prompt_cache_hit_tokens differ.
+	disagree bool
 }
 
 // waitingEvents are the Responses events of a request that has not started
@@ -117,7 +127,7 @@ func (t *streamTracker) inspect(data []byte, p plan) (string, error) {
 			t.anthropic[k] = v
 		}
 		raw, _ := json.Marshal(t.anthropic)
-		parsed, ok := parseUsage(raw, p.provider)
+		parsed, ok := parseRouteUsage(raw, p.provider, t.deepseek)
 		t.usage = domain.Usage{}
 		if ok {
 			t.usage = parsed
@@ -125,12 +135,35 @@ func (t *streamTracker) inspect(data []byte, p plan) (string, error) {
 		if kind == "message_stop" {
 			t.completed = true
 		}
+		if t.deepseek && t.usage.Known {
+			// The message_delta that states the stop reason carries the final
+			// cumulative usage. An error event with usage ended a run that
+			// DeepSeek bills.
+			if stop := object(obj["delta"])["stop_reason"]; kind == "message_delta" && len(stop) > 0 && string(stop) != "null" {
+				t.usageFinal = true
+			}
+			if kind == "error" && len(obj["usage"]) > 0 && string(obj["usage"]) != "null" {
+				t.finalFailedUsage = true
+			}
+		}
 	} else {
 		if raw, exists := obj["usage"]; exists && string(raw) != "null" {
 			t.usage = domain.Usage{}
-			if parsed, ok := parseUsage(raw, p.provider); ok {
+			if parsed, ok := parseRouteUsage(raw, p.provider, t.deepseek); ok {
 				t.usage = parsed
 			}
+			t.disagree = t.disagree || cachedHitDisagrees(raw)
+			if t.deepseek && kind == "" {
+				// DeepSeek sends a Chat stream's usage with its finish reason. A
+				// chunk with an error and usage ended a run that DeepSeek bills.
+				t.inspectChoices(obj["choices"])
+				t.usageFinal = t.usageFinal || t.finished && t.usage.Known
+				if e := obj["error"]; len(e) > 0 && string(e) != "null" && t.usage.Known {
+					t.finalFailedUsage = true
+				}
+			}
+		} else if t.deepseek && kind == "" {
+			t.inspectChoices(obj["choices"])
 		}
 		// Responses terminal events must carry their own complete totals.
 		// A missing/null response object cannot inherit a prior progress event.
@@ -144,7 +177,7 @@ func (t *streamTracker) inspect(data []byte, p plan) (string, error) {
 			if exists && string(raw) != "null" || kind == "response.completed" || kind == "response.incomplete" || kind == "response.failed" {
 				t.usage = domain.Usage{}
 				t.finalFailedUsage = false
-				if parsed, ok := parseUsage(raw, p.provider); ok {
+				if parsed, ok := parseRouteUsage(raw, p.provider, t.deepseek); ok {
 					t.usage = parsed
 					if kind == "response.failed" {
 						t.finalFailedUsage = true
@@ -201,6 +234,23 @@ func (t *streamTracker) inspect(data []byte, p plan) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// inspectChoices notes the finish reasons of a Chat chunk's choices.
+func (t *streamTracker) inspectChoices(raw json.RawMessage) {
+	var choices []struct {
+		FinishReason *string `json:"finish_reason"`
+	}
+	_ = json.Unmarshal(raw, &choices)
+	for _, c := range choices {
+		if c.FinishReason == nil {
+			continue
+		}
+		t.finished = true
+		if *c.FinishReason == "insufficient_system_resource" || *c.FinishReason == "aborted" {
+			t.interrupted = true
+		}
+	}
 }
 
 func (h *Handler) stream(w http.ResponseWriter, r *http.Request, response *http.Response, p plan, c candidate, s *domain.Settlement) {
@@ -316,6 +366,9 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request, response *http.
 			s.Usage.ServiceTier = pricedTier(tracker.tier)
 		}
 	}
+	if tracker.disagree {
+		slog.Warn("DeepSeek usage fields disagree", "request_id", p.requestID)
+	}
 	if tracker.flexRefused {
 		// OpenAI refused the Flex request for capacity. It charges nothing for
 		// a request that never ran; usage it reported is kept, and a refusal
@@ -383,7 +436,12 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request, response *http.
 }
 
 func streamError(w http.ResponseWriter, provider string) {
-	obj := map[string]any{"type": "error", "error": map[string]string{"type": "upstream_error", "message": "The upstream stream ended before completion"}}
+	streamErrorMessage(w, provider, "The upstream stream ended before completion")
+}
+
+// streamErrorMessage writes the gateway's error event with message.
+func streamErrorMessage(w http.ResponseWriter, provider, message string) {
+	obj := map[string]any{"type": "error", "error": map[string]string{"type": "upstream_error", "message": message}}
 	body, _ := json.Marshal(obj)
 	if provider == "anthropic" {
 		_, _ = fmt.Fprintf(w, "event: error\ndata: %s\n\n", body)

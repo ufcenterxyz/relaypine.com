@@ -41,6 +41,9 @@ const (
 
 // timeout is how long the request may run.
 func (p plan) timeout() time.Duration {
+	if p.model.IsDeepSeek() && !p.count && !p.resource {
+		return deepseekTimeout(p.holdOutput)
+	}
 	if p.flex && p.stream {
 		return flexStreamTimeout
 	}

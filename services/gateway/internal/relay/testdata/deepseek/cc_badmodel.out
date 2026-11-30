@@ -1,0 +1,1 @@
+{"error":{"message":"The supported API model names are deepseek-flash, deepseek-v4-pro, but you passed deepseek-nope. (request_id: 10b27aac-3dfa-433f-9e76-14f390ffc7fb)","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}

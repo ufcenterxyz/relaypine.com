@@ -109,8 +109,11 @@ func upstreamReply(response *http.Response, body []byte, limit int) *domain.Capt
 	return &domain.CapturedResponse{Status: response.StatusCode, ContentType: response.Header.Get("Content-Type"), Body: string(kept), Bytes: size, Truncated: size > len(kept)}
 }
 
-func (h *Handler) savePayload(r *http.Request, p plan, capture *responseCapture, upstream *domain.CapturedResponse) {
-	payload := domain.RequestPayload{Request: capturedRequest(r, p.original, p.originalBytes), Response: capture.captured(), Upstream: upstream}
+// savePayload stores the inspection copy of a request: its body, the reply
+// the client received, and, from the last attempt, the upstream reply the
+// client did not receive unchanged and DeepSeek's trace ID.
+func (h *Handler) savePayload(r *http.Request, p plan, capture *responseCapture, upstream *domain.CapturedResponse, traceID string) {
+	payload := domain.RequestPayload{Request: capturedRequest(r, p.original, p.originalBytes), Response: capture.captured(), Upstream: upstream, UpstreamTraceID: traceID}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := h.repo.SavePayload(ctx, p.requestID, payload); err != nil {

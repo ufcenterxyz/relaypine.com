@@ -10,16 +10,56 @@ import (
 const maxAnthropicBetaBytes = 1024
 const maxAnthropicBetas = 16
 
-// Beta capabilities can change the model, price or number of inference runs.
-// Only flags covered by our text/function-tool validation and metering belong
-// here. Unknown flags are refused explicitly instead of silently losing them.
+// anthropicBetas is a parsed anthropic-beta header.
+type anthropicBetas struct {
+	// forward lists the supported flags, comma-separated, as they are sent to
+	// Anthropic.
+	forward string
+	// unsupported refuses the first flag outside the allowlist, when no part
+	// of the header before it was malformed. A model whose upstream receives
+	// the flags refuses the request with it.
+	unsupported error
+	// malformed refuses the first malformed part of the header after an
+	// unsupported flag. A model whose upstream never receives the flags
+	// refuses the request with it.
+	malformed error
+}
+
+// anthropicBetaHeader is the header as forwarded to Anthropic, or the refusal
+// of the request.
 func anthropicBetaHeader(header http.Header) (string, error) {
+	betas, err := parseAnthropicBeta(header)
+	if err == nil {
+		err = betas.unsupported
+	}
+	if err != nil {
+		return "", err
+	}
+	return betas.forward, nil
+}
+
+// parseAnthropicBeta reads the anthropic-beta header in order. A malformed
+// part met before any unsupported flag refuses every request, which is the
+// error it returns. Beta capabilities can change the model, price or number of
+// inference runs, so only flags covered by our text/function-tool validation
+// and metering are forwarded, and an unsupported one is refused explicitly
+// instead of silently losing it. A model whose upstream never sees the header
+// (DeepSeek) needs only a well-formed one.
+func parseAnthropicBeta(header http.Header) (anthropicBetas, error) {
+	var out anthropicBetas
 	values := header.Values("Anthropic-Beta")
 	if len(values) == 0 {
-		return "", nil
+		return out, nil
+	}
+	refuse := func(err error) (anthropicBetas, error) {
+		if out.unsupported == nil {
+			return anthropicBetas{}, err
+		}
+		out.malformed = err
+		return out, nil
 	}
 	if len(values) > maxAnthropicBetas {
-		return "", errors.New("too many anthropic-beta features")
+		return refuse(errors.New("too many anthropic-beta features"))
 	}
 	bytes, count := len(values)-1, 0
 	seen := make(map[string]bool)
@@ -27,12 +67,12 @@ func anthropicBetaHeader(header http.Header) (string, error) {
 	for _, value := range values {
 		bytes += len(value)
 		if bytes > maxAnthropicBetaBytes {
-			return "", errors.New("anthropic-beta header exceeds 1024 bytes")
+			return refuse(errors.New("anthropic-beta header exceeds 1024 bytes"))
 		}
 		for _, field := range strings.Split(value, ",") {
 			count++
 			if count > maxAnthropicBetas {
-				return "", errors.New("too many anthropic-beta features")
+				return refuse(errors.New("too many anthropic-beta features"))
 			}
 			beta := strings.Trim(field, " \t")
 			// Claude 4.5 references price every prompt at the standard
@@ -46,14 +86,17 @@ func anthropicBetaHeader(header http.Header) (string, error) {
 					betas = append(betas, beta)
 				}
 			case "":
-				return "", errors.New("anthropic-beta must contain nonempty comma-separated feature names")
+				return refuse(errors.New("anthropic-beta must contain nonempty comma-separated feature names"))
 			default:
 				if strings.HasPrefix(beta, "server-side-fallback-") {
-					return "", errors.New("server-side model fallbacks are not supported; send a separate request for each authorized model")
+					return refuse(errors.New("server-side model fallbacks are not supported; send a separate request for each authorized model"))
 				}
-				return "", fmt.Errorf("unsupported anthropic-beta feature: %q", beta)
+				if out.unsupported == nil {
+					out.unsupported = fmt.Errorf("unsupported anthropic-beta feature: %q", beta)
+				}
 			}
 		}
 	}
-	return strings.Join(betas, ","), nil
+	out.forward = strings.Join(betas, ",")
+	return out, nil
 }

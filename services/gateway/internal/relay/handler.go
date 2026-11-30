@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -25,7 +26,6 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"relaypine.com/gateway/internal/domain"
-	"relaypine.com/gateway/internal/pricing"
 	"relaypine.com/gateway/internal/store"
 )
 
@@ -57,9 +57,19 @@ type Handler struct {
 	// local servers. Nil uses domain.Endpoint.Target.
 	target func(domain.Endpoint, string) (string, string)
 	// replyTimeout and beatEvery replace upstreamReplyTimeout and
-	// heartbeatEvery when positive; tests shorten them, and renewEvery
-	// leaseRenewal.
-	replyTimeout, beatEvery, renewEvery time.Duration
+	// heartbeatEvery when positive; tests shorten them, and stallAfter and
+	// renewEvery deepseekStallTimeout and leaseRenewal.
+	replyTimeout, beatEvery, stallAfter, renewEvery time.Duration
+	// identityKey keys the end-user IDs sent to DeepSeek (SetIdentityKey).
+	identityKey []byte
+	// offPeak reads whether DeepSeek's off-peak prices are suspended.
+	offPeak offPeakState
+	// reviews counts DeepSeek content review refusals per tenant.
+	reviews reviewCounter
+	// now replaces time.Now for DeepSeek price periods (UseClock), and
+	// countBilled deepseekCountTokensBilled (UseCountTokensBilling).
+	now         func() time.Time
+	countBilled *bool
 	// flight counts the requests being served, for Drain.
 	flight inflight
 }
@@ -73,7 +83,7 @@ func (h *Handler) heartbeatEvery() time.Duration {
 
 // capture records each request's body and the response for request inspection.
 func New(repo Repository, client *redis.Client, allowPrivate, capture bool) *Handler {
-	return &Handler{repo: repo, limiter: &redisLimiter{client}, allowPrivate: allowPrivate, capture: capture, limits: &limitRecorder{client: client, last: map[string]domain.ReportedLimit{}}}
+	return &Handler{repo: repo, limiter: &redisLimiter{client}, allowPrivate: allowPrivate, capture: capture, limits: &limitRecorder{client: client, last: map[string]domain.ReportedLimit{}}, reviews: redisReviews{client}}
 }
 
 type candidate struct {
@@ -87,6 +97,9 @@ type candidate struct {
 	balance int64
 	// backup routes are tried only after every primary route.
 	backup bool
+	// deepseek marks a route to DeepSeek: a DeepSeek endpoint, or a legacy
+	// endpoint at DeepSeek's host.
+	deepseek bool
 	// model is the ID sent upstream; base and authMode address the protocol.
 	model, base, authMode string
 }
@@ -123,6 +136,29 @@ type plan struct {
 	contentType string
 	// originalBytes is the client's body size when original is a summary.
 	originalBytes int
+	// received is when the gateway accepted the request. With the time it
+	// is priced, it decides a DeepSeek price period.
+	received time.Time
+	// holdOutput is the output the money hold covers on a DeepSeek route,
+	// which may exceed the output limit sent (deepseekHold), and window the
+	// context window that clamps the hold, 0 for none.
+	holdOutput, window int64
+	// mode is the request's reasoning mode on DeepSeek, and tools whether it
+	// offers tools.
+	mode  deepseekMode
+	tools bool
+	// clientUser is the client's own end-user value, folded into the end-user
+	// ID DeepSeek receives.
+	clientUser string
+	// deepseekBody marks body as already rewritten for DeepSeek, for every
+	// route; fields is then not kept.
+	deepseekBody bool
+	// imagesRemoved and toolsRemoved count the images replaced by text and the
+	// cached-mode web search tools removed for a DeepSeek model.
+	imagesRemoved, toolsRemoved int64
+	// reserved is the customer reservation, which bounds a content review
+	// charge.
+	reserved int64
 }
 
 // attempt is the outcome of one upstream call.
@@ -139,6 +175,8 @@ type attempt struct {
 	code, message, retryAfter string
 	// upstream is a provider reply that the client did not receive unchanged.
 	upstream *domain.CapturedResponse
+	// traceID is DeepSeek's trace ID of the reply.
+	traceID string
 }
 
 // maxUpstreamAttempts bounds one request: the first route plus at most two
@@ -190,6 +228,36 @@ func validID(id string) bool {
 	return true
 }
 
+// pathAliases serve the paths of SDKs configured without /v1, as DeepSeek's
+// own base URLs are, at their /v1 forms; the /v1 form is what a request
+// records.
+var pathAliases = map[string]string{
+	"/openai/chat/completions":         "/openai/v1/chat/completions",
+	"/openai/responses":                "/openai/v1/responses",
+	"/openai/models":                   "/openai/v1/models",
+	"/anthropic/messages":              "/anthropic/v1/messages",
+	"/anthropic/messages/count_tokens": "/anthropic/v1/messages/count_tokens",
+	"/anthropic/models":                "/anthropic/v1/models",
+}
+
+// canonicalPath is a request path in its /v1 form.
+func canonicalPath(path string) string {
+	if alias, ok := pathAliases[path]; ok {
+		return alias
+	}
+	if id, ok := strings.CutPrefix(path, "/openai/responses/"); ok {
+		return "/openai/v1/responses/" + id
+	}
+	return path
+}
+
+// betaQuery reports the one query string accepted: beta=true, which the
+// Anthropic SDK's beta client and Claude Code add to Messages calls. It is
+// never forwarded.
+func betaQuery(p plan, r *http.Request) bool {
+	return p.provider == "anthropic" && r.Method == http.MethodPost && (p.path == "/v1/messages" || p.path == "/v1/messages/count_tokens") && r.URL.RawQuery == "beta=true"
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.flight.begin()
 	defer h.flight.end()
@@ -198,7 +266,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(origin, requestTimeout)
 	defer cancel()
 	r = r.WithContext(ctx)
-	p := plan{requestID: requestID()}
+	if path := canonicalPath(r.URL.Path); path != r.URL.Path {
+		u := *r.URL
+		u.Path, u.RawPath = path, ""
+		r.URL = &u
+	}
+	p := plan{requestID: requestID(), received: h.clock()}
 	w.Header().Set("X-Request-Id", p.requestID)
 	switch {
 	case strings.HasPrefix(r.URL.Path, "/openai/"):
@@ -237,7 +310,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.models(w, p, models)
 		return
 	}
-	if r.URL.RawQuery != "" {
+	if r.URL.RawQuery != "" && !betaQuery(p, r) {
 		fail(w, 400, "unsupported_parameter", "Query parameters are not supported")
 		return
 	}
@@ -251,7 +324,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else if isCreate && r.Method == http.MethodPost {
 		p.count = strings.HasSuffix(p.path, "/count_tokens")
 		if err = h.prepare(r, &p, models); err != nil {
+			if errors.Is(err, errDeepSeekIsolation) {
+				fail(w, 503, "configuration_unavailable", err.Error())
+				return
+			}
 			fail(w, 400, "invalid_request_error", err.Error())
+			return
+		}
+		if p.model.IsDeepSeek() && h.refuseReviewedTenant(ctx, w, key.TenantID) {
 			return
 		}
 	} else if p.provider == "openai" && strings.HasPrefix(p.path, "/v1/responses/") && (r.Method == http.MethodGet || r.Method == http.MethodDelete) {
@@ -268,7 +348,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.binding = &binding
 		p.resource = true
 		for _, m := range models {
-			if m.ID == binding.Model && m.Enabled && m.Provider == p.provider && allowed(key.Models, m.ID) {
+			if m.ID == binding.Model && m.Enabled && m.Serves(p.provider) && allowed(key.Models, m.ID) {
 				p.model = m
 				break
 			}
@@ -277,13 +357,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 403, "model_not_available", "Resource model is not available to this key")
 			return
 		}
+		if p.model.IsDeepSeek() {
+			// DeepSeek keeps no responses: none is ever bound to a DeepSeek model.
+			fail(w, 404, "not_found", "Resource not found")
+			return
+		}
 	} else {
 		fail(w, 404, "unsupported_operation", "This API operation is not supported")
 		return
 	}
 	if limit := p.timeout(); limit != requestTimeout {
-		// A streamed Flex request may wait longer for OpenAI's capacity. It
-		// still ends when the client disconnects.
+		// A streamed Flex request may wait longer for OpenAI's capacity, and a
+		// DeepSeek request for its output. It still ends when the client
+		// disconnects.
 		var cancelLimit context.CancelFunc
 		ctx, cancelLimit = context.WithDeadline(origin, started.Add(limit))
 		defer cancelLimit()
@@ -331,6 +417,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			priced = p.model.FlexPriced()
 		}
 		reserved, costReserve, err = estimate(input, p.output, priced)
+		if window, held := p.deepseekHold(candidates); held && err == nil {
+			// Routes to DeepSeek hold DeepSeek's bound. A model of another
+			// vendor may also have other routes, so it holds the larger.
+			var sell, cost int64
+			if sell, cost, err = deepseekEstimate(input, p.holdOutput, window, priced); p.model.IsDeepSeek() {
+				reserved, costReserve = sell, cost
+			} else {
+				reserved, costReserve = max(reserved, sell), max(costReserve, cost)
+			}
+			p.window = window
+		}
 		if err != nil {
 			fail(w, 400, "invalid_price", "Unable to reserve this request")
 			return
@@ -351,6 +448,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fee := p.webSearch.fee()
 		reserved, costReserve = reserved+fee, costReserve+fee
 	}
+	p.reserved = reserved
 	h.route(w, r, p, sharedLimits(p, config), candidates, reserved, costReserve)
 }
 
@@ -382,8 +480,9 @@ func (h *Handler) adjustTokens(hold tokenHold, delta int64) {
 // not except on Claude Haiku 3.5, and output has its own limit. An Anthropic
 // key's TPM is therefore its ITPM, and output is left to Anthropic.
 // https://platform.claude.com/docs/en/api/rate-limits
+// DeepSeek models count every token on both of DeepSeek's formats.
 func usedTokens(p plan, u domain.Usage) int64 {
-	if p.provider == "anthropic" {
+	if p.provider == "anthropic" && !p.model.IsDeepSeek() {
 		n := u.InputTokens + u.CacheWriteTokens
 		if countsCacheReads(p.model.UpstreamModel) {
 			n += u.CachedTokens
@@ -457,6 +556,7 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 			return
 		}
 		last.settlement.LatencyMS = time.Since(started).Milliseconds()
+		last.settlement.Usage.ImagesRemoved, last.settlement.Usage.ToolsRemoved = p.imagesRemoved, p.toolsRemoved
 		settleCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		_ = h.repo.Settle(settleCtx, p.requestID, last.settlement)
 		cancel()
@@ -468,7 +568,7 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 		// Settlement is written first; a body that cannot be stored never
 		// affects accounting.
 		if h.capture {
-			h.savePayload(r, p, capture, last.upstream)
+			h.savePayload(r, p, capture, last.upstream, last.traceID)
 		}
 	}()
 	if p.stream {
@@ -610,7 +710,7 @@ func (h *Handler) models(w http.ResponseWriter, p plan, models []domain.Model) {
 			// own accounting check.
 			accounting = validImageAccounting(m)
 		}
-		if !m.Enabled || !accounting || m.Provider != p.provider || !allowed(p.key.Models, m.ID) {
+		if !m.Enabled || !accounting || !m.Serves(p.provider) || !allowed(p.key.Models, m.ID) {
 			continue
 		}
 		usable := false
@@ -619,19 +719,24 @@ func (h *Handler) models(w http.ResponseWriter, p plan, models []domain.Model) {
 				continue
 			}
 			if e.IsBackup() {
-				// Image models are served only through official credentials.
-				if !m.IsImage() {
+				// Image models are served only through official credentials,
+				// and DeepSeek models only through DeepSeek's own API.
+				if !m.IsImage() && !m.IsDeepSeek() {
 					_, usable = BackupModel(e.Vendor, p.provider, m.UpstreamModel)
 				}
 			} else {
-				usable = e.Provider == p.provider && (m.PricingReference == nil || pricing.OfficialEndpoint(e.Provider, e.BaseURL)) && (allowed(e.Models, m.ID) || allowed(e.Models, m.UpstreamModel))
+				usable = domain.Routable(m, e, p.provider)
 			}
 			if usable {
 				break
 			}
 		}
 		if usable {
-			items = append(items, map[string]any{"id": m.ID, "object": "model", "owned_by": "relaypine", "display_name": m.Name, "type": "model"})
+			owner := "relaypine"
+			if m.IsDeepSeek() {
+				owner = domain.VendorDeepSeek
+			}
+			items = append(items, map[string]any{"id": m.ID, "object": "model", "owned_by": owner, "display_name": m.Name, "type": "model"})
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -639,12 +744,12 @@ func (h *Handler) models(w http.ResponseWriter, p plan, models []domain.Model) {
 }
 
 func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error {
+	var betas anthropicBetas
 	if p.provider == "anthropic" {
-		beta, err := anthropicBetaHeader(r.Header)
-		if err != nil {
+		var err error
+		if betas, err = parseAnthropicBeta(r.Header); err != nil {
 			return err
 		}
-		p.anthropicBeta = beta
 	}
 	if enc := r.Header.Get("Content-Encoding"); enc != "" && enc != "identity" {
 		return errors.New("compressed request bodies are not supported")
@@ -663,7 +768,7 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 	}
 	id := str(m["model"])
 	for _, model := range models {
-		if model.ID == id && model.Enabled && model.Provider == p.provider && allowed(p.key.Models, id) {
+		if model.ID == id && model.Enabled && model.Serves(p.provider) && allowed(p.key.Models, id) {
 			p.model = model
 			break
 		}
@@ -671,20 +776,43 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 	if p.model.ID == "" {
 		return errors.New("model is unavailable or not allowed for this key")
 	}
+	deepseek := p.model.IsDeepSeek()
+	if p.provider == "anthropic" {
+		// DeepSeek ignores beta flags and never receives the header, so a
+		// DeepSeek model needs only a well-formed one.
+		if deepseek && betas.malformed != nil {
+			return betas.malformed
+		}
+		if !deepseek {
+			if betas.unsupported != nil {
+				return betas.unsupported
+			}
+			p.anthropicBeta = betas.forward
+		}
+	}
 	if p.model.IsImage() {
 		return errors.New("image models are served by the Images API: /v1/images/generations and /v1/images/edits")
 	}
 	if !validAccounting(p.model) || p.model.MaxOutputTokens <= 0 {
 		return errors.New("model has no complete price and output limit configuration")
 	}
-	images, err := validatePayloadWithImages(m, p.path, p.model.UpstreamModel)
+	images, err := contentPolicy{deepseek: deepseek}.validatePayload(m, p.path, p.model.UpstreamModel)
 	if err != nil {
 		return err
+	}
+	if deepseek {
+		if err = p.checkDeepSeek(m); err != nil {
+			return err
+		}
 	}
 	// Only OpenAI's Chat Completions and Responses keep "flex" after validation.
 	p.flex = str(m["service_tier"]) == domain.ServiceTierFlex
 	p.inputImages = images.OpenAIImages
-	p.input, err = estimatedInputTokens(len(body), images)
+	if deepseek {
+		p.input, err = deepseekInputTokens(len(body), images)
+	} else {
+		p.input, err = estimatedInputTokens(len(body), images)
+	}
 	if err == nil {
 		p.tpm = admissionTokens(len(body), images, p.input)
 	}
@@ -717,7 +845,20 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 	if ref := p.model.PricingReference; ref != nil && !ref.AllPromptLengths && p.model.LongContext == nil && (ref.MaxInputTokens <= 0 || p.input > ref.MaxInputTokens) {
 		return errors.New("request exceeds the standard reference price context limit; shorten the input or configure a separately priced model")
 	}
-	if !p.count {
+	// The reasoning mode decides DeepSeek's output defaults and its Messages
+	// hold, also for another vendor's model that may reach DeepSeek.
+	mode, named := deepseekModeOf(p.path, m)
+	if p.model.ThinkingOffByDefault() && !named {
+		turnThinkingOff(p.path, m)
+		mode = deepseekNoThinking
+	}
+	var tools []json.RawMessage
+	p.mode, p.tools = mode, json.Unmarshal(m["tools"], &tools) == nil && len(tools) > 0
+	if !p.count && deepseek {
+		if err = p.deepseekOutput(m); err != nil {
+			return err
+		}
+	} else if !p.count {
 		field := "max_tokens"
 		if strings.HasSuffix(p.path, "/responses") {
 			field = "max_output_tokens"
@@ -773,11 +914,15 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 		}
 	}
 	// OpenAI admits a request with its output limit; Anthropic counts output
-	// only as it is generated, against a separate limit.
-	if p.provider != "anthropic" {
+	// only as it is generated, against a separate limit. DeepSeek counts it
+	// on both of its formats.
+	if p.provider != "anthropic" || deepseek {
 		p.tpm += p.output
 	}
 	m["model"], _ = json.Marshal(p.model.UpstreamModel)
+	if deepseek {
+		return p.buildDeepSeekBody(m, h.identityKey)
+	}
 	p.fields = m
 	p.body, err = json.Marshal(m)
 	return err
@@ -785,10 +930,15 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 
 // upstreamBody is the body for one route. A backup receives its own catalog ID
 // and no service tier: the forced standard tier only describes the official
-// price, and an aggregator applies its own processing tiers.
-func (p plan) upstreamBody(c candidate) ([]byte, error) {
-	if !c.backup || p.image != nil {
+// price, and an aggregator applies its own processing tiers. A legacy route at
+// DeepSeek's host receives DeepSeek's rewrite of another vendor's request; a
+// DeepSeek model's body is already DeepSeek's.
+func (p plan) upstreamBody(c candidate, identityKey []byte) ([]byte, error) {
+	if p.image != nil || p.deepseekBody || !c.backup && !c.deepseek {
 		return p.body, nil
+	}
+	if c.deepseek {
+		return p.legacyDeepSeekBody(identityKey)
 	}
 	fields := make(map[string]json.RawMessage, len(p.fields))
 	for k, v := range p.fields {
@@ -843,13 +993,14 @@ func (h *Handler) candidates(ctx context.Context, p plan, config domain.RouteCon
 		if endpoint.IsBackup() {
 			// A backup has no stored model allowlist: it carries the official
 			// model under the vendor's catalog name, and only for stateless calls.
-			// Official reference prices still apply to the customer.
+			// Official reference prices still apply to the customer. DeepSeek
+			// models are served only by DeepSeek.
 			id, ok := BackupModel(endpoint.Vendor, p.provider, p.model.UpstreamModel)
-			if !ok || p.binding != nil || p.resource || !backupPath(p.provider, p.path) {
+			if !ok || p.model.IsDeepSeek() || p.binding != nil || p.resource || !backupPath(p.provider, p.path) {
 				continue
 			}
 			model = id
-		} else if endpoint.Provider != p.provider || p.model.PricingReference != nil && !pricing.OfficialEndpoint(endpoint.Provider, endpoint.BaseURL) || !allowed(endpoint.Models, p.model.ID) && !allowed(endpoint.Models, p.model.UpstreamModel) {
+		} else if !domain.Routable(p.model, endpoint, p.provider) {
 			continue
 		}
 		if p.flex {
@@ -899,7 +1050,7 @@ func (h *Handler) candidates(ctx context.Context, p plan, config domain.RouteCon
 		if c.BudgetMicros > 0 {
 			balance = c.BudgetMicros - c.SpentMicros - c.HeldMicros
 		}
-		result = append(result, candidate{credential: c, endpoint: endpoint, proxyURL: proxyURL, buckets: buckets, score: load, balance: balance, backup: endpoint.IsBackup(), model: model, base: base, authMode: authMode})
+		result = append(result, candidate{credential: c, endpoint: endpoint, proxyURL: proxyURL, buckets: buckets, score: load, balance: balance, backup: endpoint.IsBackup(), deepseek: endpoint.IsDeepSeekRoute(), model: model, base: base, authMode: authMode})
 	}
 	if len(result) == 0 && flexExcluded && !flexRouted {
 		return nil, errFlexRoute
@@ -986,11 +1137,29 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 		*settlement = domain.Settlement{Status: "not_sent", Usage: domain.Usage{Known: true}, ErrorCode: "upstream_configuration"}
 		return reject(502, "Upstream configuration unavailable")
 	}
-	body, err := p.upstreamBody(c)
+	body, err := p.upstreamBody(c, h.identityKey)
+	if errors.Is(err, errDeepSeekIsolation) {
+		// Without the key, tenants would share DeepSeek's prompt cache.
+		*settlement = domain.Settlement{Status: "not_sent", Usage: domain.Usage{Known: true}, ErrorCode: "configuration_unavailable"}
+		result = reject(503, err.Error())
+		result.code = "configuration_unavailable"
+		return result
+	}
+	requestCtx := r.Context()
+	var stall *stallWatch
+	if c.deepseek && p.stream {
+		// DeepSeek streams keep-alive comments while a request waits, and its
+		// output while it runs: a silent stream is stuck.
+		var cancel context.CancelCauseFunc
+		requestCtx, cancel = context.WithCancelCause(requestCtx)
+		defer cancel(nil)
+		stall = watchStall(h.stallTimeout(), cancel)
+		defer stall.stop()
+	}
 	var upstream *http.Request
 	var sent atomic.Bool
 	if err == nil {
-		ctx := httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }, WroteRequest: func(httptrace.WroteRequestInfo) { sent.Store(true) }})
+		ctx := httptrace.WithClientTrace(requestCtx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }, WroteRequest: func(httptrace.WroteRequestInfo) { sent.Store(true) }})
 		upstream, err = http.NewRequestWithContext(ctx, r.Method, target, bytes.NewReader(body))
 	}
 	if err != nil {
@@ -1014,13 +1183,16 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 			version = "2023-06-01"
 		}
 		upstream.Header.Set("Anthropic-Version", version)
-		// Workspace scope belongs to the selected upstream credential. A client
-		// must not be able to move that credential's spend to another workspace.
-		if c.credential.WorkspaceID != "" {
-			upstream.Header.Set("Anthropic-Workspace-Id", c.credential.WorkspaceID)
-		}
-		if p.anthropicBeta != "" {
-			upstream.Header.Set("Anthropic-Beta", p.anthropicBeta)
+		// Workspaces and beta flags are Anthropic's, never DeepSeek's.
+		if !c.deepseek {
+			// Workspace scope belongs to the selected upstream credential. A client
+			// must not be able to move that credential's spend to another workspace.
+			if c.credential.WorkspaceID != "" {
+				upstream.Header.Set("Anthropic-Workspace-Id", c.credential.WorkspaceID)
+			}
+			if p.anthropicBeta != "" {
+				upstream.Header.Set("Anthropic-Beta", p.anthropicBeta)
+			}
 		}
 	}
 	if c.authMode == "bearer" || p.provider == "openai" && c.authMode != "x-api-key" {
@@ -1034,6 +1206,9 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 		if l, ok := reportedLimit(c.endpoint.Provider, response.Header); ok {
 			h.limits.note(c.credential.ID, c.model, l)
 		}
+	}
+	if err == nil && c.deepseek {
+		result.traceID = deepseekTraceID(response.Header)
 	}
 	if err != nil {
 		settlement.Status = "failed"
@@ -1058,6 +1233,9 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 			w.Header().Set("X-Should-Retry", "false")
 			fail(w, 503, "upstream_timeout", fmt.Sprintf("The upstream did not reply within %s. Use stream: true for requests that take longer, such as high-quality images.", quantity(int64(tr.ResponseHeaderTimeout/time.Second), "second")))
 			return
+		}
+		if c.deepseek && settlement.Status == "failed" {
+			settlement.Status, settlement.ErrorCode = deepseekCut(r, stall, settlement.ErrorCode)
 		}
 		fail(w, 502, "upstream_error", "Upstream connection failed")
 		return
@@ -1086,7 +1264,11 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 			clientStatus = 502
 		}
 		if status == 429 {
-			result.retryAfter = strconv.Itoa(int(retryDelay(response.Header.Get("Retry-After")).Seconds()))
+			delay := retryDelay(response.Header.Get("Retry-After"))
+			if c.deepseek {
+				delay = deepseekRetryDelay(response.Header.Get("Retry-After"))
+			}
+			result.retryAfter = strconv.Itoa(int(delay.Seconds()))
 		}
 		if unavailableStatus(status) {
 			// The upstream refused the request outright, which runs no inference
@@ -1100,6 +1282,15 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 				message = "The upstream is temporarily unavailable. Retry the request."
 			}
 			return reject(clientStatus, message)
+		}
+		switch {
+		case c.deepseek && status == http.StatusBadRequest && deepseekContentReview(raw):
+			// DeepSeek bills input its content review refuses.
+			h.settleContentReview(settlement, p)
+			h.noteContentReview(p.key.TenantID)
+		case c.deepseek && knownZeroStatus(status):
+			// DeepSeek refuses an invalid request before running it.
+			settlement.Usage = domain.Usage{Known: true}
 		}
 		if result.retryAfter != "" {
 			w.Header().Set("Retry-After", result.retryAfter)
@@ -1116,12 +1307,24 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 			fail(w, 502, "upstream_error", "Expected an SSE response")
 			return
 		}
+		if c.deepseek {
+			h.deepseekStream(w, r, response, stallReader{response.Body, stall}, p, settlement, stall)
+			return
+		}
 		h.stream(w, r, response, p, c, settlement)
 		return
 	}
 	if p.image != nil {
 		h.relayImage(w, r, response, p, settlement)
 		return
+	}
+	var beat *heartbeat
+	if c.deepseek {
+		// DeepSeek sends a reply's status at once and its body when done: the
+		// client is kept connected until then.
+		beat = startJSONHeartbeat(w, h.heartbeatEvery())
+		defer beat.close()
+		w = beat
 	}
 	// Replies that can carry generated images: an image tool call, or a
 	// stored response retrieved by ID.
@@ -1136,6 +1339,9 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 	if err != nil || int64(len(body)) > limit {
 		settlement.Status = "failed"
 		settlement.ErrorCode = "invalid_response"
+		if c.deepseek && err != nil {
+			settlement.Status, settlement.ErrorCode = deepseekCut(r, nil, settlement.ErrorCode)
+		}
 		rejected()
 		fail(w, 502, "upstream_error", "Unable to read bounded upstream response")
 		return
@@ -1145,6 +1351,13 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 	if images {
 		parsed = compactImageJSON(body)
 	}
+	if c.deepseek && len(bytes.TrimSpace(parsed)) == 0 {
+		// Only keep-alive lines: DeepSeek could not start the request in time.
+		settlement.Status, settlement.ErrorCode = "failed", "upstream_queue_timeout"
+		rejected()
+		fail(w, 503, "upstream_overloaded", deepseekOverloadedMessage)
+		return
+	}
 	obj := object(parsed)
 	if obj == nil {
 		settlement.Status = "failed"
@@ -1152,6 +1365,9 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 		rejected()
 		fail(w, 502, "upstream_error", "Expected a JSON response")
 		return
+	}
+	if cachedHitDisagrees(obj["usage"]) {
+		slog.Warn("DeepSeek usage fields disagree", "request_id", p.requestID)
 	}
 	// The image model's tokens and the web searches join the text model's
 	// verified usage, and a Flex request records the tier OpenAI ran it at.
@@ -1187,20 +1403,28 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 	if _, exists := obj["error"]; exists && string(obj["error"]) != "null" {
 		settlement.Status = "failed"
 		settlement.ErrorCode = "upstream_error"
-		settlement.Usage, _ = parseUsage(obj["usage"], p.provider)
+		settlement.Usage, _ = parseRouteUsage(obj["usage"], p.provider, c.deepseek)
 		toolUsage()
 		if flexRefused() {
 			return
 		}
 		h.price(settlement, p)
 		rejected()
+		if beat != nil && beat.beating() {
+			// The client already has HTTP 200, so the error arrives as DeepSeek's
+			// own error body, as it would from DeepSeek directly.
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(redactedErrorBody(parsed))
+			return
+		}
 		fail(w, 502, "upstream_error", "The selected upstream returned an error")
 		return
 	}
 	if status := str(obj["status"]); status == "failed" || status == "cancelled" || status == "canceled" {
 		settlement.Status = "failed"
 		settlement.ErrorCode = "upstream_response_failed"
-		settlement.Usage, _ = parseUsage(obj["usage"], p.provider)
+		settlement.Usage, _ = parseRouteUsage(obj["usage"], p.provider, c.deepseek)
 		toolUsage()
 		if flexRefused() {
 			return
@@ -1218,22 +1442,39 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 			fail(w, 502, "upstream_error", "Background responses are unsupported")
 			return
 		}
-		if err = h.saveResource(r.Context(), p, c, str(obj["id"])); err != nil {
-			settlement.Status = "failed"
-			settlement.ErrorCode = "resource_binding_failed"
-			rejected()
-			fail(w, 503, "storage_error", "Unable to persist response ownership")
-			return
+		// DeepSeek keeps no responses, so its replies are never bound.
+		if !c.deepseek {
+			if err = h.saveResource(r.Context(), p, c, str(obj["id"])); err != nil {
+				settlement.Status = "failed"
+				settlement.ErrorCode = "resource_binding_failed"
+				rejected()
+				fail(w, 503, "storage_error", "Unable to persist response ownership")
+				return
+			}
 		}
 	}
 	if p.count || p.resource {
 		settlement.Usage.Known = true
+		if p.count && p.model.IsDeepSeek() {
+			if n, ok := integer(obj["input_tokens"]); ok {
+				settlement.Usage.InputTokens = n
+			}
+		}
 	} else {
-		settlement.Usage, _ = parseUsage(obj["usage"], p.provider)
+		settlement.Usage, _ = parseRouteUsage(obj["usage"], p.provider, c.deepseek)
 		toolUsage()
 	}
 	settlement.Status = "completed"
-	h.price(settlement, p)
+	if c.deepseek && deepseekInterrupted(obj) {
+		// DeepSeek stopped generating for its own reasons: the client gets the
+		// reply, the customer is not charged, and the cost is recorded.
+		settlement.Status, settlement.ErrorCode = "failed", "upstream_interrupted"
+	}
+	if p.count && p.model.IsDeepSeek() {
+		h.priceCountTokens(settlement, p, h.countTokensBilled())
+	} else {
+		h.price(settlement, p)
+	}
 	if capture := captureOf(w); capture != nil && images {
 		// Inspection keeps the reply without its images.
 		capture.summarize(parsed)
@@ -1241,7 +1482,7 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(response.StatusCode)
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
-	if _, err = w.Write(body); err != nil {
+	if _, err = w.Write(body); err != nil && settlement.Status == "completed" {
 		settlement.Status = "canceled"
 		settlement.ErrorCode = "client_disconnected"
 		// The upstream already returned a complete response with verified usage.
@@ -1249,6 +1490,20 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 		result.upstream = upstreamReply(response, body, maxCapturedResponseBytes)
 	}
 	return
+}
+
+// deepseekCut classifies a DeepSeek reply cut short: by the client leaving,
+// by the gateway's deadline, by a stalled stream, or by the upstream.
+func deepseekCut(r *http.Request, stall *stallWatch, otherwise string) (string, string) {
+	switch err := r.Context().Err(); {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "failed", "gateway_deadline"
+	case err != nil:
+		return "canceled", "client_disconnected"
+	case stall.fired():
+		return "failed", "upstream_stalled"
+	}
+	return "failed", otherwise
 }
 
 func (h *Handler) saveResource(ctx context.Context, p plan, c candidate, id string) error {
@@ -1268,6 +1523,11 @@ func (h *Handler) price(s *domain.Settlement, p plan) {
 	}
 	if !s.Usage.Known {
 		return
+	}
+	if m.OffPeak != nil && !untouched(s.Usage) {
+		// A DeepSeek model with DeepSeek's off-peak price settles at the rates
+		// of the period the request ran in.
+		m = h.periodPriced(p, &s.Usage)
 	}
 	if p.flex && !untouched(s.Usage) {
 		// A Flex request is priced at the tier OpenAI reports it ran at.
@@ -1356,6 +1616,19 @@ func (h *Handler) coolRejected(c candidate, response *http.Response, body []byte
 	scopes := []limits{{scope: "credential:" + c.credential.ID}}
 	var d time.Duration
 	switch {
+	case c.deepseek && status == 429:
+		// DeepSeek refuses with 429 when the account's concurrent requests for
+		// the model are full. That pauses only the model, briefly: one running
+		// request finishing frees a slot.
+		d = deepseekRetryDelay(retryAfter)
+		scopes = []limits{{scope: modelScope("credential:"+c.credential.ID, c.model)}}
+		if c.credential.QuotaGroup != "" {
+			scopes = append(scopes, limits{scope: modelScope("group:"+c.credential.QuotaGroup, c.model)})
+		}
+	case c.deepseek && status == 402:
+		// The key's DeepSeek account cannot pay. Its group may hold keys of
+		// other, funded accounts, so only the key is paused.
+		d = max(deepseekBalancePause, retryDelay(retryAfter))
 	case status == 429:
 		d = retryDelay(retryAfter)
 		kind := rateLimitKind(c.endpoint.Provider, body)

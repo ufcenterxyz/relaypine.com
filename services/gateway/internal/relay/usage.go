@@ -117,6 +117,17 @@ func str(raw json.RawMessage) string { var s string; _ = json.Unmarshal(raw, &s)
 // Internal usage always records uncached input separately. OpenAI includes cache
 // reads in input_tokens/prompt_tokens; Anthropic excludes cache reads and writes.
 func parseUsage(raw json.RawMessage, provider string) (domain.Usage, bool) {
+	return parseRouteUsage(raw, provider, false)
+}
+
+// parseRouteUsage is parseUsage for a route. A Chat Completions usage without
+// prompt_tokens_details.cached_tokens takes its cache reads from
+// prompt_cache_hit_tokens, which DeepSeek reports, when that count is within
+// the prompt. On a DeepSeek route the usage also records the reasoning tokens
+// already counted in its output, and an Anthropic cache_creation detail does
+// not invalidate it: DeepSeek prices every cache write at its cache-miss rate,
+// whatever the write's lifetime.
+func parseRouteUsage(raw json.RawMessage, provider string, deepseek bool) (domain.Usage, bool) {
 	m := object(raw)
 	var u domain.Usage
 	var ok bool
@@ -135,7 +146,7 @@ func parseUsage(raw json.RawMessage, provider string) (domain.Usage, bool) {
 				return u, false
 			}
 		}
-		if raw, exists := m["cache_creation"]; exists {
+		if raw, exists := m["cache_creation"]; exists && !deepseek {
 			detail := object(raw)
 			if v, present := detail["ephemeral_1h_input_tokens"]; present {
 				n, valid := integer(v)
@@ -150,10 +161,14 @@ func parseUsage(raw json.RawMessage, provider string) (domain.Usage, bool) {
 				return u, false
 			}
 		}
+		if deepseek {
+			u.ReasoningTokens = reasoningTokens(object(m["output_tokens_details"])["thinking_tokens"], u.OutputTokens)
+		}
 	} else {
-		in, out, details := "input_tokens", "output_tokens", "input_tokens_details"
+		in, out, details, outDetails := "input_tokens", "output_tokens", "input_tokens_details", "output_tokens_details"
+		chat := false
 		if _, exists := m["prompt_tokens"]; exists {
-			in, out, details = "prompt_tokens", "completion_tokens", "prompt_tokens_details"
+			in, out, details, outDetails, chat = "prompt_tokens", "completion_tokens", "prompt_tokens_details", "completion_tokens_details", true
 		}
 		u.InputTokens, ok = integer(m[in])
 		if !ok {
@@ -169,6 +184,9 @@ func parseUsage(raw json.RawMessage, provider string) (domain.Usage, bool) {
 				return u, false
 			}
 			u.InputTokens -= u.CachedTokens
+		} else if hit, valid := integer(m["prompt_cache_hit_tokens"]); chat && valid && hit <= u.InputTokens {
+			u.CachedTokens = hit
+			u.InputTokens -= hit
 		}
 		detail := object(m[details])
 		if v, exists := detail["cache_write_tokens"]; exists {
@@ -186,9 +204,33 @@ func parseUsage(raw json.RawMessage, provider string) (domain.Usage, bool) {
 				return u, false
 			}
 		}
+		if deepseek {
+			u.ReasoningTokens = reasoningTokens(object(m[outDetails])["reasoning_tokens"], u.OutputTokens)
+		}
 	}
 	u.Known = true
 	return u, true
+}
+
+// reasoningTokens reads an informational reasoning count, which is already
+// part of the output. A malformed count is left out rather than invalidating
+// the usage, and it never exceeds the output.
+func reasoningTokens(raw json.RawMessage, output int64) int64 {
+	n, ok := integer(raw)
+	if !ok {
+		return 0
+	}
+	return min(n, output)
+}
+
+// cachedHitDisagrees reports a Chat Completions usage whose cached_tokens and
+// prompt_cache_hit_tokens are both valid and differ. The usage keeps
+// cached_tokens; the difference is worth an operator's look.
+func cachedHitDisagrees(raw json.RawMessage) bool {
+	m := object(raw)
+	cached, ok := integer(object(m["prompt_tokens_details"])["cached_tokens"])
+	hit, valid := integer(m["prompt_cache_hit_tokens"])
+	return ok && valid && cached != hit
 }
 
 func validatePayload(m map[string]json.RawMessage, path string) error {
@@ -199,8 +241,31 @@ func validatePayload(m map[string]json.RawMessage, path string) error {
 // validatePayloadWithImages checks a request and summarizes its images. The
 // upstream model ID selects OpenAI's per-image token bound.
 func validatePayloadWithImages(m map[string]json.RawMessage, path, upstream string) (imageInputSummary, error) {
-	var images imageInputSummary
-	if err := validatePayloadCapabilities(m, path); err != nil {
+	return contentPolicy{}.validatePayload(m, path, upstream)
+}
+
+// contentPolicy widens request validation for one vendor's models. The zero
+// value is the rule every OpenAI and Anthropic model follows.
+//
+// DeepSeek models also accept what DeepSeek bills as ordinary input: reasoning
+// items replayed by stateless Responses clients (their encrypted_content is
+// removed before forwarding), one-hour cache writes, which DeepSeek prices as
+// any other input, context_management on Messages (removed before forwarding),
+// and the loading records of client-side tool search. DeepSeek's own
+// server-side web tools are refused with their own reason.
+type contentPolicy struct{ deepseek bool }
+
+// deepseekContentTypes are the content types DeepSeek models accept besides
+// every model's.
+var deepseekContentTypes = map[string]bool{"reasoning": true, "reasoning_text": true, "summary_text": true, "tool_reference": true, "tool_addition": true, "tool_search_call": true, "tool_search_output": true}
+
+// deepseekEncryptedContentBytes bounds the encrypted_content of a replayed
+// reasoning item, which the gateway removes before forwarding.
+const deepseekEncryptedContentBytes = 65536
+
+func (c contentPolicy) validatePayload(m map[string]json.RawMessage, path, upstream string) (imageInputSummary, error) {
+	images := imageInputSummary{policy: c}
+	if err := c.capabilities(m, path); err != nil {
 		return images, err
 	}
 	for _, field := range []string{"input", "messages", "system"} {
@@ -211,17 +276,17 @@ func validatePayloadWithImages(m map[string]json.RawMessage, path, upstream stri
 		var err error
 		switch {
 		case field == "messages" && (path == "/v1/messages" || path == "/v1/messages/count_tokens"):
-			images, err = inspectAnthropicImages(raw)
+			images, err = c.inspectAnthropic(raw)
 		case field == "messages" && path == "/v1/chat/completions":
-			images, err = inspectOpenAIChatImages(raw, upstream)
+			images, err = c.inspectChat(raw, upstream)
 		case field == "input" && path == "/v1/responses":
-			images, err = inspectResponsesImages(raw, upstream)
+			images, err = c.inspectResponses(raw, upstream)
 		default:
 			var v any
 			if json.Unmarshal(raw, &v) != nil {
 				return imageInputSummary{}, errors.New("invalid " + field)
 			}
-			err = validateContent(v, "")
+			err = c.validate(v, "")
 		}
 		if err != nil {
 			return imageInputSummary{}, err
@@ -231,6 +296,10 @@ func validatePayloadWithImages(m map[string]json.RawMessage, path, upstream stri
 }
 
 func validatePayloadCapabilities(m map[string]json.RawMessage, path string) error {
+	return contentPolicy{}.capabilities(m, path)
+}
+
+func (c contentPolicy) capabilities(m map[string]json.RawMessage, path string) error {
 	// A server-side retry can run another model with different permissions,
 	// limits and prices. The current reservation and settlement cover one model.
 	if _, exists := m["fallbacks"]; exists {
@@ -239,7 +308,12 @@ func validatePayloadCapabilities(m map[string]json.RawMessage, path string) erro
 	if v, ok := m["web_search_options"]; ok && string(v) != "null" && string(v) != "false" {
 		return errors.New("web_search_options is not supported yet; use the Responses API with the web_search tool")
 	}
+	messages := strings.HasPrefix(path, "/v1/messages")
 	for _, field := range []string{"background", "conversation", "file_ids", "attachments", "audio", "modalities", "prediction", "prompt", "mcp_servers", "container", "context_management", "skills"} {
+		if field == "context_management" && c.deepseek && messages {
+			// DeepSeek manages its own context; the field is removed upstream.
+			continue
+		}
 		if v, ok := m[field]; ok && string(v) != "null" && string(v) != "false" {
 			return errors.New("unsupported unmetered capability: " + field)
 		}
@@ -248,7 +322,7 @@ func validatePayloadCapabilities(m map[string]json.RawMessage, path string) erro
 		return errors.New("only n=1 is supported")
 	}
 	tierName := "default"
-	if strings.HasPrefix(path, "/v1/messages") {
+	if messages {
 		tierName = "standard_only"
 	}
 	tier, hasTier := m["service_tier"]
@@ -321,32 +395,51 @@ func validatePayloadCapabilities(m map[string]json.RawMessage, path string) erro
 				// Validated and priced by prepareWebSearch.
 				continue
 			}
+			if c.deepseek && deepseekServerTool(kind) {
+				return errDeepSeekWebTools
+			}
+			if c.deepseek && kind == "tool_search" && strings.HasSuffix(path, "/responses") {
+				// The client runs the search and sends the definitions it found
+				// as input, so nothing runs that the request does not bound.
+				if str(t["execution"]) != "client" {
+					return errDeepSeekToolSearch
+				}
+				continue
+			}
 			if kind != "" && kind != "function" && kind != "custom" {
 				return errors.New("built-in tools are not supported")
 			}
 			if _, ok := t["server_label"]; ok {
 				return errors.New("remote tools are not supported")
 			}
-			if cache := object(t["cache_control"]); str(cache["ttl"]) == "1h" {
+			if cache := object(t["cache_control"]); str(cache["ttl"]) == "1h" && !c.deepseek {
 				return errors.New("one-hour cache writes require separate pricing")
 			}
 		}
 	}
-	if cache := object(m["cache_control"]); str(cache["ttl"]) == "1h" {
+	if cache := object(m["cache_control"]); str(cache["ttl"]) == "1h" && !c.deepseek {
 		return errors.New("one-hour cache writes require separate pricing")
 	}
 	return nil
 }
 
-// Ordinary text and user-defined tool input/output remain opaque. Image blocks
-// are allowed only through the Anthropic message-position parser above, which
-// supplies an independently bounded input-cost summary. All other references
-// to external input or hosted computation remain unsupported.
-func validateContent(v any, parent string) error {
+// validateContent checks content under the rule every OpenAI and Anthropic
+// model follows.
+func validateContent(v any, parent string) error { return contentPolicy{}.validate(v, parent) }
+
+// validate checks one content value. Ordinary text and user-defined tool
+// input/output remain opaque, and so do tool definitions: a JSON schema
+// (input_schema, parameters) and the tools a tool_addition or
+// tool_search_output loads. A tool call in an assistant message
+// (tool_calls[].type "function" or "custom") is content. Image blocks are
+// allowed only through the message-position parsers, which supply an
+// independently bounded input-cost summary. All other references to external
+// input or hosted computation remain unsupported.
+func (c contentPolicy) validate(v any, parent string) error {
 	switch x := v.(type) {
 	case []any:
 		for _, item := range x {
-			if err := validateContent(item, parent); err != nil {
+			if err := c.validate(item, parent); err != nil {
 				return err
 			}
 		}
@@ -360,36 +453,51 @@ func validateContent(v any, parent string) error {
 			return nil
 		}
 		if parent == "cache_control" {
-			if x["ttl"] == "1h" {
+			if x["ttl"] == "1h" && !c.deepseek {
 				return errors.New("one-hour cache writes require separate pricing")
 			}
 			return nil
 		}
-		if typ, _ := x["type"].(string); typ != "" && !webSearchPart(parent, typ) {
+		typ, _ := x["type"].(string)
+		if typ != "" && !webSearchPart(parent, typ) && !toolCallPart(parent, typ) {
 			switch typ {
 			// An earlier web search answer may be sent back as context: its
 			// search calls and the citations in its text cost nothing more.
 			case "text", "input_text", "output_text", "message", "tool_use", "tool_result", "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output", "refusal", "thinking", "web_search_call", "url_citation":
 			default:
-				return errors.New("unsupported content type: " + typ)
+				if !c.deepseek || !deepseekContentTypes[typ] {
+					return errors.New("unsupported content type: " + typ)
+				}
 			}
 		}
 		for k, item := range x {
+			if k == "encrypted_content" && c.deepseek {
+				// Removed before forwarding: DeepSeek ignores it.
+				if s, ok := item.(string); !ok || len(s) > deepseekEncryptedContentBytes {
+					return errors.New("encrypted_content must be a string of at most 65,536 bytes")
+				}
+				continue
+			}
 			if k == "file_id" || k == "image_url" || k == "encrypted_content" || k == "cache_key" {
 				return errors.New("unsupported content reference")
 			}
-			if k == "ttl" && item == "1h" {
+			if k == "ttl" && item == "1h" && !c.deepseek {
 				return errors.New("one-hour cache writes require separate pricing")
 			}
-			if k == "arguments" || k == "input" {
+			if k == "arguments" || k == "input" || k == "input_schema" || k == "parameters" || k == "tools" && (typ == "tool_addition" || typ == "tool_search_output") {
 				continue
 			}
-			if err := validateContent(item, k); err != nil {
+			if err := c.validate(item, k); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// toolCallPart reports a tool call in an assistant message's tool_calls.
+func toolCallPart(parent, typ string) bool {
+	return parent == "tool_calls" && (typ == "function" || typ == "custom")
 }
 
 // webSearchPart reports the action of a web search call sent back as

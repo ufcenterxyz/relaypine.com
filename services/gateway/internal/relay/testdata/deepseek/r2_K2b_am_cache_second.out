@@ -1,0 +1,1 @@
+{"id":"43f919ab-ff5a-458e-a606-252404c56352","type":"message","role":"assistant","model":"deepseek-flash","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":160,"cache_creation_input_tokens":0,"cache_read_input_tokens":3456,"output_tokens":1,"service_tier":"standard"}}

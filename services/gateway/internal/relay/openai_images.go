@@ -34,6 +34,9 @@ var openAIVisionProfiles = []struct {
 	model   *regexp.Regexp
 	profile openAIVisionProfile
 }{
+	// DeepSeek counts at most 1,024 tokens per image, whatever its size or
+	// detail. https://api-docs.deepseek.com/guides/vision
+	{regexp.MustCompile(`^deepseek-`), openAIVisionProfile{low: 1024, high: 1024, original: 1024, auto: 1024}},
 	{regexp.MustCompile(`^(?:gpt-6-astra|gpt-5\.6-(?:sol|terra|luna))(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?$`), openAIVisionProfile{low: 308, high: 3000, original: 36000, auto: 36000}},
 	{regexp.MustCompile(`^gpt-5\.5(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?$`), openAIVisionProfile{low: 308, high: 3000, original: 12000, auto: 12000}},
 	{regexp.MustCompile(`^gpt-5\.4(?:-mini|-nano)?(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?$`), openAIVisionProfile{low: 4916, high: 3000, original: 12000, auto: 3000}},
@@ -136,7 +139,7 @@ func (s *imageInputSummary) inspectOpenAIContent(raw json.RawMessage, allowImage
 		if json.Unmarshal(raw, &value) != nil {
 			return errors.New("invalid message content")
 		}
-		return validateContent(value, "content")
+		return s.policy.validate(value, "content")
 	}
 	var parts []json.RawMessage
 	if json.Unmarshal(raw, &parts) != nil {
@@ -148,7 +151,7 @@ func (s *imageInputSummary) inspectOpenAIContent(raw json.RawMessage, allowImage
 			return errors.New("invalid content part")
 		}
 		if str(part["type"]) != imageType {
-			if err := validateImageContainer(part, ""); err != nil {
+			if err := s.policy.validateContainer(part, ""); err != nil {
 				return err
 			}
 			continue
@@ -206,10 +209,10 @@ func openAIImagePart(part map[string]json.RawMessage, imageType string) (string,
 	return value, detail, nil
 }
 
-// inspectOpenAIChatImages validates Chat Completions messages: images only in
-// user content, everything else under the existing rules.
-func inspectOpenAIChatImages(raw json.RawMessage, upstream string) (imageInputSummary, error) {
-	var summary imageInputSummary
+// inspectChat validates Chat Completions messages: images only in user
+// content, everything else under the existing rules.
+func (c contentPolicy) inspectChat(raw json.RawMessage, upstream string) (imageInputSummary, error) {
+	summary := imageInputSummary{policy: c}
 	var messages []json.RawMessage
 	if json.Unmarshal(raw, &messages) != nil {
 		return summary, errors.New("invalid messages")
@@ -219,7 +222,7 @@ func inspectOpenAIChatImages(raw json.RawMessage, upstream string) (imageInputSu
 		if err != nil {
 			return imageInputSummary{}, errors.New("invalid message object")
 		}
-		if err := validateImageContainer(m, "content"); err != nil {
+		if err := c.validateContainer(m, "content"); err != nil {
 			return imageInputSummary{}, err
 		}
 		if err := summary.inspectOpenAIContent(m["content"], str(m["role"]) == "user", "image_url", upstream); err != nil {
@@ -229,17 +232,17 @@ func inspectOpenAIChatImages(raw json.RawMessage, upstream string) (imageInputSu
 	return summary, nil
 }
 
-// inspectResponsesImages validates Responses input: images in user messages
-// and in function call outputs, everything else under the existing rules.
-func inspectResponsesImages(raw json.RawMessage, upstream string) (imageInputSummary, error) {
-	var summary imageInputSummary
+// inspectResponses validates Responses input: images in user messages and in
+// function call outputs, everything else under the existing rules.
+func (c contentPolicy) inspectResponses(raw json.RawMessage, upstream string) (imageInputSummary, error) {
+	summary := imageInputSummary{policy: c}
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '[' {
 		var value any
 		if json.Unmarshal(raw, &value) != nil {
 			return summary, errors.New("invalid input")
 		}
-		return summary, validateContent(value, "")
+		return summary, c.validate(value, "")
 	}
 	var items []json.RawMessage
 	if json.Unmarshal(raw, &items) != nil {
@@ -253,21 +256,21 @@ func inspectResponsesImages(raw json.RawMessage, upstream string) (imageInputSum
 		kind := str(item["type"])
 		switch {
 		case kind == "message" || kind == "" && item["role"] != nil:
-			if err := validateImageContainer(item, "content"); err != nil {
+			if err := c.validateContainer(item, "content"); err != nil {
 				return imageInputSummary{}, err
 			}
 			if err := summary.inspectOpenAIContent(item["content"], str(item["role"]) == "user", "input_image", upstream); err != nil {
 				return imageInputSummary{}, err
 			}
 		case kind == "function_call_output" || kind == "custom_tool_call_output":
-			if err := validateImageContainer(item, "output"); err != nil {
+			if err := c.validateContainer(item, "output"); err != nil {
 				return imageInputSummary{}, err
 			}
 			if err := summary.inspectOpenAIContent(item["output"], true, "input_image", upstream); err != nil {
 				return imageInputSummary{}, err
 			}
 		default:
-			if err := validateImageContainer(item, ""); err != nil {
+			if err := c.validateContainer(item, ""); err != nil {
 				return imageInputSummary{}, err
 			}
 		}
