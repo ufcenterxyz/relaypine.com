@@ -1,0 +1,289 @@
+# DeepSeek 官方 API 接入
+
+RelayPine 把 DeepSeek 官方 API 当作官方上游：一把 DeepSeek Key 同时提供 OpenAI 格式（Chat Completions、Responses）和 Anthropic 格式（Messages、count_tokens），一个 DeepSeek 模型在 `/openai/v1` 和 `/anthropic/v1` 上使用同一个模型 ID，一次访问 Key 授权覆盖两种格式。价格按 DeepSeek 的高峰与空闲时段计费。接口的完整规则见 [HTTP 契约](../contracts/http.md) 的 “DeepSeek official API” 一节；本文说明配置方法、行为差异和运维步骤。
+
+DeepSeek 模型由 DeepSeek 处理请求，DeepSeek 在中华人民共和国境内按其条款与隐私政策处理数据（见 [合规](#合规)）。RelayPine 与 DeepSeek 没有合作关系，名称只用于标识支持的 API。
+
+## 管理员配置
+
+1. **Upstreams**：网关启动时自动创建 “DeepSeek official” 上游（ID `deepseek-official`，提供商 `deepseek`），已有同名记录时不覆盖。DeepSeek 上游的地址固定为 `https://api.deepseek.com`（OpenAI 格式）和 `https://api.deepseek.com/anthropic`（Anthropic 格式），两者都用 Bearer 认证，保存时忽略填写的地址和认证方式。允许模型列表留空或填 `*` 时可服务所有 DeepSeek 模型；DeepSeek 上游不承接其他模型。可以按账户再建 DeepSeek 上游，ID `deepseek-official` 保留给 DeepSeek。已保存上游的提供商不能修改（409 `endpoint_provider_locked`）。
+2. **Credentials**：在 DeepSeek official 下添加 Key，建议使用 RelayPine 专用的 DeepSeek 账户，最好以美元充值。点击验证只调用免费的 `GET https://api.deepseek.com/v1/models` 和 `GET https://api.deepseek.com/user/balance`，显示每个模型的最大输出、上下文窗口和是否支持图片，以及账户余额；DeepSeek 拒绝 Key 时返回 400 `upstream_key_rejected`。默认限额为 RPM 10,000、TPM 100,000,000、并发 20，不设额度组（见 [限额](#限额额度组与错误)）。DeepSeek Key 没有 Anthropic 工作区。
+3. **Models & rates**：选择 **Import from upstream**，选中 DeepSeek Key，勾选 `deepseek-flash`、`deepseek-v4-pro`，**Review prices** 会显示 DeepSeek 参考价（高峰价与空闲价）、最大输出 393,216，然后导入。模型 ID 不能以其他厂商的模型名开头（`claude`、`anthropic`、`gpt`、`chatgpt`、`codex`、`o` 加数字，400 `model_vendor_name_mismatch`）；DeepSeek 模型的上游 ID 必须匹配 `^deepseek-[a-z0-9][a-z0-9.-]{0,62}$`。
+4. Upstreams 的凭据表显示每个 DeepSeek 账户的余额（各币种的原始金额，每分钟最多读取一次，点刷新会重新读取）。余额只用于显示，不参与预算、选路或停用。
+
+**旧的兼容上游。** 提供商为 `openai` 或 `anthropic`、地址指向 `api.deepseek.com` 的上游（任意大小写、端口和路径）不能保存为启用状态（400 `deepseek_host_requires_preset`），控制台在这类上游旁标出 “Migrate to DeepSeek official”。迁移方法：在 DeepSeek official 下添加同一账户的 Key，把模型重新导入为 DeepSeek 模型，再停用旧上游。旧上游在停用前仍按 DeepSeek 路线的规则转发，只能承接 `deepseek-*` 上游模型，因为 DeepSeek 会用自家模型回答 `claude-*` 等名称。
+
+## 客户端接入
+
+| SDK | base URL | 接口 |
+| --- | --- | --- |
+| OpenAI SDK | `https://relaypine.com/openai/v1` | Chat Completions、Responses（仅创建） |
+| Anthropic SDK | `https://relaypine.com/anthropic` | Messages、count_tokens |
+
+使用 RelayPine 访问 Key（`rp_live_…`）。两个 `/v1/models` 列表都会列出 DeepSeek 模型，`owned_by` 为 `deepseek`。不带 `/v1` 的路径（`/openai/chat/completions`、`/openai/responses`、`/anthropic/messages`、`/anthropic/messages/count_tokens`、`/openai/models`、`/anthropic/models`）按对应的 `/v1` 路径处理，所以把 DeepSeek 的 base URL 换成 `https://relaypine.com/openai` 也可以。Anthropic SDK 的 `?beta=true` 被接受。
+
+## 各接口的支持范围
+
+| 接口 | 支持 | 注意 |
+| --- | --- | --- |
+| Chat Completions | `thinking`、`reasoning_effort`、函数工具、`tool_choice`、`response_format`、`stop`、`logprobs`、`top_logprobs`、`temperature`、`top_p`、`latest_reminder` 消息、assistant 的 `reasoning_content` 和 `prefix`；JSON 与流式 | 只向 DeepSeek 发送 `max_tokens`（客户端的 `max_completion_tokens` 会被改名，两者同时出现仍为 400）；非流式请求去掉 `stream_options`，流式请求强制 `include_usage:true` |
+| Responses | 创建（JSON 与流式）；`store`（DeepSeek 返回 `store:false`）、`include`、`metadata`、`truncation`、`text`、`reasoning`、`parallel_tool_calls`、`max_tool_calls`、`prompt_cache_key`；`function`、`custom` 工具；客户端执行的 `{"type":"tool_search","execution":"client"}` 及其 `tool_search_call`、`tool_search_output` | 无状态：`previous_response_id` 被拒绝，`GET` / `DELETE /openai/v1/responses/{id}` 返回 404；续接时把之前的输出项（包括 reasoning 项）放进 `input`，`encrypted_content` 在转发前去掉 |
+| Messages | `thinking`（任意 `budget_tokens`）、`output_config`、`top_k`、`cache_control.ttl:"1h"`、`tool_reference` 与 `tool_addition` 块；任何格式正确的 `anthropic-beta` 都接受后丢弃 | `context_management` 接受后在转发前去掉；工作区头和 beta 头从不发给 DeepSeek |
+| count_tokens | 转发到 `https://api.deepseek.com/anthropic/v1/messages/count_tokens` | 不预留、不向客户收费；上游成本记为零（若确认 DeepSeek 对其计费，改为按输入价记录成本） |
+
+对 DeepSeek 模型，以下请求在预留和转发前返回 400 `invalid_request_error`，消息原文如下：
+
+| 触发 | 消息 |
+| --- | --- |
+| Responses 的 `previous_response_id` 不为 `null` | `previous_response_id is not supported for DeepSeek models: DeepSeek's Responses API is stateless and would silently ignore it. Send the earlier output items, including reasoning items, in input.` |
+| Responses 的实时联网搜索工具（`web_search*`，`external_web_access` 不为 `false`） | `Live web search is not available for DeepSeek models through RelayPine: DeepSeek ignores max_tool_calls and bills search results as input, so the request's cost cannot be bounded. In Codex set web_search = "disabled" or "cached".` |
+| Responses 的 `image_generation` 工具 | `The image generation tool is not supported for DeepSeek models: DeepSeek does not generate images.` |
+| 任一接口上类型以 `deepseek_` 开头或为 `web_search_` 加 8 位日期的工具 | `DeepSeek's server-side web tools are not supported: the searches and the results they add to the input cannot be bounded. In Claude Code, deny the WebSearch tool in settings.json.` |
+| `safety_check` 不是缺省、`null` 或 `{"level":"low"}` | `safety_check is not supported for DeepSeek models: with it DeepSeek limits output per inference step, so the request's cost cannot be bounded. Omit it or send {"level":"low"}.` |
+| `title` 不是缺省、`null` 或 `{"enabled":false}` | `title is not supported for DeepSeek models: with it DeepSeek limits output per inference step, so the request's cost cannot be bounded. Omit it or send {"enabled":false}.` |
+| `service_tier:"flex"` | `DeepSeek models have no Flex processing tier. Omit service_tier or send "default".` |
+| Messages / count_tokens 的 `metadata` 既不是对象也不是 `null` | `metadata must be an object.` |
+| 用户字段不是字符串（Chat `user_id`、`safety_identifier`、`user`；Responses `user`、`safety_identifier`；Messages `metadata.user_id`） | `<field> must be a string` |
+| `tool_search` 工具的 `execution` 为 `server` | 400 |
+
+Codex 默认的缓存模式联网搜索工具（`external_web_access:false`）不会被拒绝，而是在转发前移除，计入请求用量的 `tools_removed`。其他拒绝规则（输出上限、`n`、内置工具、2 MiB 请求体等）与其他模型相同。
+
+## 价格与计价时段
+
+参考价来自 DeepSeek 价格页 `https://api-docs.deepseek.com/quick_start/pricing.md`（不带凭据、拒绝重定向、最大 1 MiB），只读取 `## Model Details` 到 `## Search & Fetch API Pricing` 之间的表格。售价与成本价都等于 DeepSeek 的美元价格：
+
+| 模型 | 时段 | 未命中缓存输入 | 命中缓存输入 | 缓存写入 | 输出 |
+| --- | --- | --- | --- | --- | --- |
+| deepseek-flash | 高峰 | $0.30 | $0.006 | $0.30 | $1.20 |
+| deepseek-flash | 空闲 | $0.15 | $0.003 | $0.15 | $0.60 |
+| deepseek-v4-pro | 高峰 | $1.32 | $0.044 | $1.32 | $3.96 |
+| deepseek-v4-pro | 空闲 | $0.66 | $0.022 | $0.66 | $1.98 |
+
+单位为每百万 Token，取自 2026-11-30 的价格页；以导入预览显示的价格为准。用量对应关系：未命中缓存的输入按输入价；`prompt_tokens_details.cached_tokens`（没有时用 `prompt_cache_hit_tokens`）和 `cache_read_input_tokens` 按命中缓存价；`cache_creation_input_tokens` 按未命中缓存价（DeepSeek 没有单独的缓存写入价）；输出（含推理 Token）按输出价。DeepSeek 没有长上下文价格档，DeepSeek 模型不能设置 `long_context`。
+
+**计价时段。** 模型的标准费率就是高峰价，空闲价为一半，记录在模型的 `off_peak` 中。高峰时段为周一至周五 UTC 01:00:00–04:00:00 与 06:00:00–10:00:00（北京时间 9:00–12:00、14:00–18:00），两端都算高峰。请求从网关收到它之前一分钟到网关计价之后一分钟，只要有任一时刻落在高峰时段内，就按高峰价结算；两者相隔超过 24 小时也按高峰价。请求记录的 `usage.price_period` 为 `peak` 或 `off_peak`，账本说明为 “API usage settlement at DeepSeek peak rates” 或 “… off-peak rates”。
+
+**节假日。** 高峰日是周一至周五中除中国法定节假日以外的日子。法定节假日为：1 月 1 日；春节的除夕和正月初一至初三；清明、端午、中秋各一天；5 月 1–2 日；10 月 1–3 日。周六、周日全天为空闲时段，调休上班日也一样。节假日期间不属于法定节假日的工作日调休放假日（例如 2026-02-20、2027-02-09 至 02-12）按高峰日计价，因为 DeepSeek 的说明没有涵盖这些日子，这样记录的成本不会低于 DeepSeek 的账单。农历节假日日期来自经核实的数据，当前覆盖到 2027-12-31（管理员快照的 `deepseek_calendar_through`）；之后年份的农历节假日在补充数据之前按高峰日计价，Models 页会在数据到期前 30 天提示。
+
+**预留始终按高峰价。** 空闲价不高于高峰价，所以按高峰价的预留能覆盖任一时段的结算。
+
+**价格核对。** 网关启动 2 分钟后及之后每 6 小时，按导入预览相同的方式读取 DeepSeek 价格页，与所有启用的 DeepSeek 参考价模型核对。价格页的时段说明、空闲价或模型发生可核实的变化时，暂停空闲价（`deepseek_offpeak.suspended:true`），所有 DeepSeek 请求按高峰价结算，Models 页显示提示；之后核对一致时自动恢复。价格页读取失败不会改变状态；状态无法读取时按暂停处理。价格页说明文字变化时，导入预览仍给出高峰价，但不给空闲价，并显示 “DeepSeek's off-peak schedule changed; off-peak rates are not applied.”。
+
+**美元与人民币。** 金额字段只用美元。以人民币充值的 DeepSeek 账户按 DeepSeek 的人民币价格扣费，人民币价不是美元价按同一汇率换算（2026-11-30 的两份价表隐含汇率分别约为 6.67 和 6.82），所以该账户的记录成本只是按美元价的估算。控制台对人民币账户给出提示。
+
+**手动定价。** 修改 DeepSeek 模型的任一费率会去掉参考价，同时去掉空闲价：此后客户售价和记录的上游成本都全天按填写的价格计算。如果要加价，成本价应填写你对 DeepSeek 高峰价和空闲价的综合估算。保持费率不变的编辑会保留参考价和空闲价。
+
+## 预留与输出上限
+
+**输出上限。** DeepSeek 模型接受 1 到其 `max_output_tokens` 的输出上限；`max_output_tokens` 最高可设为 `output_limit` 与 393,216 中的较大值，其他模型仍为 65,536。请求没有写上限时，按思考模式补上并按此预留：关闭思考 8,192，effort 为 `max` 或 `ultra` 时 131,072，其余 65,536，都不超过模型的 `max_output_tokens`。关闭思考的写法：Chat 的 `thinking.type` 为 `"disabled"`，或没有 `thinking` 对象时 `reasoning_effort` 为 `"none"`；Responses 的 `reasoning.effort` 为 `"none"`；Messages 的 `thinking.type` 为 `"disabled"`，或没有 `thinking` 对象时 `output_config.effort` 为 `"none"`。
+
+**Messages 的预留。** DeepSeek 说明它可能在模型限制内调高 Claude Code 等客户端请求的 `max_tokens`，所以 Messages 请求原样转发客户端的 `max_tokens`，但只要没有关闭思考，就按 `max_tokens` 与模型输出上限（至少 393,216）中的较大值预留。余额较少的工作空间在 `/anthropic` 上可能因余额不足以预留而收到 402 `budget_unavailable`；关闭思考或改用 `/openai/v1` 可以减少预留。
+
+**输入上界与上下文窗口。** 输入上界为 `2 × (请求体字节数 − 已验证图片的 base64 字节数) + 4096`，每张图片再加 1,025。预留时输入与输出之和不超过上下文窗口（`context_window` 与 1,048,576 中的较大值），先填满单价更高的一侧。按 2026-11-30 的高峰价，示例如下（micro-USD，1 USD = 1,000,000）：
+
+| 请求 | 预留 |
+| --- | --- |
+| Chat，deepseek-flash，未写上限，61 字节请求体 | 79,909 |
+| Chat，deepseek-v4-pro，同上 | 265,091 |
+| Chat，deepseek-v4-pro，`reasoning_effort:"max"` | 524,613 |
+| Chat，deepseek-flash，`thinking:{type:"disabled"}` | 11,096 |
+| Messages，deepseek-v4-pro，`max_tokens` 1,024，未关闭思考 | 1,562,704（关闭思考为 9,623） |
+| Messages，deepseek-flash，同上 | 473,125 |
+| Messages，deepseek-v4-pro，200 KiB 的 Claude Code 请求 | 2,103,215 |
+| Messages，deepseek-v4-pro，2 MiB 请求体 | 2,422,211（flash 为 668,468） |
+
+结算按实际用量，客户扣款不超过预留，上游成本完整记录；价格超过预留的部分记入 `usage.overrun_micros`（仅管理员可见，正常应为 0，例如 DeepSeek 恢复了客户端省略的推理内容时可能出现）。
+
+## 限额、额度组与错误
+
+DeepSeek 不公布按 Key 的 RPM/TPM 限额，也不返回限流响应头，只按账户限制并发（deepseek-flash 2,500、deepseek-v4-pro 500，由该账户所有 Key 共享）。因此 DeepSeek Key 默认 RPM 10,000、TPM 100,000,000，并发 20：并发默认值同时限制网关自身的内存占用，提高前先确认网关的资源。DeepSeek Key 默认不设额度组：同一 DeepSeek 账户的 Key 请填写相同的额度组名称，每个账户使用自己的组；额度组的桶取组内最小的限额，多加 Key 不会增加该账户的容量。TPM 在两种格式下都计入输入、缓存读取、缓存写入和输出，准入时加上输出上限。
+
+| 上游返回 | 处理 |
+| --- | --- |
+| 401、403 | 换下一条路线，该 Key 暂停 5 分钟 |
+| 402（余额不足） | 换下一条路线，只暂停该 Key，暂停时间为 5 分钟与 `Retry-After` 中的较大值 |
+| 429（账户并发已满） | 换下一条路线，在该 Key 和额度组上暂停该模型，按 `Retry-After`，没有时 5 秒；没有路线时客户端收到 429 和 `Retry-After: 5` |
+| 5xx | 换下一条路线 |
+| 400、404、409、413、415、422 | 保留状态码返回 `upstream_error`，上游成本记为零 |
+| 400 且消息包含 `Content Exists Risk` | 见 [内容审核](#内容审核) |
+
+DeepSeek 的错误按 HTTP 状态分类。错误消息中的 `(request_id: …)` 和 `****XXXX` 形式的 Key 后缀会被替换为 `[redacted]`。余额不足时控制台在凭据表中提示，网关不会自动停用 Key。
+
+## 超时与流式
+
+- 每个 DeepSeek 请求最多运行 10 分钟加上每 40 个预留输出 Token 一秒，至少 15 分钟、最多 90 分钟（count_tokens 为 5 分钟）。超时的请求记为 `failed` / `gateway_deadline`，流式请求收到错误事件 “The request exceeded the gateway's time limit.”。
+- 非流式请求：DeepSeek 立即返回响应头、生成完成后才返回正文。响应头须在 90 秒内到达（否则 503 `upstream_timeout`）；等待正文期间，网关每 15 秒空闲写一个 `\n`（JSON 解析器会忽略），直到正文开始。第一次写入之后发生的错误以 HTTP 200 和 JSON 错误正文返回。长推理请求建议使用流式。
+- 流式请求：DeepSeek 的 `: keep-alive` 注释原样转发；上游 3 分钟没有任何数据（包括注释）时记为 `failed` / `upstream_stalled`。已经收到最终用量（Chat 带 `finish_reason` 和 usage 的块，Messages 带 `stop_reason` 的 `message_delta`）但没有收到 `[DONE]` 或 `message_stop` 的流按完成结算，网关补发结束标记。`/anthropic` 上 DeepSeek 排队超时的错误帧改写为 `event: error`（`overloaded_error`），尚未发送内容时返回 503 `upstream_overloaded`。超过 1 MiB 的 Responses 事件分段原样转发，网关只读取其中的类型、状态、错误和用量。
+- 发布时，运行时间超过发布宽限期的 DeepSeek 请求会被中断；网关停止前最多等待 5 秒让它们完成结算并释放并发，没有用量的请求按下文的上限规则核对成本。
+
+## 图片
+
+`deepseek-flash` 接受图片（与其他模型相同的图片格式和限制，建议使用 base64 data URL），每张图预留 1,025 Token。`deepseek-v4-pro` 只读取文本：发给它的图片照常校验并计入预留，然后在转发时替换为文本 `[Unsupported Image]`（Chat 为 `{"type":"text"}`，Responses 为 `{"type":"input_text"}`，包括 `function_call_output` 内；Messages 为 `{"type":"text"}`，包括 `tool_result` 内），替换数量记录在请求用量的 `images_removed` 中，客户可在请求详情中看到。模型的 **Accepts images**（`input_modalities`）决定是否替换；DeepSeek 模型未设置时视为只读文本。
+
+## Responses：无状态续接
+
+DeepSeek 的 Responses API 不保存回复。RelayPine 不为 DeepSeek 回复建立绑定，`GET` 和 `DELETE /openai/v1/responses/{id}` 直接返回 404 `not_found`，不调用上游。多轮对话由客户端把之前的输出项（包括 `reasoning` 项，其 `content` 为 `reasoning_text`）放回 `input`；`encrypted_content` 在转发前去掉，DeepSeek 本身也不使用它。请求详情会把 reasoning 项显示为思考内容。
+
+## Anthropic 格式
+
+- `?beta=true` 只在 `POST /anthropic/v1/messages` 和 `/anthropic/v1/messages/count_tokens` 上接受，不转发；其他查询参数仍返回 400。
+- DeepSeek 模型接受任何格式正确的 `anthropic-beta` 并丢弃；空项、超长列表和 `server-side-fallback-*` 仍返回 400。
+- `context_management` 被接受并在转发前去掉；`cache_control.ttl:"1h"`、`tool_reference`、`tool_addition` 被接受。
+- 请求头只发送 `Content-Type`、`Accept`、`Authorization: Bearer` 和 `Anthropic-Version`（客户端的值或 `2023-06-01`），从不发送 `Anthropic-Beta` 或 `Anthropic-Workspace-Id`。
+- count_tokens 不预留、不向客户收费，上游成本记为零（若确认 DeepSeek 对其计费，改为按输入价记录成本）。
+
+## 租户隔离
+
+DeepSeek 按终端用户 ID 隔离提示缓存。网关在每个 DeepSeek 请求（count_tokens 除外）中写入自己的用户 ID：Chat 的 `user_id`（并去掉 `user` 和 `safety_identifier`）、Responses 的 `user`（并去掉 `safety_identifier`）、Messages 的 `metadata.user_id`（保留其他 `metadata` 字段）。该 ID 为 `rp_` 加上由 `MASTER_KEY` 派生的密钥对租户、项目和客户端自己的用户字段计算的 HMAC-SHA256 前 40 位十六进制，DeepSeek 看不到客户端原始值，请求详情保留客户端原始请求体。2026-11-30 的实测确认：相同 ID 命中缓存，不同 ID 或不带 ID 都不命中，所以不同租户不会共享缓存的提示前缀。网关缺少该密钥时不发送请求（503 `configuration_unavailable`）。
+
+## 在编程 Agent 中使用
+
+单个请求上限 2 MiB，约 30 万–60 万 Token，图片按 base64 大小计算。请把自动压缩阈值设在 30 万 Token 以下，不要使用 `[1m]` 模型后缀。以下示例中的模型 ID 是常见的导入结果，请替换为后台实际发布的 ID；`https://relaypine.com` 换成你的部署地址。
+
+**Claude Code：**
+
+```sh
+export ANTHROPIC_BASE_URL=https://relaypine.com/anthropic
+export ANTHROPIC_AUTH_TOKEN=<RelayPine API key>
+export ANTHROPIC_MODEL=deepseek-v4-pro
+export ANTHROPIC_DEFAULT_OPUS_MODEL=deepseek-v4-pro
+export ANTHROPIC_DEFAULT_SONNET_MODEL=deepseek-v4-pro
+export ANTHROPIC_DEFAULT_HAIKU_MODEL=deepseek-flash
+export CLAUDE_CODE_SUBAGENT_MODEL=deepseek-flash
+export CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000
+```
+
+通过 RelayPine 无法使用 DeepSeek 的联网搜索，请在 `~/.claude/settings.json` 或项目的 `.claude/settings.json` 中禁用 WebSearch 工具：
+
+```json
+{
+  "permissions": {
+    "deny": ["WebSearch"]
+  }
+}
+```
+
+`deepseek-v4-pro` 只读取文本，粘贴的截图会以 `[Unsupported Image]` 送达；需要看图时把 `ANTHROPIC_MODEL` 改为 `deepseek-flash`。
+
+**Codex**（`~/.codex/config.toml`，`RELAYPINE_API_KEY` 为 RelayPine 访问 Key）：
+
+```toml
+model = "deepseek-v4-pro"
+model_provider = "relaypine"
+model_context_window = 300000
+model_auto_compact_token_limit = 250000
+model_catalog_json = "~/.codex/relaypine-models.json"
+web_search = "disabled"
+
+[model_providers.relaypine]
+name = "RelayPine"
+base_url = "https://relaypine.com/openai/v1"
+wire_api = "responses"
+env_key = "RELAYPINE_API_KEY"
+```
+
+不要启用 DeepSeek 一键脚本写入的 `standalone_web_search` 和 `supports_standalone_web_search`：它们调用的是 DeepSeek 单独计费的搜索接口，RelayPine 不提供。`web_search = "cached"` 也可以使用，网关会移除该工具。
+
+模型目录 `relaypine-models.json` 让 Codex 知道模型的上下文窗口、思考等级和输入类型。以 DeepSeek Codex 接入文档中的 `models.json`（与其一键脚本写入的 `~/.codex/models.json` 相同）为基础，把两个模型的 `context_window` 和 `max_context_window` 改为 300000，并保持 `deepseek-v4-pro` 的 `input_modalities` 为 `["text"]`。已运行过 DeepSeek 脚本时可以直接转换：
+
+```sh
+jq '.models |= map(select(.slug == "deepseek-flash" or .slug == "deepseek-v4-pro")
+  | .context_window = 300000 | .max_context_window = 300000)' \
+  ~/.codex/models.json > ~/.codex/relaypine-models.json
+```
+
+两个模型条目中需要确认的字段如下（其余字段保持 DeepSeek 文件中的值）：
+
+```json
+{
+  "models": [
+    { "slug": "deepseek-flash", "input_modalities": ["text", "image"],
+      "context_window": 300000, "max_context_window": 300000,
+      "apply_patch_tool_type": "freeform", "default_reasoning_level": "high" },
+    { "slug": "deepseek-v4-pro", "input_modalities": ["text"],
+      "context_window": 300000, "max_context_window": 300000,
+      "apply_patch_tool_type": "freeform", "default_reasoning_level": "high" }
+  ]
+}
+```
+
+不使用模型目录时 Codex 使用默认元数据：上下文窗口按 272,000 计算，没有思考等级选择。
+
+## 旧模型名与别名
+
+`deepseek-chat` 和 `deepseek-reasoner` 是 DeepSeek 已宣布停用的旧名称，不在价格页和模型列表中，不能导入。需要兼容旧客户端时，可以在 **Models & rates → Add model** 中手动添加别名：
+
+| 模型 ID | 提供商 | 上游模型 ID | Thinking off by default |
+| --- | --- | --- | --- |
+| `deepseek-chat` | DeepSeek | `deepseek-flash` | 打开（`default_thinking:"disabled"`） |
+| `deepseek-reasoner` | DeepSeek | `deepseek-flash` | 关闭 |
+
+`default_thinking:"disabled"` 让没有指定推理模式的请求关闭思考（Chat 和 Messages 加上 `thinking:{type:"disabled"}`，Responses 加上 `reasoning:{effort:"none"}`），与原 `deepseek-chat` 一致：默认输出上限 8,192，Messages 不按输出上限预留；客户端仍可以显式开启思考。别名的上游是 `deepseek-flash`，保存后在 **Update reference prices** 中选中并应用，即按 deepseek-flash 的参考价（含空闲价）计费；手动定价则全天按填写的价格计费。
+
+## 内容审核
+
+DeepSeek 内容审核拒绝输入时返回 400，消息包含 `Content Exists Risk`，DeepSeek 按命中缓存价对被拒绝的输入计费。网关把这类请求记为 `failed` / `upstream_400`，用量为零，`usage.cost_basis` 为 `content_review_bound`：上游成本按输入上界（不超过上下文窗口）乘以该时段的命中缓存成本价记录，客户按同一上界乘以命中缓存售价扣费（不超过预留），账本说明为 “DeepSeek content review refused the input; DeepSeek bills refused input at the cache-hit price.”。同一租户 10 分钟内被内容审核拒绝超过 20 次后，其 DeepSeek 模型请求在预留前返回 429 `content_review_limited`，`Retry-After` 为该窗口剩余时间。
+
+## 没有用量时的成本
+
+请求没有拿到 DeepSeek 的用量时（客户端先断开，或 `upstream_timeout`、`invalid_response`、`upstream_stream_incomplete`、`upstream_queue_timeout`、`upstream_stalled`、`gateway_deadline`），客户预留立即释放、不扣费（账本说明 “No verifiable DeepSeek usage; no customer charge”），上游成本预留保留，请求显示为 `cost_status:"pending"`。24 小时后对账任务把上游预留记为成本；整个请求都在空闲时段且空闲价未暂停时记一半。这类记录带 `usage.cost_basis:"reservation_bound"`，`cost_status` 为 `bounded`，请求详情标为上限值。网关在结算前停止的请求同样处理。DeepSeek 对客户端中途取消的请求可能只按已生成部分计费，因此这类上限值通常高于实际账单。
+
+## 合规
+
+- DeepSeek 模型的请求由 DeepSeek 在中华人民共和国境内按其条款与隐私政策处理，适用中国法律。控制台的模型页、请求详情和接入说明都向客户说明这一点。
+- DeepSeek 开放平台服务条款把开发者视为面向终端用户的服务提供者：需要向终端用户提供隐私说明（第 3.3 条），并告知输出由 AI 生成（第 8.1 条）。运营者应在自己的客户条款中把这些义务转达给客户，以 DeepSeek 条款原文为准。
+- 页面中的 DeepSeek 名称只用于标识支持的 API 和上游服务，不代表合作关系（第 5.3 条）。
+- 网关不启用 DeepSeek 的 `safety_check`：启用后 DeepSeek 按推理步骤限制输出，单个请求的成本无法设定上限。客户端只能省略它或发送 `{"level":"low"}`。面向公众提供服务时，内容安全和 AI 标识由运营者自行处理。
+
+## 运维
+
+**状态报告**（只读，不输出秘密）：
+
+```sh
+kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek status
+```
+
+输出 JSON：DeepSeek 上游和指向 `api.deepseek.com` 的旧上游、DeepSeek 模型、风险计数（启用的旧上游、允许所有模型的 Anthropic 兼容上游、手动定价的 Claude 模型、使用其他厂商名称的 DeepSeek 模型、`deepseek-official` 被其他记录占用）、超过 1 小时仍待核对的成本、14 天内的上限值记录和超出预留次数、空闲价核对状态及节假日数据截止日期。只需要 `MYSQL_DSN`。
+
+**停用开关**（默认只预览，加 `--apply` 才修改；只改 `enabled` 字段）：
+
+```sh
+kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek disable            # 预览
+kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek disable --apply    # 停用 DeepSeek 上游及其 Key
+kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek disable --apply --include-legacy
+kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek enable --ids deepseek-official,<credential id> --apply
+```
+
+`disable` 停用所有启用的 DeepSeek 上游及其 Key，加 `--include-legacy` 时也停用指向 `api.deepseek.com` 的旧上游及其 Key。之后新的 DeepSeek 请求返回 503 “No eligible upstream for this model”，DeepSeek 模型从 `/v1/models` 中消失。`enable` 只重新启用列出的上游或 Key（必须属于 DeepSeek 路线，旧上游也可以）。输出 JSON `{version,action,mode,changed:[{id,kind,provider,legacy}]}`，出错时退出码非零。发布过程中不要用 `deploy/relaypine-gateway` 选择 Pod，按镜像标签 `sha-<发布提交>` 选择运行新版本的 Pod。
+
+**核对 SQL**（只读）：
+
+```sql
+-- 超过 1 小时仍待核对的 DeepSeek 成本（24 小时对账后应趋于 0）
+SELECT COUNT(*) AS n, COALESCE(SUM(cost_reserved_micros),0) AS held
+FROM requests
+WHERE cost_hold_active = TRUE
+  AND JSON_UNQUOTE(JSON_EXTRACT(price_snapshot,'$.provider')) = 'deepseek'
+  AND created_at < NOW(6) - INTERVAL 1 HOUR;
+
+-- 每天按上限值记录的成本（取消、中断或网关停止的请求）
+SELECT DATE(created_at) AS d, COUNT(*) AS n, SUM(cost_micros) AS booked
+FROM requests
+WHERE JSON_UNQUOTE(JSON_EXTRACT(usage_json,'$.cost_basis')) = 'reservation_bound'
+GROUP BY d ORDER BY d DESC LIMIT 14;
+
+-- 价格超出预留的请求（正常应为 0）
+SELECT id, model, provider, created_at, JSON_EXTRACT(usage_json,'$.overrun_micros') AS overrun
+FROM requests
+WHERE CAST(JSON_EXTRACT(usage_json,'$.overrun_micros') AS SIGNED) > 0
+ORDER BY created_at DESC LIMIT 50;
+
+-- 某个 DeepSeek Key 在 [t1, t2) 内按时段汇总的成本，与 DeepSeek 余额变化对比（加上第一条的待核对金额）
+SELECT JSON_UNQUOTE(JSON_EXTRACT(usage_json,'$.price_period')) AS period,
+       COUNT(*) AS n, SUM(cost_micros) AS cost
+FROM requests
+WHERE credential_id = ? AND updated_at >= ? AND updated_at < ? AND cost_hold_active = FALSE
+GROUP BY period;
+```
+
+发布、回滚、节假日数据和价格更新的步骤见 [运维说明](operations.md#deepseek-官方-api)。
