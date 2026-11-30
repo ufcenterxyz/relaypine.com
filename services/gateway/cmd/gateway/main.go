@@ -2,13 +2,21 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"flag"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,6 +34,9 @@ func env(k, d string) string {
 	return d
 }
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "deepseek" {
+		os.Exit(deepseekCommand(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	private := os.Getenv("ALLOW_PRIVATE_UPSTREAMS") == "true"
@@ -112,6 +123,10 @@ func main() {
 		os.Exit(1)
 	}
 	gateway := relay.New(db, redisClient, private, capture == "true")
+	// End-user IDs sent to DeepSeek are keyed from MASTER_KEY, which Open
+	// verified to be 32 bytes, so tenants never share DeepSeek's prompt cache.
+	gateway.SetIdentityKey(deepseekIdentityKey(masterKey))
+	gateway.SetOffPeakState(db.DeepSeekOffPeakState)
 	app := &api.Server{EmailAuth: emailAuth, Store: db, Redis: redisClient, Relay: gateway, AppURL: appURL, AdminAppURL: adminAppURL, AllowPrivate: private, TrustedProxyCIDRs: trustedProxies, CloudflareProxyCIDRs: cloudflareProxies}
 	server := &http.Server{Addr: env("GATEWAY_ADDR", "127.0.0.1:4811"), Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 64 << 10}
 	go func() {
@@ -161,6 +176,12 @@ func main() {
 	if server.Shutdown(shutdown) != nil {
 		_ = server.Close()
 	}
+	// Requests the close cut settle and return their concurrency slots.
+	settle, cancelSettle := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelSettle()
+	if gateway.Drain(settle) != nil {
+		slog.Warn("Some requests had not settled when the gateway stopped")
+	}
 	// Finish uploading bodies of the last requests; within the pod's grace period.
 	drain, cancelDrain := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancelDrain()
@@ -186,4 +207,87 @@ func payloadObjects() (store.ObjectStore, error) {
 	}
 	slog.Info("Request bodies are stored in object storage", "bucket", client.Bucket())
 	return client, nil
+}
+
+// deepseekIdentityKey derives the key of the end-user IDs sent to DeepSeek.
+func deepseekIdentityKey(masterKey []byte) []byte {
+	mac := hmac.New(sha256.New, masterKey)
+	mac.Write([]byte("relaypine/deepseek-user-id/v1"))
+	return mac.Sum(nil)
+}
+
+const deepseekUsage = `usage: gateway deepseek status
+       gateway deepseek disable [--apply] [--include-legacy]
+       gateway deepseek enable --ids ID[,ID...] [--apply]`
+
+// deepseekCommand runs an operator command on DeepSeek's routing with only
+// MYSQL_DSN: a read-only status report, or the kill switch, which disables
+// DeepSeek endpoints and their keys (legacy endpoints at DeepSeek's host too
+// with --include-legacy) and re-enables exactly the listed ones. Without
+// --apply, disable and enable change nothing and report what they would
+// change. It prints one JSON document and returns the exit code: 0, 1 on a
+// failure, 2 on a usage error.
+func deepseekCommand(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, deepseekUsage)
+		return 2
+	}
+	flags := flag.NewFlagSet("gateway deepseek "+args[0], flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	apply := flags.Bool("apply", false, "change the routes instead of reporting what would change")
+	legacy := flags.Bool("include-legacy", false, "also disable OpenAI- and Anthropic-provider endpoints at DeepSeek's host")
+	ids := flags.String("ids", "", "comma-separated endpoint and credential IDs to enable")
+	known := map[string][]string{"status": {}, "disable": {"apply", "include-legacy"}, "enable": {"ids", "apply"}}
+	allowed, ok := known[args[0]]
+	if !ok {
+		fmt.Fprintln(stderr, deepseekUsage)
+		return 2
+	}
+	if err := flags.Parse(args[1:]); err != nil {
+		fmt.Fprintln(stderr, deepseekUsage)
+		return 2
+	}
+	misused := flags.NArg() > 0
+	flags.Visit(func(f *flag.Flag) {
+		misused = misused || !slices.Contains(allowed, f.Name)
+	})
+	if args[0] == "enable" && strings.TrimSpace(*ids) == "" {
+		misused = true
+	}
+	if misused {
+		fmt.Fprintln(stderr, deepseekUsage)
+		return 2
+	}
+	report := func(v any, err error) int {
+		if err != nil {
+			_ = json.NewEncoder(stdout).Encode(map[string]string{"error": err.Error()})
+			return 1
+		}
+		out := json.NewEncoder(stdout)
+		out.SetIndent("", "  ")
+		if err = out.Encode(v); err != nil {
+			return 1
+		}
+		return 0
+	}
+	dsn := os.Getenv("MYSQL_DSN")
+	if dsn == "" {
+		return report(nil, errors.New("MYSQL_DSN is required"))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	db, err := store.OpenOps(ctx, dsn)
+	if err != nil {
+		// The driver's error may name the database address; it is not printed.
+		return report(nil, errors.New("the database could not be reached"))
+	}
+	defer db.Close()
+	switch args[0] {
+	case "status":
+		return report(db.DeepSeekStatus(ctx))
+	case "disable":
+		return report(db.DisableDeepSeekEndpoints(ctx, *apply, *legacy))
+	default:
+		return report(db.EnableDeepSeekRoutes(ctx, strings.Split(*ids, ","), *apply))
+	}
 }
