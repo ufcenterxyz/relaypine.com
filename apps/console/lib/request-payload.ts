@@ -115,6 +115,10 @@ function blockParts(block: unknown): Part[] {
       return [{ kind: "text", text: str(block.refusal) ?? "", tone: "refusal" }];
     case "thinking":
       return [{ kind: "text", text: str(block.thinking) ?? "", tone: "thinking" }];
+    // Responses reasoning items carry their text as reasoning_text content
+    // (DeepSeek), beside or instead of a summary.
+    case "reasoning_text":
+      return [{ kind: "text", text: str(block.text) ?? "", tone: "thinking" }];
     case "image": {
       const source = isObject(block.source) ? block.source : {};
       if (source.type === "base64")
@@ -175,8 +179,12 @@ function responsesItem(item: unknown): Turn {
     case "custom_tool_call_output":
       return { role: "tool", parts: [{ kind: "tool_result", id: str(item.call_id), parts: partsOf(item.output) }] };
     case "reasoning": {
+      // The reasoning text, then its summary; either may be empty.
+      const content = (Array.isArray(item.content) ? item.content.flatMap(blockParts) : []).filter(
+        (part) => part.kind !== "text" || part.text,
+      );
       const summary = Array.isArray(item.summary) ? item.summary.flatMap(blockParts) : [];
-      const parts = summary.map((part): Part => (part.kind === "text" ? { ...part, tone: "thinking" } : part));
+      const parts = [...content, ...summary].map((part): Part => (part.kind === "text" ? { ...part, tone: "thinking" } : part));
       return { role: "assistant", parts: parts.length ? parts : [{ kind: "block", type, value: item }] };
     }
     case "image_generation_call":
@@ -404,6 +412,7 @@ function responsesStream(events: JSONObject[]): Output {
   let final: JSONObject | undefined;
   const items: JSONObject[] = [];
   const texts = new Map<string, string>();
+  const reasoning = new Map<string, string>();
   let error: string | undefined;
   for (const event of events) {
     const type = str(event.type) ?? "";
@@ -413,14 +422,21 @@ function responsesStream(events: JSONObject[]): Output {
     else if (type === "response.output_item.added" && index >= 0 && isObject(event.item)) items[index] ??= event.item;
     else if (type === "response.output_text.delta" && typeof event.item_id === "string")
       texts.set(event.item_id, (texts.get(event.item_id) ?? "") + (str(event.delta) ?? ""));
+    else if (type === "response.reasoning_text.delta" && typeof event.item_id === "string")
+      reasoning.set(event.item_id, (reasoning.get(event.item_id) ?? "") + (str(event.delta) ?? ""));
     else if (type === "error") error = str(event.message) ?? errorText(event.error) ?? "error";
   }
-  // Without a terminal event, show finished items and any streamed text.
+  // Without a terminal event, show finished items and any streamed text,
+  // reasoning included.
   const response = final ?? {
     output: items.filter(Boolean).map((item) => {
-      const text = texts.get(str(item.id) ?? "");
+      const id = str(item.id) ?? "";
       const empty = !Array.isArray(item.content) || !item.content.length;
-      return item.type === "message" && text && empty ? { ...item, content: [{ type: "output_text", text }] } : item;
+      const text = texts.get(id);
+      if (item.type === "message" && text && empty) return { ...item, content: [{ type: "output_text", text }] };
+      const thought = reasoning.get(id);
+      if (item.type === "reasoning" && thought && empty) return { ...item, content: [{ type: "reasoning_text", text: thought }] };
+      return item;
     }),
   };
   const output = jsonOutput("/openai/responses", response);
