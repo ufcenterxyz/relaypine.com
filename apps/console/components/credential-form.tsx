@@ -88,9 +88,10 @@ const numericFields = [
 ] as const;
 
 // Local defaults, as the gateway applies them. DeepSeek publishes no per-key
-// limits and limits concurrency per account, so its keys get limits that
-// never throttle before DeepSeek does, 20 concurrent requests, and no quota
-// group: only the operator knows which keys share an account.
+// limits and limits concurrency per account, so its keys get RPM and TPM
+// limits that never throttle before DeepSeek does, 10 concurrent requests,
+// which bound the gateway's memory, and no quota group: only the operator
+// knows which keys share an account.
 function fallback(endpoint?: Endpoint): CredentialDefaults {
   const name = Array.from(
     (endpoint?.name || endpoint?.provider || t.credential).trim(),
@@ -103,7 +104,7 @@ function fallback(endpoint?: Endpoint): CredentialDefaults {
     quota_group: deepSeek ? "" : `auto:${endpoint?.id || ""}`,
     rpm: deepSeek ? 10000 : 60,
     tpm: deepSeek ? 100000000 : 100000,
-    max_concurrency: deepSeek ? 20 : 10,
+    max_concurrency: 10,
     budget_micros: 0,
     priority: 0,
     enabled: true,

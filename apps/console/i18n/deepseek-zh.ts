@@ -12,7 +12,7 @@ export const deepseekZh: DeepSeekCopy = {
   hostRequiresPreset: "DeepSeek 官方 API 需通过“DeepSeek 官方”上游配置。请保持此上游停用，并把 Key 添加到“DeepSeek 官方”。",
   providerLocked: "已保存上游的提供商不能修改。请新增一个上游，并在其中添加 Key。",
   limitsHelp:
-    "DeepSeek 不公布按 Key 的 RPM/TPM 限额，也不返回限流响应头；这里的数值只是本地保护。DeepSeek 按账户限制并发：deepseek-flash 2,500、deepseek-v4-pro 500，由该账户的所有 Key 共享。默认的 20 个并发请求同时限制网关自身的内存占用。",
+    "DeepSeek 不公布按 Key 的 RPM/TPM 限额，也不返回限流响应头；这里的数值只是本地保护。DeepSeek 按账户限制并发：deepseek-flash 2,500、deepseek-v4-pro 500，由该账户的所有 Key 共享。每把 Key 默认 10 个并发请求，同时限制网关自身的内存占用；只有网关内存充足时才调高。",
   quotaGroupHelp:
     "同一 DeepSeek 账户的 Key 共享余额与并发。DeepSeek Key 默认不设额度组：请为同一账户的所有 Key 填写相同的额度组名称，不同账户使用不同的额度组。",
   quotaGroupShared: "已有其他 DeepSeek Key 使用此额度组。如果此 Key 属于另一个 DeepSeek 账户，请为它设置单独的额度组。",

@@ -12,7 +12,7 @@ export const deepseek = {
     "DeepSeek's official API is configured through the DeepSeek official host. Keep this host disabled and add your key to DeepSeek official instead.",
   providerLocked: "A saved host's provider cannot change. Add a new host and enter its keys there.",
   limitsHelp:
-    "DeepSeek publishes no per-key RPM or TPM limit and sends no rate-limit headers; these values are local guardrails. DeepSeek limits concurrency per account: 2,500 requests for deepseek-flash and 500 for deepseek-v4-pro, shared by all keys of the account. The default of 20 concurrent requests also bounds the gateway's own memory use.",
+    "DeepSeek publishes no per-key RPM or TPM limit and sends no rate-limit headers; these values are local guardrails. DeepSeek limits concurrency per account: 2,500 requests for deepseek-flash and 500 for deepseek-v4-pro, shared by all keys of the account. The default of 10 concurrent requests per key also bounds the gateway's own memory use; raise it only when the gateway has memory to spare.",
   quotaGroupHelp:
     "Keys of one DeepSeek account share its balance and concurrency. DeepSeek keys have no quota group by default: give every key of one account the same group name, and each account its own.",
   quotaGroupShared:
