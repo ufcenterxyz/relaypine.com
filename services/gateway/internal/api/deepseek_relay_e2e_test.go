@@ -115,13 +115,48 @@ func relayDeepSeekRequest(t *testing.T, f *apiFixture, id string) relayDeepSeekR
 	return row
 }
 
+// relayDeepSeekCostStatus is a request's cost status as the operator API
+// reports it.
+func relayDeepSeekCostStatus(t *testing.T, f *apiFixture, id string) string {
+	t.Helper()
+	w := f.call(t, "GET", "/api/requests/"+id, f.operatorCookie, f.s.AdminAppURL, nil)
+	expectStatus(t, w, 200)
+	return decodeResponse[domain.RequestDetail](t, w).Request.CostStatus
+}
+
+// relayDeepSeekLedgerReason is the reason of a request's ledger entry.
+func relayDeepSeekLedgerReason(t *testing.T, f *apiFixture, id string) string {
+	t.Helper()
+	var reason string
+	if err := f.db.DB.QueryRowContext(f.ctx, "SELECT reason FROM ledger_entries WHERE reference=?", "request:"+id).Scan(&reason); err != nil {
+		t.Fatalf("ledger entry of %s: %v", id, err)
+	}
+	return reason
+}
+
+// relayDeepSeekForget deletes the gateway's limiter buckets of scopes.
+func relayDeepSeekForget(client *redis.Client, scopes ...string) {
+	ctx := context.Background()
+	for _, scope := range scopes {
+		sum := sha256.Sum256([]byte(scope))
+		if keys, _ := client.Keys(ctx, "relay:"+hex.EncodeToString(sum[:16])+":*").Result(); len(keys) > 0 {
+			client.Del(ctx, keys...)
+		}
+	}
+}
+
+// relayDeepSeekReviewReason is the ledger reason of a content review refusal.
+const relayDeepSeekReviewReason = "DeepSeek content review refused the input; DeepSeek bills refused input at the cache-hit price."
+
 // TestRelayDeepSeekEndToEnd serves one DeepSeek model ID on both of
 // DeepSeek's formats through the production store: a DeepSeek endpoint
 // created through the admin API, its key, and a model carrying DeepSeek's
 // reference and off-peak prices. Every request is settled durably: rows,
 // attempts, ledger reasons by price period, the wallet and the key's spend
-// move by exactly the charges and costs, and operators alone see DeepSeek's
-// trace ID. It needs the DeepSeek store and admin API, and skips without them.
+// move by exactly the charges and costs, cost statuses tell a recorded cost
+// from a bound, and operators alone see DeepSeek's trace ID. A content review
+// refusal on a legacy endpoint at DeepSeek's host settles as on a DeepSeek
+// endpoint. It needs the DeepSeek store and admin API, and skips without them.
 func TestRelayDeepSeekEndToEnd(t *testing.T) {
 	f := newAPIFixture(t)
 	addr := os.Getenv("REDIS_TEST_ADDR")
@@ -194,27 +229,21 @@ func TestRelayDeepSeekEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	issue := func(cookie *http.Cookie, origin string) string {
+	issue := func(cookie *http.Cookie, origin, model string) string {
 		t.Helper()
-		w := f.call(t, "POST", "/api/keys", cookie, origin, map[string]any{"name": "DeepSeek", "rpm": 100, "models": []string{modelID}})
+		w := f.call(t, "POST", "/api/keys", cookie, origin, map[string]any{"name": "DeepSeek", "rpm": 100, "models": []string{model}})
 		expectStatus(t, w, 201)
 		return decodeResponse[struct {
 			Secret string `json:"secret"`
 		}](t, w).Secret
 	}
-	operatorKey, customerKey := issue(f.operatorCookie, admin), issue(customerCookie, f.s.AppURL)
+	operatorKey, customerKey := issue(f.operatorCookie, admin, modelID), issue(customerCookie, f.s.AppURL, modelID)
 	expectStatus(t, f.call(t, "POST", "/api/admin/credits", f.operatorCookie, admin, map[string]any{"tenant_id": f.operator.TenantID, "amount_micros": 50_000_000, "reason": "DeepSeek E2E credit", "idempotency_key": f.prefix + "deepseek-funds"}), 200)
 	if err = f.db.Credit(f.ctx, customer.TenantID, 50_000_000, "deepseek-e2e:"+f.prefix, "DeepSeek E2E credit"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx := context.Background()
-		for _, scope := range []string{"tenant:" + f.operator.TenantID, "tenant:" + customer.TenantID, "credential:" + credentialID, "group:" + f.prefix + "deepseek"} {
-			sum := sha256.Sum256([]byte(scope))
-			if keys, _ := redisClient.Keys(ctx, "relay:"+hex.EncodeToString(sum[:16])+":*").Result(); len(keys) > 0 {
-				redisClient.Del(ctx, keys...)
-			}
-		}
+		relayDeepSeekForget(redisClient, "tenant:"+f.operator.TenantID, "tenant:"+customer.TenantID, "credential:"+credentialID, "group:"+f.prefix+"deepseek")
 	})
 	gatewayServer := httptest.NewServer(f.h)
 	t.Cleanup(gatewayServer.Close)
@@ -241,13 +270,17 @@ func TestRelayDeepSeekEndToEnd(t *testing.T) {
 		}
 		return b, held
 	}
-	spend := func() (int64, int64) {
+	spendOf := func(credential string) (int64, int64) {
 		t.Helper()
 		var spent, held int64
-		if err := f.db.DB.QueryRowContext(f.ctx, "SELECT spent_micros,held_micros FROM credentials WHERE id=?", credentialID).Scan(&spent, &held); err != nil {
+		if err := f.db.DB.QueryRowContext(f.ctx, "SELECT spent_micros,held_micros FROM credentials WHERE id=?", credential).Scan(&spent, &held); err != nil {
 			t.Fatal(err)
 		}
 		return spent, held
+	}
+	spend := func() (int64, int64) {
+		t.Helper()
+		return spendOf(credentialID)
 	}
 	startBalance, _ := balance(f.operator.TenantID)
 	model = priced
@@ -296,9 +329,11 @@ func TestRelayDeepSeekEndToEnd(t *testing.T) {
 		t.Fatalf("tool result: HTTP %d %s", status, reply)
 	}
 
-	// count_tokens is never charged; its cost is recorded only when billed.
+	// count_tokens is never charged; its cost is recorded only when billed,
+	// and the key holds nothing for it.
 	for _, billed := range []bool{false, true} {
 		gateway.UseCountTokensBilling(billed)
+		spentBefore, _ := spend()
 		status, reply, id := send(operatorKey, "/anthropic/v1/messages/count_tokens", `{"model":"`+modelID+`","messages":[{"role":"user","content":"hi"}]}`)
 		if status != 200 || reply != `{"input_tokens":38}` {
 			t.Fatalf("count_tokens: HTTP %d %s", status, reply)
@@ -309,8 +344,14 @@ func TestRelayDeepSeekEndToEnd(t *testing.T) {
 			// 38 tokens at $0.30 per million.
 			cost = 12
 		}
-		if row.status != "completed" || row.phase != "settled" || row.charge != 0 || row.cost != cost || row.usage.InputTokens != 38 {
+		if row.status != "completed" || row.phase != "settled" || row.charge != 0 || row.cost != cost || row.costHeld || row.usage.InputTokens != 38 || row.usage.CostBasis != "" {
 			t.Fatalf("count_tokens billed=%v: row %+v", billed, row)
+		}
+		if spent, held := spend(); spent-spentBefore != cost || held != 0 {
+			t.Fatalf("count_tokens billed=%v: the key spent %d and holds %d", billed, spent-spentBefore, held)
+		}
+		if costStatus := relayDeepSeekCostStatus(t, f, id); costStatus != "recorded" {
+			t.Fatalf("count_tokens billed=%v: cost status %q", billed, costStatus)
 		}
 	}
 	gateway.UseCountTokensBilling(false)
@@ -325,11 +366,28 @@ func TestRelayDeepSeekEndToEnd(t *testing.T) {
 	}
 
 	// Content review: the refused input is booked at the cache-hit price, for
-	// the upstream cost and the customer charge alike.
+	// the upstream cost and the customer charge alike, as a bound. Nothing
+	// stays held.
+	spentBefore, _ := spend()
 	status, _, reviewed := send(operatorKey, "/openai/v1/chat/completions", chat("MARK:review"))
 	review := relayDeepSeekRequest(t, f, reviewed)
-	if status != 400 || review.status != "failed" || review.errorCode != "upstream_400" || review.usage.CostBasis != domain.CostBasisContentReview || review.cost <= 0 || review.charge != review.cost || review.costHeld {
-		t.Fatalf("content review: HTTP %d row %+v", status, review)
+	// The input bound, twice the body's bytes plus 4,096 tokens, at $0.006
+	// per million at peak.
+	reviewBound := (int64(2*len(chat("MARK:review"))+4096)*6_000 + 999_999) / 1_000_000
+	if status != 400 || review.status != "failed" || review.phase != "settled" || review.errorCode != "upstream_400" || review.usage.CostBasis != domain.CostBasisContentReview || review.usage.PricePeriod != domain.PricePeriodPeak || review.cost != reviewBound || review.charge != reviewBound || review.costHeld {
+		t.Fatalf("content review: HTTP %d row %+v, want %d", status, review, reviewBound)
+	}
+	if spent, held := spend(); spent-spentBefore != reviewBound || held != 0 {
+		t.Fatalf("content review: the key spent %d and holds %d", spent-spentBefore, held)
+	}
+	if _, held := balance(f.operator.TenantID); held != 0 {
+		t.Fatalf("content review: the wallet holds %d", held)
+	}
+	if costStatus := relayDeepSeekCostStatus(t, f, reviewed); costStatus != "bounded" {
+		t.Fatalf("content review: cost status %q", costStatus)
+	}
+	if reason := relayDeepSeekLedgerReason(t, f, reviewed); reason != relayDeepSeekReviewReason {
+		t.Fatalf("content review: ledger reason %q", reason)
 	}
 
 	// Off-peak, on a Saturday: half the price.
@@ -418,5 +476,48 @@ func TestRelayDeepSeekEndToEnd(t *testing.T) {
 	customerView = decodeResponse[domain.RequestDetail](t, f.call(t, "GET", "/api/requests/"+customerRequest, customerCookie, f.s.AppURL, nil))
 	if operatorView.Payload == nil || !strings.HasPrefix(operatorView.Payload.UpstreamTraceID, "e2etrace") || customerView.Payload == nil || customerView.Payload.UpstreamTraceID != "" || customerView.Payload.Upstream != nil {
 		t.Fatalf("operator payload %+v, customer payload %+v", operatorView.Payload, customerView.Payload)
+	}
+
+	// A legacy Anthropic-provider endpoint at DeepSeek's host, saved before
+	// DeepSeek's preset existed (the admin API now refuses an enabled one),
+	// serves another vendor's model with a deepseek-* upstream ID. DeepSeek's
+	// content review answers there too, so the refusal settles at the same
+	// bound through the store, at the model's own cache-hit rates, and
+	// nothing stays held.
+	legacyEndpoint, legacyCredential, legacyModel := f.prefix+"e_legacy", f.prefix+"c_legacy", f.prefix+"m_legacy"
+	raw, _ := json.Marshal(domain.Endpoint{ID: legacyEndpoint, Name: "Legacy DeepSeek", Provider: "anthropic", BaseURL: "https://api.deepseek.com/anthropic", AuthMode: "bearer", Enabled: true, Models: []string{}})
+	f.endpoints = append(f.endpoints, legacyEndpoint)
+	if _, err = f.db.DB.ExecContext(f.ctx, "INSERT INTO endpoints(id,config) VALUES(?,?)", legacyEndpoint, raw); err != nil {
+		t.Fatal(err)
+	}
+	f.credentials = append(f.credentials, legacyCredential)
+	if _, err = f.db.SaveCredential(f.ctx, domain.Credential{ID: legacyCredential, Name: "Legacy DeepSeek mock", EndpointID: legacyEndpoint, Secret: secret, Enabled: true, RPM: 1000, TPM: 100000000, MaxConcurrency: 10}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { relayDeepSeekForget(redisClient, "credential:"+legacyCredential) })
+	f.models = append(f.models, legacyModel)
+	if _, err = f.db.CreateModel(f.ctx, domain.Model{ID: legacyModel, Name: "DeepSeek Flash, legacy", Provider: "anthropic", UpstreamModel: "deepseek-flash", Enabled: true, BillingMode: domain.BillingMetered,
+		InputRate: 300_000, OutputRate: 1_200_000, CachedRate: 6_000, CostInputRate: 300_000, CostOutputRate: 1_200_000, CostCachedRate: 6_000, MaxOutputTokens: 8192}); err != nil {
+		t.Fatal(err)
+	}
+	legacyBody := `{"model":"` + legacyModel + `","max_tokens":64,"messages":[{"role":"user","content":"MARK:review"}]}`
+	status, _, legacy := send(issue(f.operatorCookie, admin, legacyModel), "/anthropic/v1/messages", legacyBody)
+	refused := relayDeepSeekRequest(t, f, legacy)
+	// The model has no off-peak price, so the refusal records no period.
+	legacyBound := (int64(2*len(legacyBody)+4096)*6_000 + 999_999) / 1_000_000
+	if status != 400 || refused.status != "failed" || refused.phase != "settled" || refused.errorCode != "upstream_400" || refused.usage.CostBasis != domain.CostBasisContentReview || refused.usage.PricePeriod != "" || refused.cost != legacyBound || refused.charge != legacyBound || refused.costHeld {
+		t.Fatalf("legacy content review: HTTP %d row %+v, want %d", status, refused, legacyBound)
+	}
+	if spent, held := spendOf(legacyCredential); spent != legacyBound || held != 0 {
+		t.Fatalf("legacy content review: the key spent %d and holds %d", spent, held)
+	}
+	if _, held := balance(f.operator.TenantID); held != 0 {
+		t.Fatalf("legacy content review: the wallet holds %d", held)
+	}
+	if costStatus := relayDeepSeekCostStatus(t, f, legacy); costStatus != "bounded" {
+		t.Fatalf("legacy content review: cost status %q", costStatus)
+	}
+	if reason := relayDeepSeekLedgerReason(t, f, legacy); reason != relayDeepSeekReviewReason {
+		t.Fatalf("legacy content review: ledger reason %q", reason)
 	}
 }
