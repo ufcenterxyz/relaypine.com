@@ -151,18 +151,25 @@ function CredentialLimits({ credential, reported }: { credential: Credential; re
             .replace("{concurrency}", count(credential.max_concurrency))}
         />
       </p>
-      {shown.map((limit) => (
-        <p key={limit.model} className="mt-1 text-xs text-default-500" title={lm.reportedTitle.replace("{date}", date(limit.observed_at))}>
-          <LimitItems
-            text={(limit.input_tokens || limit.output_tokens ? lm.reportedSplit : lm.reported)
-              .replace("{model}", limit.model)
-              .replace("{rpm}", limit.requests ? count(limit.requests) : "—")
-              .replace("{tpm}", limit.tokens ? compactTokens(limit.tokens) : "—")
-              .replace("{input}", limit.input_tokens ? compactTokens(limit.input_tokens) : "—")
-              .replace("{output}", limit.output_tokens ? compactTokens(limit.output_tokens) : "—")}
-          />
-        </p>
-      ))}
+      {shown.map((limit) => {
+        const line = (limit.input_tokens || limit.output_tokens ? lm.reportedSplit : lm.reported)
+          .replace("{model}", limit.model)
+          .replace("{rpm}", limit.requests ? count(limit.requests) : "—")
+          .replace("{tpm}", limit.tokens ? compactTokens(limit.tokens) : "—")
+          .replace("{input}", limit.input_tokens ? compactTokens(limit.input_tokens) : "—")
+          .replace("{output}", limit.output_tokens ? compactTokens(limit.output_tokens) : "—");
+        // Long model IDs ("gpt-6.1-terra-2026-10-14: …") would otherwise widen
+        // the table: the model and its colon wrap on their own, and the limits
+        // after them wrap between items only.
+        const labelEnd = line.startsWith(limit.model) ? limit.model.length + 1 : 0;
+        return (
+          <p key={limit.model} className="mt-1 text-xs text-default-500" title={lm.reportedTitle.replace("{date}", date(limit.observed_at))}>
+            {labelEnd > 0 && <span className="break-all">{line.slice(0, labelEnd)}</span>}
+            {labelEnd > 0 && " "}
+            <LimitItems text={line.slice(labelEnd).trimStart()} />
+          </p>
+        );
+      })}
       {reported.length > shown.length && (
         <p className="mt-1 text-xs text-default-400">{lm.reportedMore.replace("{count}", count(reported.length - shown.length))}</p>
       )}
