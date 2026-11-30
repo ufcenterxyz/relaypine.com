@@ -23,7 +23,7 @@ export function UpstreamBalanceCell({ balance, loading }: { balance?: UpstreamBa
   if (loading) return <Skeleton className="h-4 w-20 rounded-sm" />;
   if (!balance) return <span className="text-default-400">{t.emptyValue}</span>;
   if (balance.error)
-    return <p className="w-56 whitespace-normal text-xs leading-5 text-warning-700 dark:text-warning-400">{balance.error}</p>;
+    return <p className="w-44 whitespace-normal text-xs leading-5 text-warning-700 dark:text-warning-400">{balance.error}</p>;
   const total = (currency: string) => Number(balance.currencies.find((item) => item.currency === currency)?.total_balance ?? 0);
   return (
     <div className="rp-management-balance">

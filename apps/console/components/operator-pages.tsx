@@ -127,26 +127,40 @@ interface FormConfig {
   onSubmit: (values: FormValues) => Promise<void>;
   onChange?: (key: string, value: string, values: FormValues, previous: FormValues) => FormValues;
 }
+// A list of limits, "a · b · c", that wraps between its items only.
+function LimitItems({ text }: { text: string }) {
+  const items = text.split(" · ");
+  return items.map((item, index) => (
+    <span key={index}>
+      {index > 0 && " "}
+      <span className="whitespace-nowrap">{index < items.length - 1 ? `${item} ·` : item}</span>
+    </span>
+  ));
+}
 // A key's local limits, with the limits its provider last reported for the
 // models it served, so the operator can match them to the key's real tier.
 function CredentialLimits({ credential, reported }: { credential: Credential; reported: ReportedLimit[] }) {
   const shown = [...reported].sort((a, b) => (b.tokens ?? b.input_tokens ?? 0) - (a.tokens ?? a.input_tokens ?? 0)).slice(0, 3);
   return (
-    <div className="tabular-nums">
-      <p className="whitespace-nowrap">
-        {lm.local
-          .replace("{rpm}", count(credential.rpm))
-          .replace("{tpm}", compactTokens(credential.tpm))
-          .replace("{concurrency}", count(credential.max_concurrency))}
+    <div className="rp-management-wrap tabular-nums">
+      <p>
+        <LimitItems
+          text={lm.local
+            .replace("{rpm}", count(credential.rpm))
+            .replace("{tpm}", compactTokens(credential.tpm))
+            .replace("{concurrency}", count(credential.max_concurrency))}
+        />
       </p>
       {shown.map((limit) => (
         <p key={limit.model} className="mt-1 text-xs text-default-500" title={lm.reportedTitle.replace("{date}", date(limit.observed_at))}>
-          {(limit.input_tokens || limit.output_tokens ? lm.reportedSplit : lm.reported)
-            .replace("{model}", limit.model)
-            .replace("{rpm}", limit.requests ? count(limit.requests) : "—")
-            .replace("{tpm}", limit.tokens ? compactTokens(limit.tokens) : "—")
-            .replace("{input}", limit.input_tokens ? compactTokens(limit.input_tokens) : "—")
-            .replace("{output}", limit.output_tokens ? compactTokens(limit.output_tokens) : "—")}
+          <LimitItems
+            text={(limit.input_tokens || limit.output_tokens ? lm.reportedSplit : lm.reported)
+              .replace("{model}", limit.model)
+              .replace("{rpm}", limit.requests ? count(limit.requests) : "—")
+              .replace("{tpm}", limit.tokens ? compactTokens(limit.tokens) : "—")
+              .replace("{input}", limit.input_tokens ? compactTokens(limit.input_tokens) : "—")
+              .replace("{output}", limit.output_tokens ? compactTokens(limit.output_tokens) : "—")}
+          />
         </p>
       ))}
       {reported.length > shown.length && (
@@ -503,6 +517,7 @@ export function Upstreams() {
       </div>
       <DataTable
         caption={t.credentials}
+        dense
         columns={[
           t.name,
           t.endpoint,
@@ -514,14 +529,15 @@ export function Upstreams() {
           t.status,
           t.actions,
         ]}
+        // Text columns wrap, so the table fits beside a provider balance.
         rows={credentials.map((credential) => [
-          <div key="name">
+          <div key="name" className="rp-management-wrap">
             <p>{credential.name}</p>
             <p className="mt-1 text-xs text-default-500">
               {credential.quota_group || t.emptyValue}
             </p>
           </div>,
-          <div key="endpoint">
+          <div key="endpoint" className="rp-management-wrap">
             <p>
               {state.endpoints?.find((e) => e.id === credential.endpoint_id)
                 ?.name || credential.endpoint_id}
@@ -566,8 +582,9 @@ export function Upstreams() {
               ]
             : []),
           <CredentialLimits key="limits" credential={credential} reported={state.reported_limits?.[credential.id] ?? []} />,
-          state.proxies?.find((p) => p.id === credential.proxy_id)?.name ||
-            t.direct,
+          <p key="proxy" className="rp-management-wrap">
+            {state.proxies?.find((p) => p.id === credential.proxy_id)?.name || t.direct}
+          </p>,
           <Status key="enabled" enabled={credential.enabled} />,
           <div key="actions" className="flex">
             <IconButton
@@ -923,27 +940,29 @@ function modelRateCells(model: Model) {
     const longRates = long ? [long.input_rate, long.output_rate, long.cached_rate, long.cache_write_rate] : [];
     const flexRates = flex ? [flex.input_rate, flex.output_rate, flex.cached_rate, flex.cache_write_rate] : [];
     const offPeakRates = offPeak ? [offPeak.input_rate, offPeak.output_rate, offPeak.cached_rate, offPeak.cache_write_rate] : [];
+    // Second prices are compact lines, a text label and a figure, so a row of
+    // them still fits the table.
     return [model.input_rate, model.output_rate, model.cached_rate, model.cache_write_rate].map((rate, i) =>
       long || flex || offPeak || writeAsInput ? (
         <span key={i} className="rp-management-rate flex flex-col gap-0.5">
           <span>{money(rate, true)}</span>
           {long && (
-            <small className="text-xs text-default-500">
-              {lc.over.replace("{tokens}", compactTokens(long.above_input_tokens))}: {money(longRates[i], true)}
+            <small>
+              {lc.over.replace("{tokens}", compactTokens(long.above_input_tokens))}: <span>{money(longRates[i], true)}</span>
             </small>
           )}
           {flex && (
-            <small className="text-xs text-default-500">
-              {fx.flex}: {money(flexRates[i], true)}
+            <small>
+              {fx.flex}: <span>{money(flexRates[i], true)}</span>
             </small>
           )}
           {offPeak && (
-            <small className="text-xs text-default-500">
-              {ds.offPeakPrice}: {money(offPeakRates[i], true)}
+            <small>
+              {ds.offPeakPrice}: <span>{money(offPeakRates[i], true)}</span>
               {i === 0 && <ScheduleInfo />}
             </small>
           )}
-          {writeAsInput && i === 3 && <small className="text-xs text-default-500">{ds.cacheWriteEqualsInput}</small>}
+          {writeAsInput && i === 3 && <small>{ds.cacheWriteEqualsInput}</small>}
         </span>
       ) : (
         <span key={i} className="rp-management-rate">{money(rate, true)}</span>
@@ -1407,6 +1426,7 @@ export function Models() {
       </div>
       <DataTable
         caption={t.models}
+        dense
         columns={[
           t.model,
           t.provider,

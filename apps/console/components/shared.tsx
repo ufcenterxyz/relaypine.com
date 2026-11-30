@@ -222,14 +222,17 @@ export function DataTable({
   rows,
   empty,
   caption,
+  dense = false,
 }: {
   columns: string[];
   rows: ReactNode[][];
   empty: ReactNode;
   caption: string;
+  // Narrower gutters between columns, for tables with many of them.
+  dense?: boolean;
 }) {
   return (
-    <div className="rp-data-table">
+    <div className={dense ? "rp-data-table rp-data-table-dense" : "rp-data-table"}>
       {rows.length ? (
         <div
           className="rp-table-scroll"

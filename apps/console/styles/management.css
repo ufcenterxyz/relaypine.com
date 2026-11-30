@@ -141,6 +141,11 @@
 .rp-management-provider i[data-provider="anthropic"] { font-family: Georgia, serif; font-size: 15px; background: transparent; }
 .rp-management-provider i[data-provider="deepseek"] { font-family: var(--font-geist-mono), monospace; font-size: 12px; background: transparent; }
 .rp-management-provider small { display: block; margin-top: 2px; font-size: 11px; color: var(--rp-muted); }
+/* On a wide screen the Models table fits once its APIs line may wrap; on a
+   phone the table scrolls and the line stays whole. */
+@media (min-width: 768px) {
+  .rp-management-catalog .rp-management-provider small { white-space: normal; }
+}
 .rp-management-banner { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 18px; padding: 15px 17px; border: 1px solid hsl(var(--heroui-warning) / .45); border-radius: 3px; background: hsl(var(--heroui-warning) / .08); }
 .rp-management-banner > svg { flex-shrink: 0; margin-top: 2px; color: hsl(var(--heroui-warning-600)); }
 .rp-management-banner h2 { font-size: 13px; font-weight: 550; }
@@ -149,8 +154,13 @@
 .rp-management-form-note > p:first-child { color: var(--rp-ink); }
 .rp-management-form-note[data-tone="warning"] { border-left-color: hsl(var(--heroui-warning)); background: hsl(var(--heroui-warning) / .08); }
 .rp-management-balance { display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; }
-.rp-management-balance-note { display: flex; align-items: center; gap: 2px; width: 14rem; white-space: normal; font-size: 12px; line-height: 1.5; }
+.rp-management-balance-note { display: flex; align-items: center; gap: 2px; font-size: 12px; line-height: 1.5; }
 .rp-management-rate { font-family: var(--font-geist-mono), monospace; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A second price under a rate: its label in text, its amount in figures. */
+.rp-management-rate small { font-family: var(--font-geist-sans), sans-serif; font-size: 11px; line-height: 1.5; color: var(--rp-muted); }
+.rp-management-rate small > span { font-family: var(--font-geist-mono), monospace; }
+/* Table text that may wrap so a wide table fits. */
+.rp-management-wrap { min-width: 5rem; white-space: normal; }
 .rp-management-catalog-footer { display: flex; align-items: center; gap: 8px; padding: 14px 20px; color: var(--rp-muted); }
 .rp-management-catalog-footer svg { flex-shrink: 0; }
 .rp-management-catalog-footer p { font-size: 11px; line-height: 1.6; }
