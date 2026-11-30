@@ -33,10 +33,13 @@ import { RoutingDemo } from "./routing-demo";
 import { AuthModal } from "./auth-modal";
 import { Brand, ThemeToggle, CodeBlock } from "./shared";
 
-export function sdkCode(provider: string, model = "MODEL_ID") {
+// The quickstart for one SDK at a deployment's base URLs: the hosted service
+// on the landing page, and the workspace's own app URL once signed in.
+export function sdkCode(provider: string, model = "MODEL_ID", appURL = "https://relaypine.com") {
+  const baseURL = sdkBaseURL(appURL.replace(/\/$/, ""), provider === "openai" ? "openai" : "anthropic");
   return provider === "openai"
-    ? `import OpenAI from "openai";\n\nconst client = new OpenAI({\n  apiKey: process.env.RELAYPINE_API_KEY,\n  baseURL: "https://relaypine.com/openai/v1",\n});\n\nconst response = await client.responses.create({\n  model: "${model}",\n  input: "Hello from RelayPine",\n});`
-    : `import Anthropic from "@anthropic-ai/sdk";\n\nconst client = new Anthropic({\n  apiKey: process.env.RELAYPINE_API_KEY,\n  baseURL: "https://relaypine.com/anthropic",\n});\n\nconst response = await client.messages.create({\n  model: "${model}",\n  max_tokens: 1024,\n  messages: [{ role: "user", content: "Hello" }],\n});`;
+    ? `import OpenAI from "openai";\n\nconst client = new OpenAI({\n  apiKey: process.env.RELAYPINE_API_KEY,\n  baseURL: "${baseURL}",\n});\n\nconst response = await client.responses.create({\n  model: "${model}",\n  input: "Hello from RelayPine",\n});`
+    : `import Anthropic from "@anthropic-ai/sdk";\n\nconst client = new Anthropic({\n  apiKey: process.env.RELAYPINE_API_KEY,\n  baseURL: "${baseURL}",\n});\n\nconst response = await client.messages.create({\n  model: "${model}",\n  max_tokens: 1024,\n  messages: [{ role: "user", content: "Hello" }],\n});`;
 }
 
 const sdkProviders = ["openai", "anthropic"] as const;
@@ -194,7 +197,7 @@ export function Integration({
           )}
           <CodeBlock
             label={m.codeFile}
-            code={sdkCode(provider, example)}
+            code={sdkCode(provider, example, appURL)}
             tone="ink"
           />
           {agents && (
