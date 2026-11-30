@@ -440,9 +440,11 @@ export function Upstreams() {
           <div key="provider">
             <VendorCell provider={endpoint.provider} detail={isDeepSeekEndpoint(endpoint) ? ds.hostFormats : undefined} />
             {isLegacyDeepSeekHost(endpoint) && (
-              <Chip radius="sm" size="sm" variant="flat" color="warning" className="mt-2">
-                {ds.legacyHost}
-              </Chip>
+              <div className="mt-2">
+                <Chip radius="sm" size="sm" variant="flat" color="warning">
+                  {ds.legacyHost}
+                </Chip>
+              </div>
             )}
           </div>,
           <code key="url" className="text-xs">
@@ -920,10 +922,7 @@ function modelRateCells(model: Model) {
     return [model.input_rate, model.output_rate, model.cached_rate, model.cache_write_rate].map((rate, i) =>
       long || flex || offPeak || writeAsInput ? (
         <span key={i} className="rp-management-rate flex flex-col gap-0.5">
-          <span>
-            {money(rate, true)}
-            {offPeak && <small className="ml-1.5 text-xs text-default-500">{ds.peakPrice}</small>}
-          </span>
+          <span>{money(rate, true)}</span>
           {long && (
             <small className="text-xs text-default-500">
               {lc.over.replace("{tokens}", compactTokens(long.above_input_tokens))}: {money(longRates[i], true)}

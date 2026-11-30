@@ -736,7 +736,7 @@ export function CredentialForm({
                         errorMessage={errors.quota_group}
                       />
                       {sharedGroup && (
-                        <p role="status" className="text-xs leading-5 text-warning-700 dark:text-warning-400">
+                        <p role="status" className="text-xs leading-5 text-default-500">
                           {ds.quotaGroupShared}
                         </p>
                       )}

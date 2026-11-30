@@ -598,6 +598,7 @@
   }
   .rp-providers {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
     padding-block: 22px;
     row-gap: 14px;
   }
