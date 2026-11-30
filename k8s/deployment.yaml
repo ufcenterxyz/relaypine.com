@@ -162,16 +162,19 @@ spec:
                 name: relaypine-secrets
           env:
             # The Go runtime collects garbage harder as the heap nears this, so
-            # concurrent long requests cannot push the gateway past its limit.
+            # concurrent long requests stay well inside the container limit.
+            # Measured with worst-case DeepSeek traffic (1.9 MiB bodies,
+            # multi-MiB replies, capture on): three keys at 10 requests each
+            # hold about 600 MiB.
             - name: GOMEMLIMIT
-              value: 400MiB
+              value: 600MiB
           resources:
             requests:
               cpu: 20m
-              memory: 128Mi
+              memory: 384Mi
             limits:
               cpu: "1"
-              memory: 512Mi
+              memory: 1Gi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
