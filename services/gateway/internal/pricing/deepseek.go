@@ -193,8 +193,11 @@ func readDeepSeekPage(document string) (deepSeekPage, error) {
 				visionRows++
 				vision = values
 			}
-		case "MODEL VERSION", "THINKING MODE", "CONCURRENCY LIMIT":
+		case "CONCURRENCY LIMIT":
+			// DeepSeek's per-account concurrency, which the parser ignores.
 		default:
+			// Any other row, such as MODEL VERSION or THINKING MODE, is
+			// ignored unless it carries a price, a currency or a token count.
 			for _, cell := range c {
 				if deepSeekPriceLike.MatchString(cell) {
 					return page, fmt.Errorf("unrecognized DeepSeek price row %q", c[0])
