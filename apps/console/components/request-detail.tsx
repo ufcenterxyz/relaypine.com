@@ -301,9 +301,9 @@ function OverviewPanel({
   // Operators see the host that served the request.
   const credential = state.credentials?.find((item) => item.id === request.credential_id);
   const endpoint = state.endpoints?.find((item) => item.id === credential?.endpoint_id);
-  // "Served by" and the disclosure follow the model the request was priced
-  // with, not the catalog as it is now.
-  const deepSeek = servedByDeepSeek(request, state.models, endpoint);
+  // "Served by" and the disclosure follow the request's own record of the
+  // model it was priced with, never the catalog or the key's host.
+  const deepSeek = servedByDeepSeek(request);
   const backup = backupVendors.find((item) => endpoint?.role === "backup" && item.id === endpoint.vendor);
   const upstream = endpoint ? (backup ? `${b.requestBackup} · ${backup.name}` : `${vendorLabel(endpoint.provider)} · ${endpoint.name}`) : undefined;
   return (
