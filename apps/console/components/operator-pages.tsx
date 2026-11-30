@@ -125,7 +125,7 @@ interface FormConfig {
   fields: Field[];
   initial: FormValues;
   onSubmit: (values: FormValues) => Promise<void>;
-  onChange?: (key: string, value: string, values: FormValues, previous: FormValues) => FormValues;
+  onChange?: (key: string, value: string, values: FormValues) => FormValues;
 }
 // A list of limits, "a · b · c", that wraps between its items only.
 function LimitItems({ text }: { text: string }) {
@@ -362,14 +362,14 @@ export function Upstreams() {
             models: "",
             enabled: true,
           },
-      // A preset brings its address and authentication, and its name
-      // replaces only the previous preset's.
-      onChange: (key, value, values, previous) =>
+      // A preset brings its address and authentication, and its default
+      // name, if any, replaces only an empty name or a preset's default name.
+      onChange: (key, value, values) =>
         key === "provider" && hostPresets[value]
           ? {
               ...values,
               ...hostPresets[value],
-              name: hostNameAfterPreset(String(values.name ?? ""), String(previous.provider ?? ""), value),
+              name: hostNameAfterPreset(String(values.name ?? ""), value),
             }
           : values,
       onSubmit: async (values) => {

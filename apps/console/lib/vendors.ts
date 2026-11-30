@@ -92,12 +92,14 @@ export const offPeakPriced = (models: Model[]) => models.some((model) => isDeepS
 // DeepSeek official preset has one.
 const presetNames: Partial<Record<string, string>> = { deepseek: ds.hostPreset };
 
-// A new host's name after its provider changes from one preset to another.
-// The previous preset's own default name, or no name, becomes the new
-// preset's default name, if it has one; a name the operator typed stays.
-export function hostNameAfterPreset(name: string, from: string, to: string) {
+// A new host's name after its provider changes to another preset. No name,
+// or any preset's own default name, becomes the new preset's default name
+// (none for most providers); a name the operator typed stays. Any preset's
+// name counts, not only the previous provider's, because the provider can
+// be cleared between two choices.
+export function hostNameAfterPreset(name: string, to: string) {
   const typed = name.trim();
-  return !typed || typed === presetNames[from] ? (presetNames[to] ?? "") : name;
+  return !typed || Object.values(presetNames).includes(typed) ? (presetNames[to] ?? "") : name;
 }
 
 // The client protocols that serve a model: both for a DeepSeek model, its
