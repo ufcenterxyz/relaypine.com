@@ -49,6 +49,22 @@ func routable(m domain.Model, e domain.Endpoint, protocol string) bool {
 	return domain.Routable(m, e, protocol)
 }
 
+// deepSeekRoute reports whether a credential's endpoint reaches DeepSeek
+// (domain.Endpoint.IsDeepSeekRoute), enabled or not: the kill switch may
+// disable it while a request runs. It reads without locking, as Reserve
+// reads endpoints, so the lock order of money transactions is unchanged.
+func deepSeekRoute(ctx context.Context, tx *sql.Tx, credential string) (bool, error) {
+	var raw []byte
+	if err := tx.QueryRowContext(ctx, "SELECT e.config FROM credentials c JOIN endpoints e ON e.id=c.endpoint_id WHERE c.id=?", credential).Scan(&raw); err != nil {
+		return false, dbError(err)
+	}
+	var e domain.Endpoint
+	if err := json.Unmarshal(raw, &e); err != nil {
+		return false, err
+	}
+	return e.IsDeepSeekRoute(), nil
+}
+
 // priceSnapshot is a request's immutable price record: the model with every
 // price it was admitted under, and the processing tier the request asked for.
 // A request without one stores exactly the model, as before tiers existed.
@@ -217,12 +233,13 @@ func zeroUsage(u domain.Usage) bool {
 
 // Settle records a request's outcome once. For a DeepSeek model it also
 // checks the price period against the request's price snapshot, records the
-// charge priced above the reservation (usage.overrun_micros), charges a
-// refusal by DeepSeek's content review its bounded cost
-// (usage.cost_basis:"content_review_bound"), and releases the customer
-// reservation at once, without a charge, when the usage is unknown: DeepSeek
-// never reports usage later. The upstream cost of such a request stays held
-// in the cost_bounding phase until Recover bounds it.
+// charge priced above the reservation (usage.overrun_micros), and releases
+// the customer reservation at once, without a charge, when the usage is
+// unknown: DeepSeek never reports usage later. The upstream cost of such a
+// request stays held in the cost_bounding phase until Recover bounds it. On
+// any DeepSeek route, legacy hosts at DeepSeek's address included, it charges
+// a refusal by DeepSeek's content review its bounded cost
+// (usage.cost_basis:"content_review_bound").
 func (s *Store) Settle(ctx context.Context, requestID string, v domain.Settlement) error {
 	if v.ChargeMicros < 0 || v.ChargeMicros > maxAmount || v.CostMicros < 0 || v.CostMicros > maxAmount || v.Usage.InputTokens < 0 || v.Usage.OutputTokens < 0 || v.Usage.CachedTokens < 0 || v.Usage.CacheWriteTokens < 0 || v.Usage.ImageInputTokens < 0 || v.Usage.ImageOutputTokens < 0 || v.Usage.ImageTextTokens < 0 || v.Usage.WebSearchCalls < 0 || v.Usage.WebSearchMicros < 0 || v.LatencyMS < 0 || len(v.ErrorCode) > 128 {
 		return errors.New("invalid settlement")
@@ -275,8 +292,20 @@ func (s *Store) Settle(ctx context.Context, requestID string, v domain.Settlemen
 		return err
 	}
 	review := v.Usage.CostBasis == domain.CostBasisContentReview
-	if review && (!model.IsDeepSeek() || v.Status != "failed" || !v.Usage.Known || !zeroUsage(v.Usage)) {
+	if review && (v.Status != "failed" || !v.Usage.Known || !zeroUsage(v.Usage)) {
 		return errors.New("invalid content review settlement")
+	}
+	// DeepSeek's content review answers on every DeepSeek route. A DeepSeek
+	// model routes only to DeepSeek endpoints; any other model reaches it
+	// only through a legacy endpoint at DeepSeek's host.
+	if review && !model.IsDeepSeek() {
+		deepseek, err := deepSeekRoute(ctx, tx, cred)
+		if err != nil {
+			return err
+		}
+		if !deepseek {
+			return errors.New("invalid content review settlement")
+		}
 	}
 	// A DeepSeek cost is measured by usage, except the content review's bound.
 	if model.IsDeepSeek() && !review && v.Usage.Known && v.CostMicros > 0 && zeroUsage(v.Usage) {
@@ -309,7 +338,7 @@ func (s *Store) Settle(ctx context.Context, requestID string, v domain.Settlemen
 	// final: the customer reservation is released now instead of after the
 	// 24-hour window, with the same zero charge.
 	noUsage := model.IsDeepSeek() && !v.Usage.Known
-	if model.IsDeepSeek() && v.Usage.Known && (!failed || review) {
+	if review || (model.IsDeepSeek() && v.Usage.Known && !failed) {
 		// The priced charge above the reservation, which the customer is
 		// never charged. Operators only.
 		v.Usage.OverrunMicros = max(0, v.ChargeMicros-reserved)

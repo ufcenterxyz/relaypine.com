@@ -139,7 +139,10 @@ relay sends. The ledger reason names the period. A refusal by DeepSeek's
 content review settles `failed` with zero tokens and
 `usage.cost_basis:"content_review_bound"`: its bounded cost is recorded and
 charged to the customer within the reservation, the only charge on a failed
-request. DeepSeek reports no usage after a request ends, so a DeepSeek
+request. It is accepted on every DeepSeek route, including a request of an
+`openai` or `anthropic` model sent through a legacy endpoint at
+`api.deepseek.com` (enabled or since disabled), and refused on every other
+route. DeepSeek reports no usage after a request ends, so a DeepSeek
 settlement with unknown usage releases the customer reservation at once
 without a charge ("No verifiable DeepSeek usage; no customer charge") and
 moves the request to phase `cost_bounding`, as `Recover` does for a DeepSeek

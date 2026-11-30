@@ -103,6 +103,19 @@ func (d *deepSeekStore) credential(t *testing.T, endpointID, name string) domain
 	return c
 }
 
+// legacyCredential is a key on an enabled legacy endpoint at DeepSeek's host,
+// saved before DeepSeek's preset existed: SaveEndpoint refuses one now.
+func (d *deepSeekStore) legacyCredential(t *testing.T, name, provider, base string) domain.Credential {
+	t.Helper()
+	id := d.prefix + "-" + name
+	raw, _ := json.Marshal(domain.Endpoint{ID: id, Name: "Legacy DeepSeek", Provider: provider, BaseURL: base, AuthMode: "bearer", Enabled: true, Models: []string{}})
+	if _, err := d.s.DB.ExecContext(d.ctx, "INSERT INTO endpoints(id,config) VALUES(?,?)", id, raw); err != nil {
+		t.Fatal(err)
+	}
+	d.endpoints = append(d.endpoints, id)
+	return d.credential(t, id, name)
+}
+
 func (d *deepSeekStore) reservation(m domain.Model, credential, protocol string, amount, cost int64) domain.Reservation {
 	return domain.Reservation{Request: domain.Request{ID: newID("req_"), TenantID: d.user.TenantID, ProjectID: d.key.ProjectID, AccessKeyID: d.key.ID, CredentialID: credential, Provider: protocol, Model: m.ID, ReservedMicros: amount}, CredentialID: credential, Model: m, CostReserve: cost}
 }
@@ -476,13 +489,7 @@ func TestMySQLDeepSeekReservationsFollowRoutes(t *testing.T) {
 	refused("off-peak above peak", d.reservation(bad, d.cred.ID, "openai", 10, 5))
 	// A legacy endpoint at DeepSeek's host, enabled before this release,
 	// carries deepseek-* upstream IDs only.
-	legacy := d.prefix + "-legacy"
-	raw, _ := json.Marshal(domain.Endpoint{ID: legacy, Name: "Legacy DeepSeek", Provider: "anthropic", BaseURL: "https://api.deepseek.com/anthropic", AuthMode: "bearer", Enabled: true, Models: []string{}})
-	if _, err := d.s.DB.ExecContext(d.ctx, "INSERT INTO endpoints(id,config) VALUES(?,?)", legacy, raw); err != nil {
-		t.Fatal(err)
-	}
-	d.endpoints = append(d.endpoints, legacy)
-	legacyCred := d.credential(t, legacy, "legacy")
+	legacyCred := d.legacyCredential(t, "legacy", "anthropic", "https://api.deepseek.com/anthropic")
 	claude, err := d.s.SaveModel(d.ctx, domain.Model{ID: d.prefix + "-claude", Name: "Claude manual", Provider: "anthropic", UpstreamModel: "claude-sonnet-4-5", Enabled: true, InputRate: 1, OutputRate: 1, CostInputRate: 1, CostOutputRate: 1, MaxOutputTokens: 100})
 	d.models = append(d.models, d.prefix+"-claude")
 	if err != nil {
@@ -674,6 +681,121 @@ func TestMySQLDeepSeekSettlement(t *testing.T) {
 	}
 	if reason, _ := d.ledger(t, openai.Request.ID); reason != "API usage settlement" {
 		t.Fatalf("OpenAI ledger reason %q", reason)
+	}
+}
+
+// DeepSeek's content review answers on every DeepSeek route, so a legacy
+// OpenAI- or Anthropic-provider endpoint at DeepSeek's host settles its
+// refusal as a DeepSeek endpoint does: the bound is charged within the
+// reservation and its cost recorded, also after the host was switched off
+// while the request ran, and also for a usage-only model. Every other route
+// refuses that settlement and changes nothing.
+func TestMySQLDeepSeekContentReviewSettlesOnLegacyRoutes(t *testing.T) {
+	d := newDeepSeekStore(t)
+	refusal := func(charge, cost int64) domain.Settlement {
+		return domain.Settlement{Status: "failed", ErrorCode: "upstream_400", Usage: domain.Usage{CostBasis: domain.CostBasisContentReview, Known: true}, ChargeMicros: charge, CostMicros: cost}
+	}
+	alias := func(provider string, mode string) domain.Model {
+		t.Helper()
+		m := domain.Model{ID: d.prefix + "-alias-" + provider + mode, Name: "DeepSeek alias", Provider: provider, UpstreamModel: "deepseek-flash", Enabled: true, BillingMode: mode, MaxOutputTokens: 100}
+		if mode != domain.BillingUsageOnly {
+			m.InputRate, m.OutputRate, m.CachedRate, m.CostInputRate, m.CostOutputRate, m.CostCachedRate = 300000, 1200000, 6000, 300000, 1200000, 6000
+		}
+		saved, err := d.s.SaveModel(d.ctx, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.models = append(d.models, saved.ID)
+		return saved
+	}
+	for _, host := range []struct{ provider, base string }{{"openai", "https://api.deepseek.com"}, {"anthropic", "https://api.deepseek.com/anthropic"}} {
+		key := d.legacyCredential(t, "legacy-"+host.provider, host.provider, host.base)
+		model := alias(host.provider, domain.BillingMetered)
+		spent0, held0 := held(t, d.fixture, key.ID)
+		before := d.wallet(t)
+		// E11's refusal: the input bound at the cache-hit price.
+		r := d.reservation(model, key.ID, host.provider, 5000, 4000)
+		if err := d.s.Reserve(d.ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.s.Settle(d.ctx, r.Request.ID, refusal(4581, 4581)); err != nil {
+			t.Fatalf("%s legacy host refused the content review: %v", host.provider, err)
+		}
+		if row := d.row(t, r.Request.ID); row.status != "failed" || row.phase != "settled" || row.errorCode != "upstream_400" || row.charge != 4581 || row.cost != 4581 || row.usage.CostBasis != domain.CostBasisContentReview || row.usage.OverrunMicros != 0 || row.customerHeld || row.costHeld {
+			t.Fatalf("%s legacy content review %+v", host.provider, row)
+		}
+		if reason, amount := d.ledger(t, r.Request.ID); reason != "DeepSeek content review refused the input; DeepSeek bills refused input at the cache-hit price." || amount != -4581 {
+			t.Fatalf("%s ledger %q %d", host.provider, reason, amount)
+		}
+		if got := requestFromSnapshot(t, d.fixture, r.Request.ID); got.CostStatus != "bounded" {
+			t.Fatalf("%s cost status %q", host.provider, got.CostStatus)
+		}
+		// A bound above the reservation, settled after the kill switch turned
+		// the host off mid-request: the customer pays the reservation.
+		capped := d.reservation(model, key.ID, host.provider, 100, 4000)
+		if err := d.s.Reserve(d.ctx, capped); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.s.DB.ExecContext(d.ctx, "UPDATE endpoints SET config=JSON_SET(config,'$.enabled',false) WHERE id=?", key.EndpointID); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.s.Settle(d.ctx, capped.Request.ID, refusal(4581, 4581)); err != nil {
+			t.Fatalf("%s disabled legacy host: %v", host.provider, err)
+		}
+		if row := d.row(t, capped.Request.ID); row.phase != "settled" || row.charge != 100 || row.cost != 4581 || row.usage.OverrunMicros != 4481 {
+			t.Fatalf("%s capped content review %+v", host.provider, row)
+		}
+		// Every hold is released, and the bounds are booked exactly once.
+		if spent, holds := held(t, d.fixture, key.ID); spent-spent0 != 2*4581 || holds != held0 {
+			t.Fatalf("%s credential spent %d held %d", host.provider, spent-spent0, holds-held0)
+		}
+		if w := d.wallet(t); w.BalanceMicros != before.BalanceMicros-4681 || w.HeldMicros != before.HeldMicros {
+			t.Fatalf("%s wallet %+v, before %+v", host.provider, w, before)
+		}
+	}
+	// A usage-only model records the refusal without money.
+	usageKey := d.legacyCredential(t, "legacy-usage", "openai", "https://api.deepseek.com/v1")
+	usage := d.reservation(alias("openai", domain.BillingUsageOnly), usageKey.ID, "openai", 0, 0)
+	if err := d.s.Reserve(d.ctx, usage); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.s.Settle(d.ctx, usage.Request.ID, refusal(0, 0)); err != nil {
+		t.Fatalf("usage-only content review: %v", err)
+	}
+	if row := d.row(t, usage.Request.ID); row.status != "failed" || row.phase != "settled" || row.charge != 0 || row.cost != 0 || row.usage.CostBasis != domain.CostBasisContentReview {
+		t.Fatalf("usage-only content review %+v", row)
+	}
+
+	// OpenAI's and Anthropic's official hosts, a compatible host and a backup
+	// never reach DeepSeek's content review.
+	anthropicKey := d.credential(t, "anthropic-official", "anthropic")
+	claude, err := d.s.SaveModel(d.ctx, domain.Model{ID: d.prefix + "-claude", Name: "Claude manual", Provider: "anthropic", UpstreamModel: "claude-sonnet-4-5", Enabled: true, InputRate: 1, OutputRate: 1, CostInputRate: 1, CostOutputRate: 1, MaxOutputTokens: 100})
+	d.models = append(d.models, d.prefix+"-claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compatible, err := d.s.SaveEndpoint(d.ctx, domain.Endpoint{ID: d.prefix + "-compat", Name: "Compatible", Provider: "openai", BaseURL: "https://api.deepseek.com.example.test/v1", Enabled: true})
+	d.endpoints = append(d.endpoints, d.prefix+"-compat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compatibleKey := d.credential(t, compatible.ID, "compat")
+	backup := backupFixture(t, d.fixture, "zenmux")
+	for name, r := range map[string]domain.Reservation{
+		"OpenAI official":    d.fixture.reservation(1000, 500),
+		"Anthropic official": d.reservation(claude, anthropicKey.ID, "anthropic", 1000, 500),
+		"compatible host":    d.reservation(d.model, compatibleKey.ID, "openai", 1000, 500),
+		"backup":             d.reservation(d.model, backup.ID, "openai", 1000, 500),
+	} {
+		if err := d.s.Reserve(d.ctx, r); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if err := d.s.Settle(d.ctx, r.Request.ID, refusal(5, 5)); err == nil {
+			t.Fatalf("%s: settled a content review", name)
+		}
+		if row := d.row(t, r.Request.ID); row.phase != "reserved" || !row.customerHeld || !row.costHeld || row.charge != 0 {
+			t.Fatalf("%s: changed %+v", name, row)
+		}
 	}
 }
 
