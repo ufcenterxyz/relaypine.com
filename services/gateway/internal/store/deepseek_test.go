@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -13,7 +15,11 @@ import (
 	"time"
 
 	"relaypine.com/gateway/internal/domain"
+	"relaypine.com/gateway/internal/pricing"
 )
+
+// The gateway runs the off-peak check on its store.
+var _ pricing.DeepSeekOffPeakStore = (*Store)(nil)
 
 // deepSeekStore is the integration fixture plus a DeepSeek endpoint of its
 // own, a key on it, and two DeepSeek models: flash, priced by DeepSeek's
@@ -943,5 +949,55 @@ func TestMySQLDeepSeekViews(t *testing.T) {
 		if id == overrun && (r.Usage.PricePeriod != "peak" || r.Usage.ReasoningTokens != 100) {
 			t.Fatalf("customer lost DeepSeek usage fields %+v", r.Usage)
 		}
+	}
+}
+
+type deepSeekPageTransport func(*http.Request) (*http.Response, error)
+
+func (f deepSeekPageTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// The off-peak check stores its verdict in the settings row the relay and the
+// sweep read: a changed page suspends off-peak prices, a matching page lifts
+// the suspension, and a page that cannot be read leaves it.
+func TestMySQLDeepSeekOffPeakCheckRecordsItsVerdict(t *testing.T) {
+	d := newDeepSeekStore(t)
+	d.keepOffPeakState(t)
+	page, err := os.ReadFile("../pricing/testdata/deepseek.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve := func(body string, fail error) *http.Client {
+		return &http.Client{Transport: deepSeekPageTransport(func(*http.Request) (*http.Response, error) {
+			if fail != nil {
+				return nil, fail
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+		})}
+	}
+	if err = pricing.RunDeepSeekOffPeakCheck(d.ctx, d.s, serve(string(page), nil)); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := d.s.DeepSeekOffPeakState(d.ctx); err != nil || state.Suspended || state.CheckedAt.IsZero() {
+		t.Fatalf("matching page %+v %v", state, err)
+	}
+	changed := strings.Replace(string(page), "06:00 - 10:00 UTC", "06:00 - 11:00 UTC", 1)
+	if err = pricing.RunDeepSeekOffPeakCheck(d.ctx, d.s, serve(changed, nil)); err != nil {
+		t.Fatal(err)
+	}
+	suspended, err := d.s.DeepSeekOffPeakState(d.ctx)
+	if err != nil || !suspended.Suspended || suspended.Reason != "DeepSeek's off-peak schedule note changed." {
+		t.Fatalf("changed page %+v %v", suspended, err)
+	}
+	if err = pricing.RunDeepSeekOffPeakCheck(d.ctx, d.s, serve("", errors.New("connection refused"))); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := d.s.DeepSeekOffPeakState(d.ctx); err != nil || state != suspended {
+		t.Fatalf("unreadable page changed the verdict %+v %v", state, err)
+	}
+	if err = pricing.RunDeepSeekOffPeakCheck(d.ctx, d.s, serve(string(page), nil)); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := d.s.DeepSeekOffPeakState(d.ctx); err != nil || state.Suspended {
+		t.Fatalf("matching page did not lift the suspension %+v %v", state, err)
 	}
 }
