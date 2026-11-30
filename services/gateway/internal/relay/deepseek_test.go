@@ -680,6 +680,78 @@ func TestDeepSeekTopLevelUserID(t *testing.T) {
 	}
 }
 
+// Every encrypted_content that the content policy accepts for a DeepSeek
+// model is removed before DeepSeek receives the request, wherever it sits in
+// the content, an escaped key included. What the policy does not inspect
+// keeps such a key: tool call arguments and inputs, loaded tool definitions
+// and tool schemas.
+func TestDeepSeekRemovesEveryEncryptedContent(t *testing.T) {
+	d := newFakeDeepSeek(t, nil)
+	for _, tc := range []struct {
+		name, path, body, reply string
+		keep                    []string
+	}{
+		{"Responses", "/openai/v1/responses", `{"model":"deepseek-flash","input":[` +
+			`{"type":"reasoning","summary":[{"type":"summary_text","text":"s","encrypted_content":"ENC-1"}],"encrypted_content":"ENC-2"},` +
+			`{"type":"message","role":"user","content":[{"type":"input_text","text":"hi","encrypted_content":"ENC-3"}],"encrypted_content":"ENC-4"},` +
+			`{"type":"function_call","call_id":"c1","name":"f","arguments":"{\"encrypted_content\":\"KEEP-1\"}","encrypted_content":"ENC-5"},` +
+			`{"type":"function_call_output","call_id":"c1","output":[{"type":"input_text","text":"r","encrypted_content":"ENC-6"}]},` +
+			`{"type":"message","role":"user","content":[{"type":"input_text","text":"x","encrypted` + "\\u005f" + `content":"ENC-7"}]},` +
+			`{"type":"tool_search_call","call_id":"c2","execution":"client","arguments":{"query":"q","encrypted_content":"KEEP-2"}},` +
+			`{"type":"tool_search_output","call_id":"c2","execution":"client","tools":[{"type":"function","name":"g","parameters":{"type":"object","properties":{"encrypted_content":{"type":"string"}}},"encrypted_content":"KEEP-3"}]}],` +
+			`"tools":[{"type":"function","name":"g","parameters":{"type":"object","properties":{"encrypted_content":{"type":"string","description":"KEEP-4"}}}}]}`,
+			deepseekFile(t, "resp.out"), []string{"KEEP-1", "KEEP-2", "KEEP-3", "KEEP-4"}},
+		{"Messages", "/anthropic/v1/messages", `{"model":"deepseek-flash","max_tokens":10,` +
+			`"system":[{"type":"text","text":"sys","encrypted_content":"ENC-8"}],"messages":[` +
+			`{"role":"user","content":[{"type":"text","text":"hi","encrypted_content":"ENC-9"}]},` +
+			`{"role":"assistant","content":[{"type":"thinking","thinking":"t","signature":"sig","encrypted_content":"ENC-10"},{"type":"tool_use","id":"t1","name":"f","input":{"encrypted_content":"KEEP-5"}}]},` +
+			`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"r","encrypted_content":"ENC-11"}]}]}],` +
+			`"tools":[{"name":"f","input_schema":{"type":"object","properties":{"encrypted_content":{"type":"string","description":"KEEP-6"}}}}]}`,
+			deepseekFile(t, "am_flash.out"), []string{"KEEP-5", "KEEP-6"}},
+		{"Chat", "/openai/v1/chat/completions", `{"model":"deepseek-flash","messages":[` +
+			`{"role":"user","content":[{"type":"text","text":"hi","encrypted_content":"ENC-12"}]},` +
+			`{"role":"assistant","content":"ok","encrypted_content":"ENC-13","tool_calls":[{"id":"c1","type":"function","function":{"name":"f","arguments":"{}"},"encrypted_content":"ENC-14"}]},` +
+			`{"role":"tool","tool_call_id":"c1","content":"r"}]}`,
+			deepseekChatReply(10, 0, 1), nil},
+		{"count_tokens", "/anthropic/v1/messages/count_tokens", `{"model":"deepseek-flash","system":"s","messages":[{"role":"user","content":[{"type":"text","text":"hi","encrypted_content":"ENC-15"}]}]}`,
+			`{"input_tokens":5}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d.answer(replyWith(200, "application/json", tc.reply))
+			h, f, _ := deepseekFixture(t, d)
+			w := serve(h, tc.path, tc.body)
+			if w.Code != 200 {
+				t.Fatalf("HTTP %d %s", w.Code, w.Body)
+			}
+			call := d.last(t)
+			if strings.Contains(call.raw, "ENC-") {
+				t.Fatalf("encrypted_content reached DeepSeek: %s", call.raw)
+			}
+			for _, kept := range tc.keep {
+				if !strings.Contains(call.raw, kept) {
+					t.Fatalf("%s was removed: %s", kept, call.raw)
+				}
+			}
+			if got := f.payloads[w.Header().Get("X-Request-Id")].Request.Body; got != tc.body {
+				t.Fatalf("inspection kept %s", got)
+			}
+		})
+	}
+	// Content without encrypted_content keeps its items as they were.
+	input := json.RawMessage(`[{"type":"message","role":"user","content":"a \"quoted\" line\nand more"},{"type":"reasoning","summary":[],"encrypted_content":"x"}]`)
+	out, changed := withoutEncryptedContent(input)
+	if !changed || !strings.HasPrefix(string(out), `[{"type":"message","role":"user","content":"a \"quoted\" line\nand more"},`) {
+		t.Fatalf("rewritten input %s", out)
+	}
+	if out, changed = withoutEncryptedContent(json.RawMessage(`"plain text input"`)); changed || string(out) != `"plain text input"` {
+		t.Fatalf("a string input became %s", out)
+	}
+	// A rewritten item keeps its numbers exactly.
+	if out, changed = withoutEncryptedContent(json.RawMessage(`[{"type":"reasoning","n":12345678901234567890,"f":1.50,"encrypted_content":"x"}]`)); !changed || string(out) != `[{"f":1.50,"n":12345678901234567890,"type":"reasoning"}]` {
+		t.Fatalf("rewritten item %s", out)
+	}
+}
+
 // One DeepSeek model's body is written once, already in DeepSeek's form, and
 // no other copy of the request is kept for its routes.
 func TestDeepSeekBodyIsWrittenOnce(t *testing.T) {

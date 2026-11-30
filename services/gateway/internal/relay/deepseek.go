@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -581,16 +582,22 @@ func (p plan) legacyDeepSeekBody(key []byte) ([]byte, error) {
 	return json.Marshal(fields)
 }
 
-// deepseekRewrite puts a request into the form DeepSeek receives. Chat sends
-// its limit as max_tokens, the one DeepSeek enforces, drops stream_options
-// from a request that is not streamed, which DeepSeek refuses there, and
-// carries the gateway's end-user ID as user_id. Responses carries it as user
-// and replays reasoning items without their encrypted_content, which DeepSeek
-// ignores. Messages carries it as metadata.user_id, keeping the other metadata,
-// and drops context_management. Every end-user field of the client is removed,
-// a top-level user_id on every format included, so DeepSeek never sees the
+// deepseekRewrite puts a request into the form DeepSeek receives. Content is
+// sent without encrypted_content, which DeepSeek ignores, such as that of
+// reasoning items Responses clients replay. Chat sends its limit as
+// max_tokens, the one DeepSeek enforces, drops stream_options from a request
+// that is not streamed, which DeepSeek refuses there, and carries the
+// gateway's end-user ID as user_id. Responses carries it as user. Messages
+// carries it as metadata.user_id, keeping the other metadata, and drops
+// context_management. Every end-user field of the client is removed, a
+// top-level user_id on every format included, so DeepSeek never sees the
 // client's own value; count_tokens, which needs no ID, sends no metadata.
 func deepseekRewrite(fields map[string]json.RawMessage, path string, stream bool, userID string) {
+	for _, field := range contentFields {
+		if content, ok := withoutEncryptedContent(fields[field]); ok {
+			fields[field] = content
+		}
+	}
 	id, _ := json.Marshal(userID)
 	switch path {
 	case "/v1/chat/completions":
@@ -608,9 +615,6 @@ func deepseekRewrite(fields map[string]json.RawMessage, path string, stream bool
 		delete(fields, "safety_identifier")
 		delete(fields, "user_id")
 		fields["user"] = id
-		if input, ok := withoutEncryptedContent(fields["input"]); ok {
-			fields["input"] = input
-		}
 	case "/v1/messages":
 		metadata := object(fields["metadata"])
 		if metadata == nil {
@@ -627,17 +631,82 @@ func deepseekRewrite(fields map[string]json.RawMessage, path string, stream bool
 	}
 }
 
-// withoutEncryptedContent removes encrypted_content from the reasoning items
-// of a Responses input list.
+// withoutEncryptedContent removes from a content field (contentFields) every
+// encrypted_content key that the content policy accepts for a DeepSeek model:
+// anywhere in the content but in the values it leaves uninspected
+// (opaqueContent, cache_control). It reports whether it removed any. Of a
+// list, only the items that held one are rewritten.
 func withoutEncryptedContent(raw json.RawMessage) (json.RawMessage, bool) {
-	return eachObject(raw, func(item map[string]json.RawMessage) (json.RawMessage, bool) {
-		if _, ok := item["encrypted_content"]; !ok || str(item["type"]) != "reasoning" {
-			return nil, false
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return withoutEncryptedContentIn(raw)
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(trimmed, &items) != nil {
+		return raw, false
+	}
+	changed := false
+	for i, item := range items {
+		if out, ok := withoutEncryptedContentIn(item); ok {
+			items[i], changed = out, true
 		}
-		delete(item, "encrypted_content")
-		out, err := json.Marshal(item)
-		return out, err == nil
-	})
+	}
+	if !changed {
+		return raw, false
+	}
+	out, err := json.Marshal(items)
+	if err != nil {
+		return raw, false
+	}
+	return out, true
+}
+
+// withoutEncryptedContentIn is withoutEncryptedContent for one value, which
+// is decoded and written again only when it may hold such a key: a value
+// without a backslash spells each of its keys as is.
+func withoutEncryptedContentIn(raw json.RawMessage) (json.RawMessage, bool) {
+	if !bytes.Contains(raw, []byte("encrypted_content")) && bytes.IndexByte(raw, '\\') < 0 {
+		return raw, false
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	var v any
+	if d.Decode(&v) != nil || !dropEncryptedContent(v, "") {
+		return raw, false
+	}
+	out, err := json.Marshal(v)
+	if err != nil {
+		return raw, false
+	}
+	return out, true
+}
+
+// dropEncryptedContent removes the encrypted_content keys of a decoded content
+// value where contentPolicy.validate accepts them, and reports whether it
+// removed any.
+func dropEncryptedContent(v any, parent string) bool {
+	removed := false
+	switch x := v.(type) {
+	case []any:
+		for _, item := range x {
+			removed = dropEncryptedContent(item, parent) || removed
+		}
+	case map[string]any:
+		if parent == "cache_control" || parent == "prompt_cache_breakpoint" {
+			return false
+		}
+		typ, _ := x["type"].(string)
+		for k, item := range x {
+			switch {
+			case k == "encrypted_content":
+				delete(x, k)
+				removed = true
+			case !opaqueContent(k, typ):
+				removed = dropEncryptedContent(item, k) || removed
+			}
+		}
+	}
+	return removed
 }
 
 // eachObject rewrites the objects of a JSON array that change returns, and

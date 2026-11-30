@@ -248,8 +248,9 @@ func validatePayloadWithImages(m map[string]json.RawMessage, path, upstream stri
 // value is the rule every OpenAI and Anthropic model follows.
 //
 // DeepSeek models also accept what DeepSeek bills as ordinary input: reasoning
-// items replayed by stateless Responses clients (their encrypted_content is
-// removed before forwarding), one-hour cache writes, which DeepSeek prices as
+// items replayed by stateless Responses clients (encrypted_content, here or
+// anywhere else in content, is removed before forwarding:
+// withoutEncryptedContent), one-hour cache writes, which DeepSeek prices as
 // any other input, context_management on Messages (removed before forwarding),
 // and the loading records of client-side tool search. DeepSeek's own
 // server-side web tools are refused with their own reason.
@@ -263,12 +264,15 @@ var deepseekContentTypes = map[string]bool{"reasoning": true, "reasoning_text": 
 // reasoning item, which the gateway removes before forwarding.
 const deepseekEncryptedContentBytes = 65536
 
+// contentFields are the fields of a request that hold its content.
+var contentFields = []string{"input", "messages", "system"}
+
 func (c contentPolicy) validatePayload(m map[string]json.RawMessage, path, upstream string) (imageInputSummary, error) {
 	images := imageInputSummary{policy: c}
 	if err := c.capabilities(m, path); err != nil {
 		return images, err
 	}
-	for _, field := range []string{"input", "messages", "system"} {
+	for _, field := range contentFields {
 		raw, ok := m[field]
 		if !ok {
 			continue
@@ -520,7 +524,7 @@ func (c contentPolicy) validate(v any, parent string) error {
 			if k == "ttl" && item == "1h" && !c.deepseek {
 				return errors.New("one-hour cache writes require separate pricing")
 			}
-			if k == "arguments" || k == "input" || k == "input_schema" || k == "parameters" || k == "tools" && (typ == "tool_addition" || typ == "tool_search_output") {
+			if opaqueContent(k, typ) {
 				continue
 			}
 			if err := c.validate(item, k); err != nil {
@@ -529,6 +533,13 @@ func (c contentPolicy) validate(v any, parent string) error {
 		}
 	}
 	return nil
+}
+
+// opaqueContent reports a value inside content that validate leaves
+// uninspected: tool call arguments and inputs, JSON schemas, and the tools
+// that a tool_addition or tool_search_output of type typ loads.
+func opaqueContent(key, typ string) bool {
+	return key == "arguments" || key == "input" || key == "input_schema" || key == "parameters" || key == "tools" && (typ == "tool_addition" || typ == "tool_search_output")
 }
 
 // toolCallPart reports a tool call in an assistant message's tool_calls.
