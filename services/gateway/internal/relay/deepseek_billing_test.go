@@ -1,12 +1,15 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -336,6 +339,59 @@ func TestDeepSeekReplySettlements(t *testing.T) {
 	h.settleContentReview(&s, p)
 	if s.CostMicros != 46_138 {
 		t.Fatalf("clamped content review cost %d", s.CostMicros)
+	}
+}
+
+// logBuffer collects log output written from any goroutine.
+type logBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// captureLogs sends the default logger's output to a buffer until the test
+// ends.
+func captureLogs(t *testing.T) *logBuffer {
+	t.Helper()
+	logs := &logBuffer{}
+	previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+	t.Cleanup(func() {
+		slog.SetDefault(previous)
+		log.SetOutput(writer)
+		log.SetFlags(flags)
+	})
+	return logs
+}
+
+// A settlement the store refuses is logged with the request's ID and outcome:
+// the client has its answer, but the request keeps its holds until recovery.
+// Here the store refuses the bounded settlement of a content review refusal
+// on a legacy route at DeepSeek's host.
+func TestRefusedSettlementIsLogged(t *testing.T) {
+	logs := captureLogs(t)
+	d := newFakeDeepSeek(t, replyWith(400, "application/json", `{"error":{"message":"Content Exists Risk","type":"invalid_request_error","param":null,"code":"invalid_request_error"}}`))
+	h, f := legacyFixture(t, d)
+	f.settleError = errors.New("invalid content review settlement")
+	w := serve(h, "/anthropic/v1/messages", `{"model":"ds-legacy","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
+	if w.Code != 400 || len(f.settlements) != 0 {
+		t.Fatalf("HTTP %d %s, %d settlements", w.Code, w.Body, len(f.settlements))
+	}
+	for _, want := range []string{"level=ERROR", `msg="Request settlement was not stored"`, "request_id=" + w.Header().Get("X-Request-Id"), "status=failed", "error_code=upstream_400", `error="invalid content review settlement"`} {
+		if !strings.Contains(logs.String(), want) {
+			t.Fatalf("log %q lacks %s", logs.String(), want)
+		}
 	}
 }
 

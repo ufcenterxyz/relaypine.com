@@ -34,6 +34,8 @@ type fakeRepo struct {
 	rerouteErrors           map[string]error
 	// deadline is the request deadline routing saw.
 	deadline time.Time
+	// settleError refuses every settlement, as a store refuses an invalid one.
+	settleError error
 }
 
 func (f *fakeRepo) ListEndpoints(context.Context) ([]domain.Endpoint, error) { return f.endpoints, nil }
@@ -75,6 +77,9 @@ func (f *fakeRepo) Reroute(_ context.Context, _ string, v domain.Reroute) error 
 func (f *fakeRepo) Settle(_ context.Context, _ string, v domain.Settlement) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.settleError != nil {
+		return f.settleError
+	}
 	f.settlements = append(f.settlements, v)
 	return nil
 }

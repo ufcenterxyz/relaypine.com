@@ -558,7 +558,11 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 		last.settlement.LatencyMS = time.Since(started).Milliseconds()
 		last.settlement.Usage.ImagesRemoved, last.settlement.Usage.ToolsRemoved = p.imagesRemoved, p.toolsRemoved
 		settleCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		_ = h.repo.Settle(settleCtx, p.requestID, last.settlement)
+		if err := h.repo.Settle(settleCtx, p.requestID, last.settlement); err != nil {
+			// The client has its answer, but the request keeps its holds until
+			// recovery releases them; operators must be able to find out why.
+			slog.Error("Request settlement was not stored", "request_id", p.requestID, "status", last.settlement.Status, "error_code", last.settlement.ErrorCode, "error", err)
+		}
 		cancel()
 		if h.flight.draining.Load() {
 			// The gateway is shutting down: free the slots before the body,
