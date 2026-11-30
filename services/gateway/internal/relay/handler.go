@@ -66,10 +66,11 @@ type Handler struct {
 	offPeak offPeakState
 	// reviews counts DeepSeek content review refusals per tenant.
 	reviews reviewCounter
-	// now replaces time.Now for DeepSeek price periods (UseClock), and
-	// countBilled deepseekCountTokensBilled (UseCountTokensBilling).
-	now         func() time.Time
-	countBilled *bool
+	// now replaces time.Now for DeepSeek price periods (UseClock),
+	// countBilled deepseekCountTokensBilled (UseCountTokensBilling), and
+	// toolLess deepseekHoldToolLessOverride in tests.
+	now                   func() time.Time
+	countBilled, toolLess *bool
 	// flight counts the requests being served, for Drain.
 	flight inflight
 }
@@ -417,7 +418,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			priced = p.model.FlexPriced()
 		}
 		reserved, costReserve, err = estimate(input, p.output, priced)
-		if window, held := p.deepseekHold(candidates); held && err == nil {
+		if window, held := p.deepseekHold(candidates, h.holdsToolLess()); held && err == nil {
 			// Routes to DeepSeek hold DeepSeek's bound. A model of another
 			// vendor may also have other routes, so it holds the larger.
 			var sell, cost int64
@@ -859,7 +860,7 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 	var tools []json.RawMessage
 	p.mode, p.tools = mode, json.Unmarshal(m["tools"], &tools) == nil && len(tools) > 0
 	if !p.count && deepseek {
-		if err = p.deepseekOutput(m); err != nil {
+		if err = p.deepseekOutput(m, h.holdsToolLess()); err != nil {
 			return err
 		}
 	} else if !p.count {

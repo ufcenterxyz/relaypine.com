@@ -163,6 +163,13 @@ func (h *Handler) countTokensBilled() bool {
 	return deepseekCountTokensBilled
 }
 
+func (h *Handler) holdsToolLess() bool {
+	if h.toolLess != nil {
+		return *h.toolLess
+	}
+	return deepseekHoldToolLessOverride
+}
+
 func (h *Handler) stallTimeout() time.Duration {
 	if h.stallAfter > 0 {
 		return h.stallAfter
@@ -306,8 +313,9 @@ func turnThinkingOff(path string, m map[string]json.RawMessage) {
 // deepseekOutput sets a DeepSeek model request's output limit: the client's,
 // within the model's max_output_tokens, or the default of its reasoning mode
 // capped by it. Chat sends it as max_tokens, the one limit DeepSeek enforces
-// there. Every limit DeepSeek enforces includes reasoning.
-func (p *plan) deepseekOutput(m map[string]json.RawMessage) error {
+// there. Every limit DeepSeek enforces includes reasoning. toolLess is
+// deepseekHoldToolLessOverride (messagesHoldOutput).
+func (p *plan) deepseekOutput(m map[string]json.RawMessage, toolLess bool) error {
 	field, chat := "max_tokens", p.path == "/v1/chat/completions"
 	if p.path == "/v1/responses" {
 		field = "max_output_tokens"
@@ -334,7 +342,7 @@ func (p *plan) deepseekOutput(m map[string]json.RawMessage) error {
 	m[field] = json.RawMessage(strconv.FormatInt(p.output, 10))
 	p.holdOutput = p.output
 	if p.path == "/v1/messages" {
-		p.holdOutput = messagesHoldOutput(p.output, int64(p.model.EffectiveOutputLimit()), p.mode, p.tools, deepseekHoldToolLessOverride)
+		p.holdOutput = messagesHoldOutput(p.output, int64(p.model.EffectiveOutputLimit()), p.mode, p.tools, toolLess)
 	}
 	return nil
 }
@@ -356,8 +364,9 @@ func messagesHoldOutput(output, ceiling int64, mode deepseekMode, tools, toolLes
 // at its own window. A request for another model with a legacy route at
 // DeepSeek's host is held at DeepSeek's window too, and a Messages request
 // there at DeepSeek's output limit unless thinking is off, so that DeepSeek's
-// raise of its output limit stays within the hold.
-func (p *plan) deepseekHold(candidates []candidate) (int64, bool) {
+// raise of its output limit stays within the hold. toolLess is
+// deepseekHoldToolLessOverride (messagesHoldOutput).
+func (p *plan) deepseekHold(candidates []candidate, toolLess bool) (int64, bool) {
 	if p.model.IsDeepSeek() {
 		return p.model.HoldContextWindow(), true
 	}
@@ -367,7 +376,7 @@ func (p *plan) deepseekHold(candidates []candidate) (int64, bool) {
 		}
 		p.holdOutput = p.output
 		if p.path == "/v1/messages" {
-			p.holdOutput = messagesHoldOutput(p.output, int64(max(p.model.OutputLimit, domain.DeepSeekOutputLimit)), p.mode, p.tools, deepseekHoldToolLessOverride)
+			p.holdOutput = messagesHoldOutput(p.output, int64(max(p.model.OutputLimit, domain.DeepSeekOutputLimit)), p.mode, p.tools, toolLess)
 		}
 		return max(p.model.ContextWindow, domain.DeepSeekContextWindow), true
 	}

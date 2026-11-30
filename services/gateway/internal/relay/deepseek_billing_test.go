@@ -140,6 +140,100 @@ func TestDeepSeekHoldsThroughTheGateway(t *testing.T) {
 	}
 }
 
+// A Messages request is held at DeepSeek's output limit unless thinking is
+// off. With deepseekHoldToolLessOverride false, only one that offers tools is;
+// a limit above the ceiling holds the limit either way.
+func TestDeepSeekMessagesHoldOutput(t *testing.T) {
+	const ceiling = domain.DeepSeekOutputLimit
+	for _, tc := range []struct {
+		mode            deepseekMode
+		tools, toolLess bool
+		output, want    int64
+	}{
+		{deepseekThinking, false, true, 1024, ceiling},
+		{deepseekThinking, true, true, 1024, ceiling},
+		{deepseekMaxThinking, false, true, 1024, ceiling},
+		{deepseekNoThinking, false, true, 1024, 1024},
+		{deepseekNoThinking, true, true, 1024, 1024},
+		{deepseekThinking, true, false, 1024, ceiling},
+		{deepseekMaxThinking, true, false, 1024, ceiling},
+		{deepseekThinking, false, false, 1024, 1024},
+		{deepseekMaxThinking, false, false, 1024, 1024},
+		{deepseekNoThinking, true, false, 1024, 1024},
+		{deepseekNoThinking, false, false, 1024, 1024},
+		{deepseekThinking, true, true, ceiling + 1, ceiling + 1},
+		{deepseekThinking, true, false, ceiling + 1, ceiling + 1},
+	} {
+		if got := messagesHoldOutput(tc.output, ceiling, tc.mode, tc.tools, tc.toolLess); got != tc.want {
+			t.Errorf("mode %d, tools %v, toolLess %v, output %d: held %d, want %d", tc.mode, tc.tools, tc.toolLess, tc.output, got, tc.want)
+		}
+	}
+}
+
+// Through the gateway, with deepseekHoldToolLessOverride at each value: a
+// Messages request offers tools only with a non-empty tools array, and with
+// the override off only such a request is held at DeepSeek's output limit,
+// on a DeepSeek model and on a legacy route at DeepSeek's host alike. Thinking
+// off holds the limit sent either way.
+func TestDeepSeekToolLessOverride(t *testing.T) {
+	const tool = `{"name":"get_weather","input_schema":{"type":"object","properties":{"city":{"type":"string"}}}}`
+	for _, toolLess := range []bool{true, false} {
+		for _, tc := range []struct {
+			name, fields        string
+			offersTools, thinks bool
+		}{
+			{"tools", `"tools":[` + tool + `],`, true, true},
+			{"empty tools", `"tools":[],`, false, true},
+			{"null tools", `"tools":null,`, false, true},
+			{"no tools", ``, false, true},
+			{"tools, thinking off", `"tools":[` + tool + `],"thinking":{"type":"disabled"},`, true, false},
+		} {
+			for _, legacy := range []bool{false, true} {
+				route := "DeepSeek model"
+				if legacy {
+					route = "legacy route"
+				}
+				t.Run(fmt.Sprintf("%s/%s/toolLess=%v", route, tc.name, toolLess), func(t *testing.T) {
+					d := newFakeDeepSeek(t, replyWith(200, "application/json", deepseekFile(t, "am_flash.out")))
+					h, f, _ := deepseekFixture(t, d)
+					model := "deepseek-v4-pro"
+					if legacy {
+						h, f = legacyFixture(t, d)
+						model = "ds-legacy"
+					}
+					h.toolLess = &toolLess
+					body := bodyOf(t, 3000, `{"model":"`+model+`","max_tokens":1024,`+tc.fields+`"messages":[{"role":"user","content":"%s"}]}`)
+					p := plan{provider: "anthropic", path: "/v1/messages", key: f.key}
+					if err := h.prepare(newRequest("/anthropic/v1/messages", body), &p, f.models); err != nil || p.tools != tc.offersTools {
+						t.Fatalf("offers tools %v, want %v (%v)", p.tools, tc.offersTools, err)
+					}
+					if w := serve(h, "/anthropic/v1/messages", body); w.Code != 200 {
+						t.Fatalf("HTTP %d %s", w.Code, w.Body)
+					}
+					if sent := string(d.last(t).body["max_tokens"]); sent != "1024" {
+						t.Fatalf("sent max_tokens %s", sent)
+					}
+					held := int64(1024)
+					if tc.thinks && (toolLess || tc.offersTools) {
+						held = domain.DeepSeekOutputLimit
+					}
+					input, r := int64(2*len(body)+4096), f.reservations[0]
+					want, _, _ := deepseekEstimate(input, held, domain.DeepSeekContextWindow, r.Model)
+					if legacy {
+						// Another vendor's model holds the larger of its own bound
+						// and DeepSeek's.
+						own, _, _ := estimate(input, 1024, r.Model)
+						want = max(want, own)
+					}
+					if r.Request.ReservedMicros != want || r.CostReserve != want {
+						t.Fatalf("hold %d cost %d, want %d (output %d)", r.Request.ReservedMicros, r.CostReserve, want, held)
+					}
+				})
+			}
+		}
+	}
+}
+
 // The design's E9 end to end: a 120,000-byte Chat request to v4-pro with a
 // client max_completion_tokens is held at 387,088 µUSD and sends max_tokens;
 // its usage settles at 46,640 at peak and 23,320 off-peak.
