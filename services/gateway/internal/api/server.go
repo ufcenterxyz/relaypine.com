@@ -122,6 +122,10 @@ func (s *Server) report(w http.ResponseWriter, err error) {
 		fail(w, 400, "stored_key_endpoint_mismatch", "To move this key to another host, enter its API key again. A saved key is used only with the host it was saved for.")
 	case errors.Is(err, store.ErrModelVendorName):
 		fail(w, 400, "model_vendor_name_mismatch", "A model ID must not name another vendor's model.")
+	case store.Unavailable(err):
+		// The database is down or did not answer in time: an outage the client
+		// can retry, not a request to correct.
+		fail(w, 503, "service_unavailable", "The service is temporarily unavailable. Retry later.")
 	default:
 		fail(w, 400, "invalid_request", "The request could not be completed. Check the values and try again.")
 	}

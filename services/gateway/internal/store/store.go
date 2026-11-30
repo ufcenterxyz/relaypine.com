@@ -10,12 +10,14 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -218,6 +220,16 @@ func dbError(err error) error {
 		return ErrConflict
 	}
 	return err
+}
+
+// Unavailable reports whether err means the database could not be reached or
+// did not answer in time, rather than that it refused an operation: a broken,
+// invalid or closed connection, a network error, or a deadline or
+// cancellation that ended the call.
+func Unavailable(err error) bool {
+	var network net.Error
+	return errors.Is(err, driver.ErrBadConn) || errors.Is(err, sql.ErrConnDone) || errors.Is(err, mysql.ErrInvalidConn) ||
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.As(err, &network)
 }
 func (s *Store) encrypt(value, scope string) ([]byte, error) {
 	nonce := make([]byte, s.aead.NonceSize())
