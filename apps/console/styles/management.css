@@ -250,7 +250,7 @@
 .rp-management-discovered-list li { padding: 10px 0; }
 .rp-management-discovered-list li + li { border-top: 1px solid var(--rp-line); }
 .rp-management-discovered-limits { padding-top: 15px; border-top: 1px solid var(--rp-line); }
-.rp-management-limit-values { display: flex; gap: 35px; margin-top: 10px; }
+.rp-management-limit-values { display: flex; flex-wrap: wrap; gap: 8px 35px; margin-top: 10px; }
 .rp-management-limit-values > div { display: flex; align-items: baseline; gap: 6px; }
 .rp-management-limit-values strong { font-family: var(--font-geist-mono), monospace; font-size: 19px; font-weight: 450; letter-spacing: -.5px; }
 .rp-management-limit-values span { font-size: 11px; color: var(--rp-muted); }

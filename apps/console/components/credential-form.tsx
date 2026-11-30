@@ -608,7 +608,8 @@ export function CredentialForm({
                         <div><strong>{count(result.defaults.tpm)}</strong><span>TPM</span></div>
                         {deepSeek && <div><strong>{count(result.defaults.max_concurrency)}</strong><span>{t.concurrency}</span></div>}
                       </div>
-                      {deepSeek && <p className="mt-2 text-xs leading-5 text-default-500">{ds.limitsHelp}</p>}
+                      {/* The gateway's warnings below say why a DeepSeek key
+                          has local limits; Advanced settings say the rest. */}
                       <p className="mt-2 text-xs leading-5 text-default-500">
                         {credential
                           ? t.credentialEditPreserved
