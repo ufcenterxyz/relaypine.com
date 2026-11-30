@@ -117,7 +117,7 @@ func TestAdminDeepSeekCredentials(t *testing.T) {
 	expectStatus(t, w, 200)
 	c := decodeResponse[domain.Credential](t, w)
 	f.credentials = append(f.credentials, c.ID)
-	if c.QuotaGroup != "" || c.RPM != 10000 || c.TPM != 100000000 || c.MaxConcurrency != 20 || !c.Enabled || c.Name != "DeepSeek test account key" || strings.Contains(w.Body.String(), "sk-deepseek-api-test") {
+	if c.QuotaGroup != "" || c.RPM != 10000 || c.TPM != 100000000 || c.MaxConcurrency != 10 || !c.Enabled || c.Name != "DeepSeek test account key" || strings.Contains(w.Body.String(), "sk-deepseek-api-test") {
 		t.Fatalf("DeepSeek defaults %+v", c)
 	}
 	full := map[string]any{"id": c.ID, "name": c.Name, "endpoint_id": endpoint, "quota_group": "", "rpm": 100, "tpm": 1000, "max_concurrency": 5, "enabled": true}

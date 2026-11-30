@@ -8,8 +8,10 @@ import (
 
 func TestDefaultCredentialForDeepSeek(t *testing.T) {
 	// No quota group: only the operator knows which keys share an account.
+	// Ten concurrent requests per key: three busy keys of worst-case requests
+	// fit the gateway's memory (review round 1, R9).
 	c := DefaultCredential(Endpoint{ID: DeepSeekEndpointID, Name: "DeepSeek official", Provider: "deepseek"})
-	want := Credential{Name: "DeepSeek official key", EndpointID: DeepSeekEndpointID, QuotaGroup: "", Enabled: true, RPM: 10000, TPM: 100000000, MaxConcurrency: 20}
+	want := Credential{Name: "DeepSeek official key", EndpointID: DeepSeekEndpointID, QuotaGroup: "", Enabled: true, RPM: 10000, TPM: 100000000, MaxConcurrency: 10}
 	if c != want {
 		t.Fatalf("DeepSeek defaults %+v", c)
 	}
@@ -18,7 +20,7 @@ func TestDefaultCredentialForDeepSeek(t *testing.T) {
 	if c.RPM < 1 || c.RPM > 100000 || c.TPM < 1 || c.TPM > 100000000 || c.MaxConcurrency < 1 || c.MaxConcurrency > 1000 {
 		t.Fatalf("DeepSeek defaults outside the API bounds: %+v", c)
 	}
-	if c := DefaultCredential(Endpoint{ID: "end_ds", Provider: "deepseek"}); c.Name != "deepseek key" || c.QuotaGroup != "" || c.RPM != 10000 || c.MaxConcurrency != 20 {
+	if c := DefaultCredential(Endpoint{ID: "end_ds", Provider: "deepseek"}); c.Name != "deepseek key" || c.QuotaGroup != "" || c.RPM != 10000 || c.MaxConcurrency != 10 {
 		t.Fatalf("unnamed DeepSeek endpoint defaults %+v", c)
 	}
 }
