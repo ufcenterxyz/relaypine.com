@@ -1,8 +1,10 @@
 package pricing
 
 import (
-	"relaypine.com/gateway/internal/domain"
+	"strings"
 	"time"
+
+	"relaypine.com/gateway/internal/domain"
 )
 
 type Item struct {
@@ -53,6 +55,10 @@ func HasRates(m domain.Model) bool {
 
 // Build keeps disabled entries disabled, and never changes a manually priced
 // model when no trusted reference exists. Callers explicitly select every edit.
+// A model is eligible for its vendor's reference price through an enabled
+// official endpoint of that vendor whose allowlist admits it
+// (domain.ReferenceEligible); its price is matched by its own provider and
+// exact upstream ID, so a model never takes another vendor's price.
 func Build(catalog Catalog, models []domain.Model, endpoints []domain.Endpoint, kind string) Preview {
 	now := time.Now().UTC()
 	p := Preview{Kind: kind, CheckedAt: now, ExpiresAt: now.Add(15 * time.Minute), Sources: catalog.Sources, Items: []Item{}}
@@ -61,7 +67,7 @@ func Build(catalog Catalog, models []domain.Model, endpoints []domain.Endpoint, 
 		item := Item{ID: m.ID, Name: m.Name, Version: m.Version, Before: m, After: m, Status: "unmatched"}
 		var eligible bool
 		for _, e := range endpoints {
-			if e.Enabled && e.Provider == m.Provider && OfficialEndpoint(e.Provider, e.BaseURL) && (len(e.Models) == 0 || contains(e.Models, m.ID) || contains(e.Models, m.UpstreamModel)) {
+			if domain.ReferenceEligible(m, e) {
 				eligible = true
 				break
 			}
@@ -81,9 +87,12 @@ func Build(catalog Catalog, models []domain.Model, endpoints []domain.Endpoint, 
 		default:
 			item.After = ApplyRate(m, rate)
 			item.Status = "matched"
+			// A source remark, such as DeepSeek's changed off-peak schedule,
+			// explains a matched price without changing its status.
+			item.Reason = rate.Note
 			if m.PricingReference == nil && HasRates(m) && !SameRates(m, item.After) {
 				item.Status = "manual"
-				item.Reason = "Applying this reference replaces your manual sales and cost rates with the official standard rates."
+				item.Reason = strings.TrimSpace("Applying this reference replaces your manual sales and cost rates with the official standard rates. " + rate.Note)
 			}
 			item.SourceURL, item.SourceName, item.ReferenceModel = rate.Reference.SourceURL, rate.Reference.SourceName, rate.Reference.Model
 		}

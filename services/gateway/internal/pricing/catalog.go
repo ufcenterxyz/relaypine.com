@@ -13,7 +13,6 @@ import (
 	"io"
 	"math/big"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -36,9 +35,23 @@ type Rate struct {
 	// MaxInputTokens, if the provider charges more for them.
 	Long *LongRate
 	// Flex is OpenAI's published Flex processing price, if the model has one.
-	Flex      *FlexRate
+	Flex *FlexRate
+	// OffPeak is DeepSeek's published off-peak price, which replaces the
+	// standard (peak) price outside DeepSeek's peak hours.
+	OffPeak *OffPeakRate
+	// ContextWindow, OutputLimit and InputModalities describe the upstream
+	// model as its price page states them. Only DeepSeek's page sets them.
+	ContextWindow   int64
+	OutputLimit     int
+	InputModalities []string
+	// Note is a remark on the source, shown as the preview item's reason.
+	Note      string
 	Reference domain.PriceReference
 }
+
+// OffPeakRate holds an off-peak price's input, output, cached input and cache
+// write rates.
+type OffPeakRate struct{ Input, Output, Cached, CacheWrite int64 }
 
 // LongRate holds a long context price's input, output, cached input and cache
 // write rates.
@@ -62,47 +75,41 @@ type Catalog struct {
 	Sources []Source
 }
 
+// officialSources are the official price pages, by vendor. A vendor without
+// one is never fetched.
+var officialSources = []struct{ provider, url string }{
+	{"anthropic", AnthropicURL},
+	{"openai", OpenAIURL},
+	{domain.VendorDeepSeek, DeepSeekURL},
+}
+
+// sourceClient fetches price pages: bounded in time, and never following a
+// redirect.
+func sourceClient() *http.Client {
+	return &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
 // Sources and redirects are fixed and allowlisted. Responses are bounded and
 // parsed afresh for every preview; a changed or unavailable document fails closed.
 func Fetch(ctx context.Context, providers []string) Catalog {
-	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
-	return FetchWithClient(ctx, providers, client)
+	return FetchWithClient(ctx, providers, sourceClient())
 }
 func FetchWithClient(ctx context.Context, providers []string, client *http.Client) Catalog {
 	result := Catalog{Rates: map[string]Rate{}, Sources: []Source{}}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	for _, provider := range []string{"anthropic", "openai"} {
-		if !contains(providers, provider) {
+	for _, official := range officialSources {
+		if !contains(providers, official.provider) {
 			continue
 		}
 		wg.Add(1)
-		go func(provider string) {
+		go func(provider, u string) {
 			defer wg.Done()
-			u := AnthropicURL
-			if provider == "openai" {
-				u = OpenAIURL
-			}
 			source := Source{Provider: provider, URL: u, CheckedAt: time.Now().UTC()}
-			req, _ := http.NewRequestWithContext(ctx, "GET", u+".md", nil)
-			req.Header.Set("Accept", "text/markdown")
-			req.Header.Set("User-Agent", "RelayPine/1.0 (+https://github.com/ufcenterxyz/relaypine.com)")
-			resp, err := client.Do(req)
+			document, err := fetchDocument(ctx, client, u)
 			var rates map[string]Rate
 			if err == nil {
-				defer resp.Body.Close()
-				if resp.StatusCode != 200 {
-					err = errors.New("source unavailable")
-				} else {
-					var body []byte
-					body, err = io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
-					if err == nil && len(body) > 1<<20 {
-						err = errors.New("source too large")
-					}
-					if err == nil {
-						rates, err = Parse(provider, string(body), source.CheckedAt)
-					}
-				}
+				rates, err = Parse(provider, document, source.CheckedAt)
 			}
 			if err != nil {
 				source.Error = "Official pricing could not be verified. Existing prices were not changed."
@@ -115,10 +122,34 @@ func FetchWithClient(ctx context.Context, providers []string, client *http.Clien
 					result.Rates[provider+":"+id] = rate
 				}
 			}
-		}(provider)
+		}(official.provider, official.url)
 	}
 	wg.Wait()
 	return result
+}
+
+// fetchDocument reads the Markdown copy of an official price page, at most
+// 1 MiB, without credentials.
+func fetchDocument(ctx context.Context, client *http.Client, u string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", u+".md", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", "text/markdown")
+	req.Header.Set("User-Agent", "RelayPine/1.0 (+https://github.com/ufcenterxyz/relaypine.com)")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", errors.New("source unavailable")
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	if err == nil && len(body) > 1<<20 {
+		err = errors.New("source too large")
+	}
+	return string(body), err
 }
 
 var dollars = regexp.MustCompile(`^\$([0-9]+(?:\.[0-9]{1,6})?)(?:\s*/\s*MTok)?(?:<sup>[0-9]+</sup>)?$`)
@@ -215,6 +246,9 @@ func cells(line string) []string {
 // Parse accepts only documented standard tables. A malformed relevant row
 // invalidates the provider result rather than publishing a partial guessed list.
 func Parse(provider, document string, checked time.Time) (map[string]Rate, error) {
+	if provider == domain.VendorDeepSeek {
+		return parseDeepSeek(document, checked)
+	}
 	start, end := "## Model pricing", "## Cloud platform pricing"
 	u, name := AnthropicURL, "Anthropic official reference"
 	if provider == "openai" {
@@ -668,19 +702,11 @@ func (c Catalog) Match(provider, id string) (Rate, bool) {
 	}
 	return Rate{}, false
 }
-func OfficialEndpoint(provider, base string) bool {
-	u, err := url.Parse(base)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Port() != "" && u.Port() != "443") {
-		return false
-	}
-	host := "api.anthropic.com"
-	if provider == "openai" {
-		host = "api.openai.com"
-	} else if provider != "anthropic" {
-		return false
-	}
-	return strings.EqualFold(u.Hostname(), host) && (u.EscapedPath() == "" || u.EscapedPath() == "/" || u.EscapedPath() == "/v1" || u.EscapedPath() == "/v1/")
-}
+
+// OfficialEndpoint reports whether base is OpenAI's or Anthropic's canonical
+// API origin for provider (domain.OfficialEndpoint). DeepSeek endpoints are
+// official by their provider, not their address.
+func OfficialEndpoint(provider, base string) bool { return domain.OfficialEndpoint(provider, base) }
 func contains(items []string, s string) bool {
 	for _, v := range items {
 		if v == s {
@@ -720,6 +746,20 @@ func ApplyRate(m domain.Model, rate Rate) domain.Model {
 				CostInputRate: l.Input, CostOutputRate: l.Output, CostCachedRate: l.Cached, CostCacheWriteRate: l.CacheWrite,
 			}
 		}
+	}
+	m.OffPeak = nil
+	if rate.Reference.Provider == domain.VendorDeepSeek {
+		// DeepSeek's standard rates are its peak prices. Its off-peak price
+		// comes only from its page, under its schedule. The page's limits
+		// never lower a model's own: they bound holds.
+		if o := rate.OffPeak; o != nil {
+			m.OffPeak = &domain.OffPeakPrice{Schedule: domain.OffPeakScheduleDeepSeek,
+				InputRate: o.Input, OutputRate: o.Output, CachedRate: o.Cached, CacheWriteRate: o.CacheWrite,
+				CostInputRate: o.Input, CostOutputRate: o.Output, CostCachedRate: o.Cached, CostCacheWriteRate: o.CacheWrite}
+		}
+		m.ContextWindow = max(m.ContextWindow, rate.ContextWindow)
+		m.OutputLimit = max(m.OutputLimit, rate.OutputLimit)
+		m.InputModalities = append([]string(nil), rate.InputModalities...)
 	}
 	m.Kind = domain.ModelKindFor(m.Provider, m.UpstreamModel)
 	ref := rate.Reference
