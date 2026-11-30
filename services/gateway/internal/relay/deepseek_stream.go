@@ -142,7 +142,9 @@ func (h *Handler) deepseekStream(w http.ResponseWriter, r *http.Request, respons
 	lineStart := true
 	committed, clientFailed := false, false
 	// dataEvents counts the events with data; queued marks DeepSeek's frame
-	// for a request it could not start in time, as the first of them.
+	// for a request it could not start in time, as the first of them: an
+	// error object without type, usage or event line. Any other error
+	// event is the stream's own failure.
 	dataEvents, queued := 0, false
 	commit := func() {
 		if committed {
@@ -174,7 +176,8 @@ func (h *Handler) deepseekStream(w http.ResponseWriter, r *http.Request, respons
 		first := dataEvents == 0
 		dataEvents++
 		obj := object(data)
-		if anthropic && !named && unnamedDeepSeekError(obj) {
+		unnamed := !named && unnamedDeepSeekError(obj)
+		if anthropic && unnamed {
 			tracker.failed = true
 			queued = queued || first
 			if !committed {
@@ -186,7 +189,7 @@ func (h *Handler) deepseekStream(w http.ResponseWriter, r *http.Request, respons
 		if _, err := tracker.inspect(data, p); err != nil {
 			return nil, err
 		}
-		if first && tracker.failed && !tracker.finalFailedUsage {
+		if first && unnamed && !tracker.finalFailedUsage {
 			queued = true
 		}
 		return nil, nil
@@ -376,7 +379,8 @@ func (h *Handler) deepseekStream(w http.ResponseWriter, r *http.Request, respons
 		}
 		switch {
 		case !committed && deadline:
-			fail(w, 502, "upstream_error", message)
+			// As for a reply that is not streamed.
+			fail(w, 503, "upstream_timeout", message)
 		case !committed:
 			fail(w, 502, "upstream_error", "Upstream stream could not be read")
 		case connected:

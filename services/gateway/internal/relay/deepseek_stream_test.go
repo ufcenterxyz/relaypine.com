@@ -108,6 +108,12 @@ func TestDeepSeekStreamFailures(t *testing.T) {
 		{"queue timeout after keep-alive", "/anthropic/v1/messages", ": keep-alive\n\n" + queued, 200, "failed", "upstream_queue_timeout", false, false, ": keep-alive\n\n" + rewritten},
 		{"unnamed error after the start", "/anthropic/v1/messages", messageStart + queued, 200, "failed", "upstream_stream_error", false, false, messageStart + rewritten},
 		{"Chat error as the first frame", "/openai/v1/chat/completions", queued, 200, "failed", "upstream_queue_timeout", false, false, queued},
+		{"Responses unnamed error as the first frame", "/openai/v1/responses", queued, 200, "failed", "upstream_queue_timeout", false, false, queued},
+		// Only DeepSeek's unnamed frame says it could not start the request.
+		{"Messages error event first", "/anthropic/v1/messages", "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"failed\"}}\n\n", 200, "failed", "upstream_stream_error", false, false, "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"failed\"}}\n\n"},
+		{"Responses error event first", "/openai/v1/responses", "event: error\ndata: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"failed\"}\n\n", 200, "failed", "upstream_stream_error", false, false, "event: error\ndata: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"failed\"}\n\n"},
+		{"Responses failed first", "/openai/v1/responses", "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"id\":\"r\",\"status\":\"failed\",\"error\":{\"code\":\"server_error\",\"message\":\"failed\"}}}\n\n", 200, "failed", "upstream_stream_error", false, false, "response.failed"},
+		{"Chat typed error first", "/openai/v1/chat/completions", "data: {\"type\":\"error\",\"error\":{\"message\":\"failed\"}}\n\n", 200, "failed", "upstream_stream_error", false, false, "data: {\"type\":\"error\",\"error\":{\"message\":\"failed\"}}\n\n"},
 		{"only keep-alive comments", "/openai/v1/chat/completions", ": keep-alive\n\n: keep-alive\n\n", 200, "failed", "upstream_queue_timeout", false, false, ": keep-alive\n\n: keep-alive\n\ndata: {\"error\":{\"message\":\"The upstream stream ended before completion\",\"type\":\"upstream_error\"},\"type\":\"error\"}\n\n"},
 		{"cut without final usage", "/openai/v1/chat/completions", chatDelta, 200, "failed", "upstream_stream_incomplete", false, false, chatDelta + "data: {\"error\":{\"message\":\"The upstream stream ended before completion\",\"type\":\"upstream_error\"},\"type\":\"error\"}\n\n"},
 	} {
@@ -168,6 +174,40 @@ func TestDeepSeekStreamDeadline(t *testing.T) {
 	}
 	if !strings.HasSuffix(w.Body.String(), "data: {\"error\":{\"message\":\"The request exceeded the gateway's time limit.\",\"type\":\"upstream_error\"},\"type\":\"error\"}\n\n") {
 		t.Fatalf("client received %q", w.Body)
+	}
+}
+
+// A stream cut by the gateway's deadline before anything reached the client
+// gets the answer a reply that is not streamed gets: 503 upstream_timeout.
+func TestDeepSeekStreamDeadlineBeforeAnything(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(200)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer upstream.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	request, _ := http.NewRequestWithContext(ctx, "POST", upstream.URL, nil)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	h, f, _ := deepseekFixture(t, nil)
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/openai/v1/chat/completions", nil).WithContext(ctx)
+	var s domain.Settlement
+	h.deepseekStream(w, r, response, response.Body, plan{provider: "openai", path: "/v1/chat/completions", model: f.models[0]}, &s, nil)
+	if s.Status != "failed" || s.ErrorCode != "gateway_deadline" || s.Usage.Known {
+		t.Fatalf("settlement %+v", s)
+	}
+	var reply struct {
+		Error struct{ Type, Code, Message string } `json:"error"`
+	}
+	if json.Unmarshal(w.Body.Bytes(), &reply) != nil || w.Code != 503 || reply.Error.Code != "upstream_timeout" || reply.Error.Type != "upstream_timeout" || reply.Error.Message != deepseekDeadlineMessage {
+		t.Fatalf("HTTP %d %s", w.Code, w.Body)
 	}
 }
 
