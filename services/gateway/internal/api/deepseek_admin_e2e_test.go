@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -43,6 +44,25 @@ func adminDeepSeekCredential(t *testing.T, f *apiFixture, c domain.Credential) d
 	f.credentials = append(f.credentials, saved.ID)
 	t.Cleanup(func() { f.s.Redis.Del(context.Background(), deepSeekBalanceKey(saved.ID)) })
 	return saved
+}
+
+// adminDeepSeekKeepOffPeakState restores the off-peak check's verdict, a row
+// every test shares, after the test.
+func adminDeepSeekKeepOffPeakState(t *testing.T, f *apiFixture) {
+	t.Helper()
+	var saved []byte
+	err := f.db.DB.QueryRowContext(f.ctx, "SELECT config FROM settings WHERE id=?", domain.DeepSeekOffPeakSettingID).Scan(&saved)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		clean := context.Background()
+		if saved != nil {
+			f.db.DB.ExecContext(clean, "UPDATE settings SET config=? WHERE id=?", saved, domain.DeepSeekOffPeakSettingID)
+		} else {
+			f.db.DB.ExecContext(clean, "DELETE FROM settings WHERE id=?", domain.DeepSeekOffPeakSettingID)
+		}
+	})
 }
 
 func adminDeepSeekError(t *testing.T, f *apiFixture, path string, body any, status int, code string) {
@@ -285,6 +305,10 @@ func TestAdminDeepSeekReferencePrices(t *testing.T) {
 		t.Fatalf("publishing dropped the reference %+v", m)
 	}
 	_, customerCookie := f.verifiedCustomer(t, "deepseekcustomer")
+	adminDeepSeekKeepOffPeakState(t, f)
+	if err := f.db.SetDeepSeekOffPeakState(f.ctx, domain.OffPeakState{CheckedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
 	seen := false
 	for _, m := range decodeResponse[domain.Snapshot](t, f.call(t, "GET", "/api/state", customerCookie, f.s.AppURL, nil)).Models {
 		if m.ID == flash.ID {
@@ -296,6 +320,21 @@ func TestAdminDeepSeekReferencePrices(t *testing.T) {
 	}
 	if !seen {
 		t.Fatal("customer cannot see the DeepSeek model")
+	}
+	// While off-peak prices are suspended every DeepSeek request settles at
+	// peak, so customers see no off-peak rates, and never the reason.
+	reason := "deepseek-flash is no longer on DeepSeek's price page."
+	if err := f.db.SetDeepSeekOffPeakState(f.ctx, domain.OffPeakState{Suspended: true, Reason: reason, CheckedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	w = f.call(t, "GET", "/api/state", customerCookie, f.s.AppURL, nil)
+	expectStatus(t, w, 200)
+	if body := w.Body.String(); strings.Contains(body, `"off_peak":`) || strings.Contains(body, reason) || strings.Contains(body, "deepseek_offpeak") || !strings.Contains(body, flash.ID) {
+		t.Fatalf("customer view while suspended %s", body)
+	}
+	operator := decodeResponse[domain.Snapshot](t, f.call(t, "GET", "/api/state", f.operatorCookie, f.s.AdminAppURL, nil))
+	if operator.DeepSeekOffPeak == nil || operator.DeepSeekOffPeak.Reason != reason {
+		t.Fatalf("operator verdict %+v", operator.DeepSeekOffPeak)
 	}
 	// An OpenAI-only selection never fetches DeepSeek's page.
 	gpt := domain.Model{ID: f.prefix + "gpt", Name: "GPT", Provider: "openai", UpstreamModel: "gpt-5", MaxOutputTokens: 1000}

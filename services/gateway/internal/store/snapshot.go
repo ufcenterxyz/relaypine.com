@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"relaypine.com/gateway/internal/domain"
@@ -35,6 +36,15 @@ func (s *Store) Snapshot(ctx context.Context, user domain.User) (domain.Snapshot
 		return result, err
 	}
 	if !user.Operator {
+		// A DeepSeek model's off-peak rates are shown only while they bill:
+		// while the off-peak check's verdict is suspended, or cannot be read,
+		// every DeepSeek request settles at peak rates. Customers never see
+		// the verdict or its reason.
+		offPeakBills := true
+		if slices.ContainsFunc(result.Models, func(m domain.Model) bool { return m.Enabled && m.OffPeak != nil }) {
+			state, err := s.DeepSeekOffPeakState(ctx)
+			offPeakBills = err == nil && !state.Suspended
+		}
 		models := []domain.Model{}
 		for _, m := range result.Models {
 			if !m.Enabled {
@@ -61,11 +71,14 @@ func (s *Store) Snapshot(ctx context.Context, user domain.User) (domain.Snapshot
 				}
 				m.Flex = &f
 			}
-			// Customers see DeepSeek's off-peak selling rates, never its cost.
-			if m.OffPeak != nil {
+			// Customers see DeepSeek's off-peak selling rates while they bill,
+			// never its cost.
+			if m.OffPeak != nil && offPeakBills {
 				o := *m.OffPeak
 				o.CostInputRate, o.CostOutputRate, o.CostCachedRate, o.CostCacheWriteRate = 0, 0, 0, 0
 				m.OffPeak = &o
+			} else {
+				m.OffPeak = nil
 			}
 			m.UpstreamModel = ""
 			m.PricingReference = nil

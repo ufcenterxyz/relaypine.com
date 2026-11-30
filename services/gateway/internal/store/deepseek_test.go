@@ -1093,6 +1093,11 @@ func TestMySQLDeepSeekViews(t *testing.T) {
 		t.Fatalf("operator review detail %+v %v", detail, err)
 	}
 
+	// Customers see off-peak selling rates under a verdict that is not
+	// suspended (TestMySQLDeepSeekCustomerOffPeakFollowsTheVerdict).
+	if err = d.s.SetDeepSeekOffPeakState(d.ctx, domain.OffPeakState{CheckedAt: checked}); err != nil {
+		t.Fatal(err)
+	}
 	customer := d.user
 	customer.Operator = false
 	snapshot, err := d.s.Snapshot(d.ctx, customer)
@@ -1186,5 +1191,92 @@ func TestMySQLDeepSeekOffPeakCheckRecordsItsVerdict(t *testing.T) {
 	}
 	if state, err := d.s.DeepSeekOffPeakState(d.ctx); err != nil || state.Suspended {
 		t.Fatalf("matching page did not lift the suspension %+v %v", state, err)
+	}
+}
+
+// Customers see a DeepSeek model's off-peak selling rates only while they
+// apply. A suspended verdict, or one that cannot be read, settles every
+// DeepSeek request at peak, so customer models then carry no off_peak at all.
+// The verdict and its reason stay with the operator, who still sees each
+// model's stored off-peak price.
+func TestMySQLDeepSeekCustomerOffPeakFollowsTheVerdict(t *testing.T) {
+	d := newDeepSeekStore(t)
+	d.keepOffPeakState(t)
+	customer := d.user
+	customer.Operator = false
+	reason := "DeepSeek's price table has no OFF-PEAK row for 1M OUTPUT TOKENS."
+	checked := time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC)
+	view := func(t *testing.T, user domain.User) (domain.Model, domain.Snapshot, string) {
+		t.Helper()
+		snapshot, err := d.s.Snapshot(d.ctx, user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range snapshot.Models {
+			if m.ID == d.flash.ID {
+				return m, snapshot, string(raw)
+			}
+		}
+		t.Fatal("the snapshot lacks the DeepSeek model")
+		return domain.Model{}, snapshot, ""
+	}
+	for _, tc := range []struct {
+		name   string
+		config string // the stored verdict; empty for none
+		shown  bool
+	}{
+		{"no verdict yet", "", true},
+		{"verdict not suspended", `{"suspended":false,"checked_at":"2026-12-01T06:00:00Z"}`, true},
+		{"suspended verdict", `{"suspended":true,"reason":"` + reason + `","checked_at":"2026-12-01T06:00:00Z"}`, false},
+		{"unreadable verdict", `[1]`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := d.s.DB.ExecContext(d.ctx, "DELETE FROM settings WHERE id=?", domain.DeepSeekOffPeakSettingID); err != nil {
+				t.Fatal(err)
+			}
+			if tc.config != "" {
+				if _, err := d.s.DB.ExecContext(d.ctx, "INSERT INTO settings(id,config) VALUES(?,?)", domain.DeepSeekOffPeakSettingID, tc.config); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m, snapshot, raw := view(t, customer)
+			if tc.shown {
+				o := m.OffPeak
+				if o == nil || o.Schedule != domain.OffPeakScheduleDeepSeek || o.InputRate != 150000 || o.OutputRate != 600000 || o.CachedRate != 3000 || o.CacheWriteRate != 150000 ||
+					o.CostInputRate != 0 || o.CostOutputRate != 0 || o.CostCachedRate != 0 || o.CostCacheWriteRate != 0 {
+					t.Fatalf("customer off-peak price %+v", o)
+				}
+			} else {
+				for _, m := range snapshot.Models {
+					if m.OffPeak != nil {
+						t.Fatalf("customer model %s keeps off-peak rates the gateway does not bill: %+v", m.ID, m.OffPeak)
+					}
+				}
+				if strings.Contains(raw, `"off_peak":`) {
+					t.Fatal("the customer snapshot names off-peak rates")
+				}
+			}
+			// The peak rates are what every request then settles at.
+			if m.InputRate != 300000 || m.OutputRate != 1200000 || m.CachedRate != 6000 || m.CostInputRate != 0 {
+				t.Fatalf("customer standard rates %+v", m)
+			}
+			if snapshot.DeepSeekOffPeak != nil || strings.Contains(raw, "deepseek_offpeak") || strings.Contains(raw, reason) || strings.Contains(raw, "could not be read") {
+				t.Fatalf("the customer snapshot carries the off-peak verdict: %s", raw)
+			}
+			operator, snapshot, _ := view(t, d.user)
+			if operator.OffPeak == nil || *operator.OffPeak != *d.flash.OffPeak {
+				t.Fatalf("operator off-peak price %+v", operator.OffPeak)
+			}
+			if tc.config != "" && (snapshot.DeepSeekOffPeak == nil || snapshot.DeepSeekOffPeak.Suspended == tc.shown) {
+				t.Fatalf("operator verdict %+v", snapshot.DeepSeekOffPeak)
+			}
+			if tc.config != "" && tc.config != `[1]` && !snapshot.DeepSeekOffPeak.CheckedAt.Equal(checked) {
+				t.Fatalf("operator verdict time %+v", snapshot.DeepSeekOffPeak)
+			}
+		})
 	}
 }
