@@ -125,6 +125,17 @@ ever added, the gateway must still reach the upstream APIs and price pages,
 including `api.deepseek.com` (DeepSeek's API) and `api-docs.deepseek.com`
 (DeepSeek's price page, read every six hours).
 
+## Gateway memory
+
+The gateway container has a 1Gi memory limit, a 384Mi request and
+`GOMEMLIMIT=600MiB`, past which the Go runtime collects garbage harder. A
+worst-case DeepSeek request (a 2 MiB body, multi-MiB streamed replies, request
+capture on) holds about 9 MiB, briefly 10-15 MiB when many settle at once, so
+DeepSeek keys default to 10 concurrent requests: three fully busy keys hold
+about 600 MiB. The default applies to keys created after the upgrade. Before
+raising a key's concurrency or adding keys, budget 10-15 MiB per concurrent
+DeepSeek request against the limit.
+
 ## Verification
 
 ```bash

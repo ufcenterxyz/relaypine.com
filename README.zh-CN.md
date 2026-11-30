@@ -45,7 +45,7 @@ make console  # 终端二
 
 1. **Upstreams**：默认官方 OpenAI / Anthropic host 和自动创建的 **DeepSeek official**（地址固定，两种格式共用一把 Key），也可添加兼容 host；支持是否带 `/v1`。指向 `api.deepseek.com` 的 OpenAI / Anthropic 兼容 host 不能再保存为启用，请改用 DeepSeek official。已保存 host 的提供商不能修改。
 2. **Egress proxies**：按需添加 `socks5://user:password@host:port`，每把上游 Key 可绑定固定出口。代理不可用不会自动直连。
-3. **Credentials**：选择平台/上游并粘贴 API Key，点击验证即可读取可用模型和有权限获取的工作区、限额，再保存。名称、共享额度组和容量都有默认值；出口代理、预算及手动覆盖位于高级设置。Anthropic 未绑定工作区的 identity key 可自动发现工作区；存在多个工作区时需要选择一个。DeepSeek Key 验证时还会读取账户余额；它默认 RPM 10,000、TPM 100,000,000、并发 20、不设额度组，同一 DeepSeek 账户的 Key 请填写同一个额度组。
+3. **Credentials**：选择平台/上游并粘贴 API Key，点击验证即可读取可用模型和有权限获取的工作区、限额，再保存。名称、共享额度组和容量都有默认值；出口代理、预算及手动覆盖位于高级设置。Anthropic 未绑定工作区的 identity key 可自动发现工作区；存在多个工作区时需要选择一个。DeepSeek Key 验证时还会读取账户余额；它默认 RPM 10,000、TPM 100,000,000、并发 10（同时限制网关内存，见 [部署说明](k8s/README.md#gateway-memory)）、不设额度组，同一 DeepSeek 账户的 Key 请填写同一个额度组。
 4. **Models & rates**：通过 **Import from upstream** 多选模型并预览参考价，协议、ID、名称和输出上限自动填入。匹配官方标准价格（包括长 prompt 的加价、OpenAI 的 Flex 价格和 DeepSeek 的空闲时段价格）时，售价和参考成本默认 1:1；未知型号及第三方 host 需明确配置价格后启用。已有模型跳过，不覆盖原配置。使用 **Update reference prices** 预览并更新既有模型的最新参考价。
 5. **Routing**：选择最低负载、最高剩余预算或均衡策略，先过滤权限、容量、预算和出口不满足条件的 Key。
 6. **备用通道（可选）**：在 Upstreams 添加 OpenRouter 或 ZenMux 的 Key。**Check key** 不发起付费推理即可确认 Key，并列出该服务商按官方模型名提供了哪些已启用模型。只有某个模型的所有官方通道都出错、Key 被拒绝、被限流或预算用完时才会使用备用通道，并按设置的顺序尝试。OpenRouter 直接用该 API Key 显示账户余额；ZenMux 需要填写可选的 Management API Key 才能显示余额。设置了额度上限的 OpenRouter Key 还会显示该 Key 剩余的额度。

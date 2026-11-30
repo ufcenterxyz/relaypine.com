@@ -71,7 +71,9 @@ DeepSeek 的配置、计费和行为见 [DeepSeek 接入说明](deepseek-compati
 
 **发布后检查。** 在 Web Pod 中确认出口可达且不使用秘密：`fetch("https://api.deepseek.com/models")` 应返回 401，`https://api-docs.deepseek.com/quick_start/pricing.md` 应返回 200。运行 `deepseek status`：`deepseek-official` 存在、提供商为 `deepseek`、已启用，并检查报告中的旧上游、`deepseek-official` ID 冲突、手动定价的 Claude 模型、使用其他厂商名称的 DeepSeek 模型和节假日数据截止日期。之后由管理员在后台添加 Key、验证、导入 `deepseek-flash` 与 `deepseek-v4-pro` 并用小额测试工作空间分别调用 Chat（流式与非流式）、Responses 流式、Messages 流式和 count_tokens，核对请求详情、账本、Key 的成本和余额刷新。
 
-**观察。** 发布后 72 小时内每天运行 `deepseek status`。`costs.stuck`（超过 24 小时加一次对账仍未记录成本的请求）应为 0，非零即告警；`costs.in_flight_over_1h` 是运行超过 1 小时的请求，`costs.awaiting_bound` 是等待按上限值记录成本的请求，二者都属正常，另看上限值记录和超出预留次数（字段说明见 [DeepSeek 接入说明](deepseek-compatibility.md#运维)）。同时观察网关内存，以及 `upstream_4xx`、`gateway_deadline`、`upstream_queue_timeout`、`upstream_interrupted`、`upstream_stalled` 等错误码和 429/402 暂停日志。24 小时后用 [核对 SQL](deepseek-compatibility.md#运维) 对比专用账户的余额变化。DeepSeek 默认并发 20 也用于限制单副本网关的内存：每个长流式请求可能占用 4 MiB 的请求记录缓冲。
+**观察。** 发布后 72 小时内每天运行 `deepseek status`。`costs.stuck`（超过 24 小时加一次对账仍未记录成本的请求）应为 0，非零即告警；`costs.in_flight_over_1h` 是运行超过 1 小时的请求，`costs.awaiting_bound` 是等待按上限值记录成本的请求，二者都属正常，另看上限值记录和超出预留次数（字段说明见 [DeepSeek 接入说明](deepseek-compatibility.md#运维)）。同时观察网关内存，以及 `upstream_4xx`、`gateway_deadline`、`upstream_queue_timeout`、`upstream_interrupted`、`upstream_stalled` 等错误码和 429/402 暂停日志。24 小时后用 [核对 SQL](deepseek-compatibility.md#运维) 对比专用账户的余额变化。
+
+**内存。** 网关容器的内存上限为 1Gi，`GOMEMLIMIT` 为 600MiB，内存 request 为 384Mi。按最坏情况实测，每个 DeepSeek 请求占用约 9 MiB，大量请求同时结算时短暂达到 10–15 MiB，因此 DeepSeek Key 默认并发 10：三把 Key 各跑满 10 个并发约占 600 MiB，是上限的六成。默认值只用于新建的 Key；调高某把 Key 的并发或增加 Key 前，按每个请求 10–15 MiB 估算网关内存。
 
 **回滚。** 先在运行新版本的 Pod 上执行 `/gateway deepseek disable --apply`（如果存在旧上游，加 `--include-legacy`，因为旧版本会不加保护地转发它们），把它输出的 JSON 保存下来，再回滚两个 Deployment 的镜像。停用开关同时停用上游和它们的 Key，JSON 的 `changed` 列出了每一个。旧版本拒绝读取、路由、预留和编辑 DeepSeek 的上游与模型，所以跳过第一步不会把请求发错服务商，只是客户端收到的错误更差。数据保留；回滚后仍待核对的 DeepSeek 成本在再次升级后由对账任务处理。再次升级后，在运行新版本的 Pod 上执行 `/gateway deepseek enable --ids <changed 中的全部 ID，逗号分隔> --apply`，先不加 `--apply` 预览。只在控制台重新启用上游不会恢复它的 Key。
 

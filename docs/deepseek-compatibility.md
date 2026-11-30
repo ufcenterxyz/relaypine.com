@@ -7,7 +7,7 @@ DeepSeek 模型由 DeepSeek 处理请求，DeepSeek 在中华人民共和国境�
 ## 管理员配置
 
 1. **Upstreams**：网关启动时自动创建 “DeepSeek official” 上游（ID `deepseek-official`，提供商 `deepseek`），已有该 ID 的记录时不覆盖。DeepSeek 上游的地址固定为 `https://api.deepseek.com`（OpenAI 格式）和 `https://api.deepseek.com/anthropic`（Anthropic 格式），两者都用 Bearer 认证，保存时忽略填写的地址和认证方式。允许模型列表留空或填 `*` 时可服务所有 DeepSeek 模型；DeepSeek 上游不承接其他模型。可以按账户再建 DeepSeek 上游，ID `deepseek-official` 保留给 DeepSeek。已保存上游的提供商不能修改（409 `endpoint_provider_locked`）。
-2. **Credentials**：在 DeepSeek official 下添加 Key，建议使用 RelayPine 专用的 DeepSeek 账户，最好以美元充值。点击验证只调用免费的 `GET https://api.deepseek.com/v1/models` 和 `GET https://api.deepseek.com/user/balance`，显示每个模型的最大输出、上下文窗口和是否支持图片，以及账户余额；DeepSeek 拒绝 Key 时返回 400 `upstream_key_rejected`。默认限额为 RPM 10,000、TPM 100,000,000、并发 20，不设额度组（见 [限额](#限额额度组与错误)）。DeepSeek Key 没有 Anthropic 工作区。
+2. **Credentials**：在 DeepSeek official 下添加 Key，建议使用 RelayPine 专用的 DeepSeek 账户，最好以美元充值。点击验证只调用免费的 `GET https://api.deepseek.com/v1/models` 和 `GET https://api.deepseek.com/user/balance`，显示每个模型的最大输出、上下文窗口和是否支持图片，以及账户余额；DeepSeek 拒绝 Key 时返回 400 `upstream_key_rejected`。默认限额为 RPM 10,000、TPM 100,000,000、并发 10，不设额度组（见 [限额](#限额额度组与错误)）。DeepSeek Key 没有 Anthropic 工作区。
 3. **Models & rates**：选择 **Import from upstream**，选中 DeepSeek Key，勾选 `deepseek-flash`、`deepseek-v4-pro`，**Review prices** 会显示 DeepSeek 参考价（高峰价与空闲价）、最大输出 393,216，然后导入。模型 ID 不能以其他厂商的模型名开头（`claude`、`anthropic`、`gpt`、`chatgpt`、`codex`、`o` 加数字，400 `model_vendor_name_mismatch`）；DeepSeek 模型的上游 ID 必须匹配 `^deepseek-[a-z0-9][a-z0-9.-]{0,62}$`。
 4. Upstreams 的凭据表显示每个 DeepSeek 账户的余额（各币种的原始金额，每分钟最多读取一次，点刷新会重新读取）。余额只用于显示，不参与预算、选路或停用。
 
@@ -99,7 +99,7 @@ Codex 默认的缓存模式联网搜索工具（`external_web_access:false`）�
 
 ## 限额、额度组与错误
 
-DeepSeek 不公布按 Key 的 RPM/TPM 限额，也不返回限流响应头，只按账户限制并发（deepseek-flash 2,500、deepseek-v4-pro 500，由该账户所有 Key 共享）。因此 DeepSeek Key 默认 RPM 10,000、TPM 100,000,000，并发 20：并发默认值同时限制网关自身的内存占用，提高前先确认网关的资源。DeepSeek Key 默认不设额度组：同一 DeepSeek 账户的 Key 请填写相同的额度组名称，每个账户使用自己的组；额度组的桶取组内最小的限额，多加 Key 不会增加该账户的容量。TPM 在两种格式下都计入输入、缓存读取、缓存写入和输出，准入时加上输出上限。
+DeepSeek 不公布按 Key 的 RPM/TPM 限额，也不返回限流响应头，只按账户限制并发（deepseek-flash 2,500、deepseek-v4-pro 500，由该账户所有 Key 共享）。因此 DeepSeek Key 默认 RPM 10,000、TPM 100,000,000，并发 10：并发默认值同时限制网关自身的内存占用。按最坏情况实测（约 2 MiB 的请求体、数 MiB 的流式回复、开启请求记录），每个 DeepSeek 请求占用约 9 MiB 内存，大量请求同时结算时短暂达到 10–15 MiB；网关容器的内存上限为 1Gi、`GOMEMLIMIT` 为 600MiB，三把 Key 各跑满 10 个并发约占 600 MiB。提高某把 Key 的并发或增加 Key 之前，先按此估算网关内存。默认值只用于新建的 Key，已保存的 Key 保留原来的并发设置。DeepSeek Key 默认不设额度组：同一 DeepSeek 账户的 Key 请填写相同的额度组名称，每个账户使用自己的组；额度组的桶取组内最小的限额，多加 Key 不会增加该账户的容量。TPM 在两种格式下都计入输入、缓存读取、缓存写入和输出，准入时加上输出上限。
 
 | 上游返回 | 处理 |
 | --- | --- |
