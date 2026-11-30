@@ -57,6 +57,10 @@ type Endpoint struct {
 	// ManagementKey reports that a backup has a saved vendor management key,
 	// used only to read the account balance. The key itself is never exposed.
 	ManagementKey bool `json:"management_key,omitempty"`
+	// Official is the vendor whose official API this primary endpoint reaches:
+	// "openai"/"anthropic" for their canonical origins, "deepseek" for a DeepSeek
+	// endpoint, "" otherwise. Computed on read; never stored or accepted.
+	Official string `json:"official,omitempty"`
 }
 type Credential struct {
 	ID             string `json:"id"`
@@ -100,6 +104,9 @@ const (
 
 // PriceReference is server-verified standard text pricing from an official
 // provider. It also pins routing to that provider's canonical API origin.
+// Provider is the vendor that published the price: "openai", "anthropic" or
+// "deepseek" (RefVendor). Rows saved before DeepSeek already name their
+// model's own vendor.
 //
 // MaxInputTokens is the longest prompt the standard price covers. A model
 // with a published long context price carries it as LongContext above this
@@ -152,6 +159,26 @@ type Model struct {
 	// Flex is OpenAI's official price of Flex processing for the model. A
 	// model without one refuses service_tier "flex".
 	Flex *FlexPrice `json:"flex,omitempty"`
+	// OffPeak is DeepSeek's published off-peak price. The standard rates are the
+	// peak rates and price every hold. Set only with a DeepSeek reference.
+	OffPeak *OffPeakPrice `json:"off_peak,omitempty"`
+	// ContextWindow is the upstream's limit on input plus output tokens. DeepSeek
+	// holds are clamped to max(ContextWindow, DeepSeekContextWindow); 0 means
+	// unknown (no clamp).
+	ContextWindow int64 `json:"context_window,omitempty"`
+	// OutputLimit is the most output the upstream can produce whatever the request
+	// asks (DeepSeek's max_output_tokens). DeepSeek models use
+	// max(OutputLimit, DeepSeekOutputLimit); others use it only when set.
+	OutputLimit int `json:"output_limit,omitempty"`
+	// InputModalities lists accepted inputs ("text", "image"). For DeepSeek models
+	// empty means text only.
+	InputModalities []string `json:"input_modalities,omitempty"`
+	// Protocols lists the client protocols that serve the model. Computed on read.
+	Protocols []string `json:"protocols,omitempty"`
+	// DefaultThinking is DefaultThinkingDisabled when a request that names no
+	// reasoning mode runs with thinking off, as DeepSeek's legacy deepseek-chat
+	// did; empty otherwise. Only DeepSeek models have it.
+	DefaultThinking string `json:"default_thinking,omitempty"`
 }
 
 // ModelKindImage marks an image generation model.
@@ -193,7 +220,25 @@ type Usage struct {
 	// ServiceTierDefault, priced at the standard ones. It is empty for every
 	// other request.
 	ServiceTier string `json:"service_tier,omitempty"`
-	Known       bool   `json:"known"`
+	// PricePeriod is PricePeriodPeak or PricePeriodOffPeak for a model with an
+	// off-peak price, and empty for every other model.
+	PricePeriod string `json:"price_period,omitempty"`
+	// ReasoningTokens is informational: already included in OutputTokens.
+	ReasoningTokens int64 `json:"reasoning_tokens,omitempty"`
+	// CostBasis marks a recorded cost that is an upper bound, not a measurement:
+	// CostBasisReservation or CostBasisContentReview.
+	CostBasis string `json:"cost_basis,omitempty"`
+	// OverrunMicros is the priced charge above the customer reservation, which
+	// the customer was not charged. Computed by Store.Settle; operators only.
+	OverrunMicros int64 `json:"overrun_micros,omitempty"`
+	// ImagesRemoved counts the image parts replaced by the text
+	// "[Unsupported Image]" before a DeepSeek model without image input saw
+	// them. Informational.
+	ImagesRemoved int64 `json:"images_removed,omitempty"`
+	// ToolsRemoved counts the cached-mode web search tools removed from a
+	// Responses request to a DeepSeek model. Informational.
+	ToolsRemoved int64 `json:"tools_removed,omitempty"`
+	Known        bool  `json:"known"`
 }
 type Request struct {
 	ID             string    `json:"id"`
@@ -206,7 +251,7 @@ type Request struct {
 	Status         string    `json:"status"`
 	Usage          Usage     `json:"usage"`
 	BillingMode    string    `json:"billing_mode"`
-	CostStatus     string    `json:"cost_status"`
+	CostStatus     string    `json:"cost_status"` // "untracked", "recorded", "pending", or "bounded": an upper bound named by Usage.CostBasis was booked
 	ChargeMicros   int64     `json:"charge_micros"`
 	CostMicros     int64     `json:"cost_micros,omitempty"`
 	ReservedMicros int64     `json:"reserved_micros"`
@@ -250,6 +295,8 @@ type RequestPayload struct {
 	// Upstream is the upstream reply when the client did not receive it
 	// unchanged, such as a provider error. Only the administrator can read it.
 	Upstream *CapturedResponse `json:"upstream,omitempty"`
+	// UpstreamTraceID is DeepSeek's x-ds-trace-id of the last attempt. Operators only.
+	UpstreamTraceID string `json:"upstream_trace_id,omitempty"`
 }
 
 // Bytes is the full body size; Body holds at most the capture limit of it.
@@ -333,6 +380,12 @@ type Snapshot struct {
 	// ReportedLimits holds, per credential ID, the rate limits official
 	// upstreams stated in their latest responses. Operators only.
 	ReportedLimits map[string][]ReportedLimit `json:"reported_limits,omitempty"`
+	// DeepSeekCalendarThrough is the last date (YYYY-MM-DD) with verified Chinese
+	// holiday data for DeepSeek's price periods; empty when none. Operators only.
+	DeepSeekCalendarThrough string `json:"deepseek_calendar_through,omitempty"`
+	// DeepSeekOffPeak is the off-peak verifier's latest verdict; nil before its
+	// first one. Operators only.
+	DeepSeekOffPeak *OffPeakState `json:"deepseek_offpeak,omitempty"`
 }
 
 // ReportedLimit is the per-minute rate limit an official upstream stated for

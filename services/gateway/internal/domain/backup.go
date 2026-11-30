@@ -41,17 +41,23 @@ func BackupCredentialID(vendor string) string { return "backup-" + vendor }
 
 func (e Endpoint) IsBackup() bool { return e.Role == RoleBackup }
 
-// Serves reports whether the endpoint can carry a client protocol.
+// Serves reports whether the endpoint can carry a client protocol. A DeepSeek
+// endpoint, like a backup, speaks both: one DeepSeek key serves the OpenAI and
+// the Anthropic formats.
 func (e Endpoint) Serves(protocol string) bool {
 	if e.IsBackup() {
 		_, ok := FindBackupVendor(e.Vendor)
 		return ok && (protocol == "openai" || protocol == "anthropic")
 	}
+	if e.Provider == VendorDeepSeek {
+		return protocol == VendorOpenAI || protocol == VendorAnthropic
+	}
 	return e.Provider == protocol
 }
 
 // Target returns the base URL and authentication mode for one protocol. A
-// backup always uses its vendor preset, never a stored address.
+// backup always uses its vendor preset, never a stored address, and so does a
+// DeepSeek endpoint: Bearer authentication on both of DeepSeek's addresses.
 func (e Endpoint) Target(protocol string) (string, string) {
 	if e.IsBackup() {
 		vendor, ok := FindBackupVendor(e.Vendor)
@@ -62,6 +68,15 @@ func (e Endpoint) Target(protocol string) (string, string) {
 			return vendor.AnthropicBaseURL, vendor.AnthropicAuthMode
 		}
 		return vendor.OpenAIBaseURL, "bearer"
+	}
+	if e.Provider == VendorDeepSeek {
+		switch protocol {
+		case VendorOpenAI:
+			return DeepSeekOpenAIBase, "bearer"
+		case VendorAnthropic:
+			return DeepSeekAnthropicBase, "bearer"
+		}
+		return "", ""
 	}
 	return e.BaseURL, e.AuthMode
 }
