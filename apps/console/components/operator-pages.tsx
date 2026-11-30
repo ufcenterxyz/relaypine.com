@@ -50,6 +50,7 @@ import {
   deepSeekHost,
   deepSeekModelID,
   deepSeekOutputLimit,
+  hostNameAfterPreset,
   isDeepSeekEndpoint,
   isDeepSeekModel,
   isLegacyDeepSeekHost,
@@ -123,7 +124,7 @@ interface FormConfig {
   fields: Field[];
   initial: FormValues;
   onSubmit: (values: FormValues) => Promise<void>;
-  onChange?: (key: string, value: string, values: FormValues) => FormValues;
+  onChange?: (key: string, value: string, values: FormValues, previous: FormValues) => FormValues;
 }
 // A key's local limits, with the limits its provider last reported for the
 // models it served, so the operator can match them to the key's real tier.
@@ -339,12 +340,14 @@ export function Upstreams() {
             models: "",
             enabled: true,
           },
-      onChange: (key, value, values) =>
+      // A preset brings its address and authentication, and its name
+      // replaces only the previous preset's.
+      onChange: (key, value, values, previous) =>
         key === "provider" && hostPresets[value]
           ? {
               ...values,
               ...hostPresets[value],
-              ...(value === "deepseek" && !String(values.name).trim() ? { name: ds.hostPreset } : {}),
+              name: hostNameAfterPreset(String(values.name ?? ""), String(previous.provider ?? ""), value),
             }
           : values,
       onSubmit: async (values) => {

@@ -56,7 +56,8 @@ export function ResourceForm({
   onSubmit: (values: FormValues) => Promise<void>;
   onClose: () => void;
   submitLabel?: string;
-  onChange?: (key: string, value: string, values: FormValues) => FormValues;
+  // values already hold the change; previous are the values before it.
+  onChange?: (key: string, value: string, values: FormValues, previous: FormValues) => FormValues;
 }) {
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -85,7 +86,7 @@ export function ResourceForm({
   function update(key: string, value: string | boolean) {
     setValues((v) =>
       typeof value === "string" && onChange
-        ? onChange(key, value, { ...v, [key]: value })
+        ? onChange(key, value, { ...v, [key]: value }, v)
         : { ...v, [key]: value },
     );
   }

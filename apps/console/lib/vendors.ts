@@ -83,6 +83,18 @@ export function defaultKeyHost(endpoints: Endpoint[]): Endpoint | undefined {
 // served them.
 export const servedByDeepSeek = (request: Pick<RequestLog, "vendor">) => request.vendor === "deepseek";
 
+// The name a new host's form starts with for each provider choice: only the
+// DeepSeek official preset has one.
+const presetNames: Partial<Record<string, string>> = { deepseek: ds.hostPreset };
+
+// A new host's name after its provider changes from one preset to another.
+// The previous preset's own default name, or no name, becomes the new
+// preset's default name, if it has one; a name the operator typed stays.
+export function hostNameAfterPreset(name: string, from: string, to: string) {
+  const typed = name.trim();
+  return !typed || typed === presetNames[from] ? (presetNames[to] ?? "") : name;
+}
+
 // The client protocols that serve a model: both for a DeepSeek model, its
 // provider otherwise.
 export function protocolsOf(model: Pick<Model, "provider" | "protocols">): ApiProtocol[] {
