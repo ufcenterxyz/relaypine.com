@@ -23,10 +23,12 @@ import {
 } from "lucide-react";
 import { en as t } from "@/i18n/en";
 import { marketing as m } from "@/i18n/marketing-en";
+import { deepseek as ds } from "@/i18n/deepseek-en";
 import { authEn as w } from "@/i18n/auth-en";
 import { GITHUB_REPOSITORY_URL } from "@/config/links";
 import { count } from "@/lib/api";
 import type { Model } from "@/lib/types";
+import { isDeepSeekModel, protocolsOf } from "@/lib/vendors";
 import { RoutingDemo } from "./routing-demo";
 import { AuthModal } from "./auth-modal";
 import { Brand, ThemeToggle, CodeBlock } from "./shared";
@@ -40,20 +42,61 @@ export function sdkCode(provider: string, model = "MODEL_ID") {
 const sdkProviders = ["openai", "anthropic"] as const;
 export type SdkProvider = (typeof sdkProviders)[number];
 
+// The SDK each base URL serves and the APIs it carries. DeepSeek models are
+// listed under both.
 export function sdkLabel(provider: SdkProvider) {
-  return provider === "openai" ? t.openai : t.anthropic;
+  return provider === "openai" ? ds.sdkOpenAI : ds.sdkAnthropic;
 }
 
 export function sdkBaseURL(appURL: string, provider: SdkProvider) {
   return `${appURL}/${provider === "openai" ? "openai/v1" : "anthropic"}`;
 }
 
-// Each SDK base URL serves only its own provider's enabled models.
+// Each SDK base URL serves the enabled models of its protocol. A DeepSeek
+// model has one ID on both.
 export function sdkModels(models: Model[]): Record<SdkProvider, Model[]> {
   const enabled = models.filter((model) => model.enabled);
   return {
-    openai: enabled.filter((model) => model.provider === "openai"),
-    anthropic: enabled.filter((model) => model.provider === "anthropic"),
+    openai: enabled.filter((model) => protocolsOf(model).includes("openai")),
+    anthropic: enabled.filter((model) => protocolsOf(model).includes("anthropic")),
+  };
+}
+
+// Claude Code and Codex settings for a workspace's DeepSeek models. The
+// context limits keep agent sessions within the 2 MiB request limit.
+export function deepSeekAgentSnippets(appURL: string, models: Model[]) {
+  const ids = models.filter((model) => model.enabled && isDeepSeekModel(model) && model.kind !== "image").map((model) => model.id);
+  if (!ids.length) return null;
+  const main = ids.includes("deepseek-v4-pro") ? "deepseek-v4-pro" : ids.includes("deepseek-flash") ? "deepseek-flash" : ids[0];
+  const small = ids.includes("deepseek-flash") ? "deepseek-flash" : main;
+  const base = appURL.replace(/\/$/, "");
+  return {
+    claudeCode: [
+      `export ANTHROPIC_BASE_URL=${base}/anthropic`,
+      "export ANTHROPIC_AUTH_TOKEN=<RelayPine API key>",
+      `export ANTHROPIC_MODEL=${main}`,
+      `export ANTHROPIC_DEFAULT_OPUS_MODEL=${main}`,
+      `export ANTHROPIC_DEFAULT_SONNET_MODEL=${main}`,
+      `export ANTHROPIC_DEFAULT_HAIKU_MODEL=${small}`,
+      `export CLAUDE_CODE_SUBAGENT_MODEL=${small}`,
+      "export CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000",
+    ].join("\n"),
+    claudeCodeSettings: `{\n  "permissions": {\n    "deny": ["WebSearch"]\n  }\n}`,
+    codex: [
+      `model = "${main}"`,
+      'model_provider = "relaypine"',
+      "model_context_window = 300000",
+      "model_auto_compact_token_limit = 250000",
+      'web_search = "disabled"',
+      "",
+      "[model_providers.relaypine]",
+      'name = "RelayPine"',
+      `base_url = "${base}/openai/v1"`,
+      'wire_api = "responses"',
+      'env_key = "RELAYPINE_API_KEY"',
+    ].join("\n"),
+    // A text-only main model receives images as "[Unsupported Image]".
+    textOnly: models.find((model) => model.id === main)?.input_modalities?.includes("image") ? "" : main,
   };
 }
 
@@ -75,9 +118,11 @@ export function modelCount(n: number) {
 export function Integration({
   onClose,
   models,
+  appURL = "https://relaypine.com",
 }: {
   onClose: () => void;
   models?: Model[];
+  appURL?: string;
 }) {
   const available = models && sdkModels(models);
   const order = sdkOrder(available);
@@ -85,6 +130,7 @@ export function Integration({
   const listed = available?.[provider];
   // The example calls a text endpoint, so it names a text model.
   const example = listed?.find((model) => model.kind !== "image")?.id;
+  const agents = models ? deepSeekAgentSnippets(appURL, models) : null;
   return (
     <Modal
       isOpen
@@ -113,7 +159,7 @@ export function Integration({
             color="primary"
           >
             {order.map((item) => (
-              <Tab key={item} title={sdkLabel(item)} />
+              <Tab key={item} title={item === "openai" ? t.openai : t.anthropic} />
             ))}
           </Tabs>
           {listed && (
@@ -131,6 +177,19 @@ export function Integration({
             code={sdkCode(provider, example)}
             tone="ink"
           />
+          {agents && (
+            <section className="rp-integration-agents" aria-labelledby="deepseek-agents-title">
+              <h3 id="deepseek-agents-title">{ds.agentsTitle}</h3>
+              <p className="text-sm leading-6 text-default-500">{ds.servedBy}</p>
+              <p className="text-sm leading-6 text-default-500">{ds.agentBodyLimit}</p>
+              <CodeBlock label={ds.claudeCodeTitle} code={agents.claudeCode} />
+              <p className="text-sm leading-6 text-default-500">{ds.claudeCodeWebSearch}</p>
+              <CodeBlock label="settings.json" code={agents.claudeCodeSettings} />
+              <CodeBlock label={ds.codexTitle} code={agents.codex} />
+              <p className="text-sm leading-6 text-default-500">{ds.codexWebSearch}</p>
+              {agents.textOnly && <p className="text-sm leading-6 text-default-500">{ds.textOnly.replace("{model}", agents.textOnly)}</p>}
+            </section>
+          )}
         </ModalBody>
       </ModalContent>
     </Modal>
@@ -253,6 +312,10 @@ export function Marketing() {
             <div className="rp-provider">
               <span className="rp-provider-name">{t.anthropic}</span>
               <span className="rp-provider-detail">{m.anthropicDetail}</span>
+            </div>
+            <div className="rp-provider">
+              <span className="rp-provider-name">{ds.vendor}</span>
+              <span className="rp-provider-detail">{m.deepseekDetail}</span>
             </div>
           </div>
         </section>

@@ -500,7 +500,7 @@ export function Overview() {
         <RequestTable requests={state.requests.slice(0, 6)} short />
       </section>
       {docs && (
-        <Integration models={state.models} onClose={() => setDocs(false)} />
+        <Integration models={state.models} appURL={baseURL} onClose={() => setDocs(false)} />
       )}
     </>
   );
@@ -696,7 +696,7 @@ export function Keys() {
         />
       )}
       {docs && (
-        <Integration models={state.models} onClose={() => setDocs(false)} />
+        <Integration models={state.models} appURL={baseURL} onClose={() => setDocs(false)} />
       )}
     </>
   );

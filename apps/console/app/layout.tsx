@@ -5,11 +5,11 @@ import { GeistMono } from "geist/font/mono";
 import { Providers } from "./providers";
 export const metadata: Metadata = {
   title: {
-    default: "RelayPine | API gateway for OpenAI and Claude",
+    default: "RelayPine | API gateway for OpenAI, Claude and DeepSeek",
     template: "%s | RelayPine",
   },
   description:
-    "Connect to Claude and OpenAI through one API gateway. Native APIs, capacity-aware routing, and usage-based billing in one workspace.",
+    "Connect to Claude, OpenAI and DeepSeek through one API gateway. Native APIs, capacity-aware routing, and usage-based billing in one workspace.",
 };
 export const viewport: Viewport = {
   themeColor: [

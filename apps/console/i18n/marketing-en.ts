@@ -1,15 +1,16 @@
 export const marketing = {
   eyebrow: "OPEN-SOURCE API INFRASTRUCTURE",
-  title: "API gateway for\nOpenAI and Claude.",
+  title: "API gateway for\nOpenAI, Claude and DeepSeek.",
   description:
-    "Route requests across API keys. Manage model access, usage, and billing in one workspace. Use your existing OpenAI and Anthropic SDKs.",
+    "Route requests across API keys. Manage model access, usage, and billing in one workspace. Use your existing OpenAI and Anthropic SDKs, for DeepSeek models too.",
   heroNote: "MIT licensed · Self-hostable",
   productNav: "Routing",
   integrationNav: "Quickstart",
   sourceNav: "GitHub",
-  supported: "SUPPORTED PROTOCOLS",
+  supported: "SUPPORTED APIS",
   openaiDetail: "Responses / Chat Completions",
   anthropicDetail: "Messages / Streaming",
+  deepseekDetail: "Official API · OpenAI & Anthropic formats",
   workbenchLabel: "ROUTING SIMULATOR",
   workbenchHint: "Compare load and budget routing.",
   nativeLabel: "INTEGRATION",
@@ -38,7 +39,7 @@ export const marketing = {
   walletDetail: "Request logs / usage / ledger",
   keysTitle: "Scoped credentials",
   keysDescription:
-    "Set application model permissions and rate limits. Connect official or compatible API hosts, with an optional SOCKS5 proxy per upstream key.",
+    "Set application model permissions and rate limits. Connect the official OpenAI, Anthropic and DeepSeek APIs or compatible hosts, with an optional SOCKS5 proxy per upstream key.",
   keysDetail: "Model permissions / per-key proxy",
   sourceLabel: "SOURCE CODE",
   sourceTitle: "Inspect the code.\nRun your own gateway.",
@@ -47,6 +48,6 @@ export const marketing = {
   sourceCta: "View on GitHub",
   startTitle: "Connect your application.",
   startDescription: "Sign in with an email verification code to create a workspace.",
-  footerTagline: "API routing for OpenAI and Claude.",
+  footerTagline: "API routing for OpenAI, Claude and DeepSeek.",
   backTop: "Back to top",
 };

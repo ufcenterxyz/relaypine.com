@@ -1,16 +1,17 @@
 import type { marketing } from "./marketing-en";
 export const marketingZh: Record<keyof typeof marketing, string> = {
   eyebrow: "开源 API 基础设施",
-  title: "OpenAI 与 Claude\n统一 API 网关。",
+  title: "OpenAI、Claude 与 DeepSeek\n统一 API 网关。",
   description:
-    "在多个 API Key 之间路由请求，集中管理模型权限、用量和计费，保留现有 OpenAI 与 Anthropic SDK。",
+    "在多个 API Key 之间路由请求，集中管理模型权限、用量和计费，保留现有 OpenAI 与 Anthropic SDK；DeepSeek 模型同样通过它们接入。",
   heroNote: "MIT 许可 · 支持自行部署",
   productNav: "请求路由",
   integrationNav: "快速接入",
   sourceNav: "GitHub",
-  supported: "支持的协议",
+  supported: "支持的 API",
   openaiDetail: "Responses / Chat Completions",
   anthropicDetail: "Messages / Streaming",
+  deepseekDetail: "官方 API · OpenAI / Anthropic 格式",
   workbenchLabel: "路由模拟器",
   workbenchHint: "比较按负载和剩余预算路由。",
   nativeLabel: "接入方式",
@@ -38,7 +39,7 @@ export const marketingZh: Record<keyof typeof marketing, string> = {
   walletDetail: "请求日志 / 用量 / 账本",
   keysTitle: "凭据与权限",
   keysDescription:
-    "设置应用的模型权限和速率限制，连接官方或兼容的 API Host，并为每个上游 Key 单独配置可选 SOCKS5 代理。",
+    "设置应用的模型权限和速率限制，连接 OpenAI、Anthropic、DeepSeek 官方 API 或兼容的 API Host，并为每个上游 Key 单独配置可选 SOCKS5 代理。",
   keysDetail: "模型权限 / 独立代理",
   sourceLabel: "源代码",
   sourceTitle: "查看源码。\n自行部署网关。",
@@ -47,6 +48,6 @@ export const marketingZh: Record<keyof typeof marketing, string> = {
   sourceCta: "在 GitHub 查看",
   startTitle: "接入你的应用。",
   startDescription: "使用邮箱验证码登录并创建工作空间。",
-  footerTagline: "面向 OpenAI 与 Claude 的 API 路由。",
+  footerTagline: "面向 OpenAI、Claude 与 DeepSeek 的 API 路由。",
   backTop: "返回顶部",
 };
