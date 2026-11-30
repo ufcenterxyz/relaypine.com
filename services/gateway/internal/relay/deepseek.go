@@ -684,10 +684,11 @@ func withoutEncryptedContent(raw json.RawMessage) (json.RawMessage, bool) {
 }
 
 // withoutEncryptedContentIn is withoutEncryptedContent for one value, which
-// is decoded and written again only when it may hold such a key: a value
-// without a backslash spells each of its keys as is.
+// is decoded and written again only when it may hold such a key: spelled
+// out, or with a \u escape, the only escape that yields a letter or an
+// underscore.
 func withoutEncryptedContentIn(raw json.RawMessage) (json.RawMessage, bool) {
-	if !bytes.Contains(raw, []byte("encrypted_content")) && bytes.IndexByte(raw, '\\') < 0 {
+	if !bytes.Contains(raw, []byte("encrypted_content")) && !bytes.Contains(raw, []byte(`\u`)) {
 		return raw, false
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))

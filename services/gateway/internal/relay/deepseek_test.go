@@ -750,6 +750,17 @@ func TestDeepSeekRemovesEveryEncryptedContent(t *testing.T) {
 	if out, changed = withoutEncryptedContent(json.RawMessage(`[{"type":"reasoning","n":12345678901234567890,"f":1.50,"encrypted_content":"x"}]`)); !changed || string(out) != `[{"f":1.50,"n":12345678901234567890,"type":"reasoning"}]` {
 		t.Fatalf("rewritten item %s", out)
 	}
+	// Only a \u escape spells a letter or underscore of the key otherwise.
+	for _, key := range []string{`\u0065ncrypted_content`, `encrypted\u005Fcontent`, `\u0065\u006e\u0063rypted_conten\u0074`} {
+		raw := json.RawMessage(`[{"type":"message","role":"user","content":"a\nb","` + key + `":"e"}]`)
+		if out, changed := withoutEncryptedContent(raw); !changed || string(out) != `[{"content":"a\nb","role":"user","type":"message"}]` {
+			t.Errorf("%s: %s", key, out)
+		}
+	}
+	unchanged := json.RawMessage(`[{"type":"message","role":"user","content":"a \\u0065 \"b\"\n\t","x":"\/"}]`)
+	if out, changed := withoutEncryptedContent(unchanged); changed || string(out) != string(unchanged) {
+		t.Errorf("unchanged content became %s", out)
+	}
 }
 
 // One DeepSeek model's body is written once, already in DeepSeek's form, and
