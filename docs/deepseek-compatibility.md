@@ -6,7 +6,7 @@ DeepSeek 模型由 DeepSeek 处理请求，DeepSeek 在中华人民共和国境�
 
 ## 管理员配置
 
-1. **Upstreams**：网关启动时自动创建 “DeepSeek official” 上游（ID `deepseek-official`，提供商 `deepseek`），已有同名记录时不覆盖。DeepSeek 上游的地址固定为 `https://api.deepseek.com`（OpenAI 格式）和 `https://api.deepseek.com/anthropic`（Anthropic 格式），两者都用 Bearer 认证，保存时忽略填写的地址和认证方式。允许模型列表留空或填 `*` 时可服务所有 DeepSeek 模型；DeepSeek 上游不承接其他模型。可以按账户再建 DeepSeek 上游，ID `deepseek-official` 保留给 DeepSeek。已保存上游的提供商不能修改（409 `endpoint_provider_locked`）。
+1. **Upstreams**：网关启动时自动创建 “DeepSeek official” 上游（ID `deepseek-official`，提供商 `deepseek`），已有该 ID 的记录时不覆盖。DeepSeek 上游的地址固定为 `https://api.deepseek.com`（OpenAI 格式）和 `https://api.deepseek.com/anthropic`（Anthropic 格式），两者都用 Bearer 认证，保存时忽略填写的地址和认证方式。允许模型列表留空或填 `*` 时可服务所有 DeepSeek 模型；DeepSeek 上游不承接其他模型。可以按账户再建 DeepSeek 上游，ID `deepseek-official` 保留给 DeepSeek。已保存上游的提供商不能修改（409 `endpoint_provider_locked`）。
 2. **Credentials**：在 DeepSeek official 下添加 Key，建议使用 RelayPine 专用的 DeepSeek 账户，最好以美元充值。点击验证只调用免费的 `GET https://api.deepseek.com/v1/models` 和 `GET https://api.deepseek.com/user/balance`，显示每个模型的最大输出、上下文窗口和是否支持图片，以及账户余额；DeepSeek 拒绝 Key 时返回 400 `upstream_key_rejected`。默认限额为 RPM 10,000、TPM 100,000,000、并发 20，不设额度组（见 [限额](#限额额度组与错误)）。DeepSeek Key 没有 Anthropic 工作区。
 3. **Models & rates**：选择 **Import from upstream**，选中 DeepSeek Key，勾选 `deepseek-flash`、`deepseek-v4-pro`，**Review prices** 会显示 DeepSeek 参考价（高峰价与空闲价）、最大输出 393,216，然后导入。模型 ID 不能以其他厂商的模型名开头（`claude`、`anthropic`、`gpt`、`chatgpt`、`codex`、`o` 加数字，400 `model_vendor_name_mismatch`）；DeepSeek 模型的上游 ID 必须匹配 `^deepseek-[a-z0-9][a-z0-9.-]{0,62}$`。
 4. Upstreams 的凭据表显示每个 DeepSeek 账户的余额（各币种的原始金额，每分钟最多读取一次，点刷新会重新读取）。余额只用于显示，不参与预算、选路或停用。
@@ -63,7 +63,7 @@ Codex 默认的缓存模式联网搜索工具（`external_web_access:false`）�
 
 **计价时段。** 模型的标准费率就是高峰价，空闲价为一半，记录在模型的 `off_peak` 中。高峰时段为周一至周五 UTC 01:00:00–04:00:00 与 06:00:00–10:00:00（北京时间 9:00–12:00、14:00–18:00），两端都算高峰。请求从网关收到它之前一分钟到网关计价之后一分钟，只要有任一时刻落在高峰时段内，就按高峰价结算；两者相隔超过 24 小时也按高峰价。请求记录的 `usage.price_period` 为 `peak` 或 `off_peak`，账本说明为 “API usage settlement at DeepSeek peak rates” 或 “… off-peak rates”。
 
-**节假日。** 高峰日是周一至周五中除中国法定节假日以外的日子。法定节假日为：1 月 1 日；春节的除夕和正月初一至初三；清明、端午、中秋各一天；5 月 1–2 日；10 月 1–3 日。周六、周日全天为空闲时段，调休上班日也一样。节假日期间不属于法定节假日的工作日调休放假日（例如 2026-02-20、2027-02-09 至 02-12）按高峰日计价，因为 DeepSeek 的说明没有涵盖这些日子，这样记录的成本不会低于 DeepSeek 的账单。农历节假日日期来自经核实的数据，当前覆盖到 2027-12-31（管理员快照的 `deepseek_calendar_through`）；之后年份的农历节假日在补充数据之前按高峰日计价，Models 页会在数据到期前 30 天提示。
+**节假日。** 高峰日是周一至周五中除中国法定节假日以外的日子。法定节假日为：1 月 1 日；春节的除夕和正月初一至初三；清明、端午、中秋各一天；5 月 1–2 日；10 月 1–3 日。周六、周日全天为空闲时段，调休上班日也一样。节假日期间不属于法定节假日的工作日调休放假日（例如 2026-02-20、2027-02-09 至 02-12）按高峰日计价：DeepSeek 的中文说明只把法定节假日列为全天空闲，英文说明没有明确这些日子，按高峰计价可保证记录的成本不低于 DeepSeek 的账单。农历节假日日期来自经核实的数据，当前覆盖到 2027-12-31（管理员快照的 `deepseek_calendar_through`）；之后年份的农历节假日在补充数据之前按高峰日计价，Models 页会在数据到期前 30 天提示。
 
 **预留始终按高峰价。** 空闲价不高于高峰价，所以按高峰价的预留能覆盖任一时段的结算。
 
