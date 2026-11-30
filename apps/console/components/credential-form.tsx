@@ -24,7 +24,7 @@ import { deepseek as ds } from "@/i18n/deepseek-en";
 import { api, count, dollars, errorMessage } from "@/lib/api";
 import { compactTokens } from "@/lib/long-context";
 import type { Credential, DiscoveredModel, Endpoint, Proxy, UpstreamBalance } from "@/lib/types";
-import { deepSeekHost, isDeepSeekEndpoint, officialVendor, vendorLabel } from "@/lib/vendors";
+import { deepSeekHost, defaultKeyHost, isDeepSeekEndpoint, vendorLabel } from "@/lib/vendors";
 import { ErrorBox } from "./shared";
 import { UpstreamBalanceCell } from "./deepseek";
 
@@ -145,9 +145,7 @@ export function CredentialForm({
 }) {
   const initialEndpoint =
     endpoints.find((endpoint) => endpoint.id === credential?.endpoint_id) ||
-    endpoints.find((endpoint) => endpoint.enabled && !!officialVendor(endpoint)) ||
-    endpoints.find((endpoint) => endpoint.enabled) ||
-    endpoints[0];
+    defaultKeyHost(endpoints);
   const [values, setValues] = useState<Values>(() => ({
     ...fromDefaults(credential || fallback(initialEndpoint)),
     endpoint_id: credential?.endpoint_id || initialEndpoint?.id || "",

@@ -56,6 +56,25 @@ export function officialVendor(endpoint?: Endpoint): OfficialVendor | undefined 
   return endpoint.provider === "deepseek" ? "deepseek" : undefined;
 }
 
+// The host a new key goes to unless the operator picks another: an enabled
+// OpenAI or Anthropic official host, as before DeepSeek, then any other
+// enabled host, and DeepSeek official only when no other host is enabled.
+// Verifying sends the key to that host, so an OpenAI or Anthropic key pasted
+// without choosing one never reaches DeepSeek.
+export function defaultKeyHost(endpoints: Endpoint[]): Endpoint | undefined {
+  const enabled = endpoints.filter((endpoint) => endpoint.enabled);
+  const officialOpenAIOrAnthropic = (endpoint: Endpoint) => {
+    const vendor = officialVendor(endpoint);
+    return vendor === "openai" || vendor === "anthropic";
+  };
+  return (
+    enabled.find(officialOpenAIOrAnthropic) ||
+    enabled.find((endpoint) => !isDeepSeekEndpoint(endpoint)) ||
+    enabled[0] ||
+    endpoints[0]
+  );
+}
+
 // The client protocols that serve a model: both for a DeepSeek model, its
 // provider otherwise.
 export function protocolsOf(model: Pick<Model, "provider" | "protocols">): ApiProtocol[] {
