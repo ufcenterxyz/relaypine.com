@@ -249,7 +249,15 @@ DeepSeek 内容审核拒绝输入时返回 400，消息包含 `Content Exists Ri
 kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek status
 ```
 
-输出 JSON：DeepSeek 上游和指向 `api.deepseek.com` 的旧上游、DeepSeek 模型、风险计数（启用的旧上游、允许所有模型的 Anthropic 兼容上游、手动定价的 Claude 模型、使用其他厂商名称的 DeepSeek 模型、`deepseek-official` 被其他记录占用）、超过 1 小时仍待核对的成本、14 天内的上限值记录和超出预留次数、空闲价核对状态及节假日数据截止日期。只需要 `MYSQL_DSN`。
+输出 JSON：DeepSeek 上游和指向 `api.deepseek.com` 的旧上游、DeepSeek 模型、风险计数（启用的旧上游、允许所有模型的 Anthropic 兼容上游、手动定价的 Claude 模型、使用其他厂商名称的 DeepSeek 模型、`deepseek-official` 被其他记录占用）、成本、空闲价核对状态及节假日数据截止日期。只需要 `MYSQL_DSN`。
+
+成本 `costs` 中，以下三项都是 `{count,micros}`（请求数与金额）：
+
+- `in_flight_over_1h`：客户预留仍在、阶段为 `reserved` 或 `pending_usage`、发起已超过 1 小时的请求，即仍在运行的长请求（DeepSeek 请求最长 90 分钟）。
+- `awaiting_bound`：阶段为 `cost_bounding`、发起尚未超过 24 小时加一次对账的请求，即没有用量、等待对账任务按上限值记录成本的请求，属于正常状态。
+- `stuck`：阶段为 `cost_bounding` 或 `cost_pending`、发起已超过 24 小时加一次对账仍未记录成本的请求。它应始终为 0，非零即告警，需要检查对账任务的日志。
+
+另有 14 天内按上限值记录的成本，以及价格超出预留的次数。
 
 **停用开关**（默认只预览，加 `--apply` 才修改；只改 `enabled` 字段）：
 
@@ -260,17 +268,17 @@ kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek disable --apply
 kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek enable --ids deepseek-official,<credential id> --apply
 ```
 
-`disable` 停用所有启用的 DeepSeek 上游及其 Key，加 `--include-legacy` 时也停用指向 `api.deepseek.com` 的旧上游及其 Key。之后新的 DeepSeek 请求返回 503 “No eligible upstream for this model”，DeepSeek 模型从 `/v1/models` 中消失。`enable` 只重新启用列出的上游或 Key（必须属于 DeepSeek 路线，旧上游也可以）。输出 JSON `{version,action,mode,changed:[{id,kind,provider,legacy}]}`（`mode` 为 `dry_run` 或 `apply`）；出错时输出 `{"error":…}` 并以 1 退出，参数用法错误时以 2 退出。发布过程中不要用 `deploy/relaypine-gateway` 选择 Pod，按镜像标签 `sha-<发布提交>` 选择运行新版本的 Pod。
+`disable` 停用所有启用的 DeepSeek 上游及其 Key，加 `--include-legacy` 时也停用指向 `api.deepseek.com` 的旧上游及其 Key。之后新的 DeepSeek 请求返回 503 “No eligible upstream for this model”，DeepSeek 模型从 `/v1/models` 中消失。`enable` 只重新启用列出的上游或 Key（必须属于 DeepSeek 路线，旧上游也可以）。输出 JSON `{version,action,mode,changed:[{id,kind,provider,legacy}]}`（`mode` 为 `dry_run` 或 `apply`，`kind` 为 `endpoint` 或 `credential`）；出错时输出 `{"error":…}` 并以 1 退出，参数用法错误时以 2 退出。执行 `disable --apply` 时保存它输出的 JSON：恢复时把 `changed` 中的每个 ID（上游和 Key）都传给 `enable --ids`，只重新启用上游不会恢复它的 Key。发布过程中不要用 `deploy/relaypine-gateway` 选择 Pod，按镜像标签 `sha-<发布提交>` 选择运行新版本的 Pod。
 
 **核对 SQL**（只读）：
 
 ```sql
--- 超过 1 小时仍待核对的 DeepSeek 成本（24 小时对账后应趋于 0）
+-- 超过 24 小时仍未记录成本的 DeepSeek 请求（对应 status 的 costs.stuck，应为 0）
 SELECT COUNT(*) AS n, COALESCE(SUM(cost_reserved_micros),0) AS held
 FROM requests
-WHERE cost_hold_active = TRUE
+WHERE phase IN ('cost_bounding','cost_pending')
   AND JSON_UNQUOTE(JSON_EXTRACT(price_snapshot,'$.provider')) = 'deepseek'
-  AND created_at < NOW(6) - INTERVAL 1 HOUR;
+  AND created_at < NOW(6) - INTERVAL 24 HOUR;
 
 -- 每天按上限值记录的成本（取消、中断或网关停止的请求）
 SELECT DATE(created_at) AS d, COUNT(*) AS n, SUM(cost_micros) AS booked

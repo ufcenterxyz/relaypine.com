@@ -150,13 +150,23 @@ that no rollout pod is picked:
 
 ```bash
 kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek status
-kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek disable --apply
+kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek disable --apply > deepseek-disabled.json
 ```
 
-Add `--include-legacy` when the status lists enabled legacy hosts at
+The switch disables the DeepSeek hosts and their keys, and its JSON lists every
+one it changed under `changed` (`kind` is `endpoint` or `credential`): keep the
+file. Add `--include-legacy` when the status lists enabled legacy hosts at
 `api.deepseek.com`: an older release routes them without DeepSeek's
 protections. Older releases refuse DeepSeek endpoints and models, so skipping
 this step does not send requests to the wrong vendor; it only gives clients a
-worse error. After upgrading again, re-enable the DeepSeek host in the console
-or with `/gateway deepseek enable --ids <ids> --apply`. See
-[operations](../docs/operations.md#deepseek-官方-api).
+worse error. After upgrading again, restore every ID the switch changed, on a
+pod running the new release; re-enabling only the host in the console leaves
+its keys disabled:
+
+```bash
+ids=$(jq -r '[.changed[].id] | join(",")' deepseek-disabled.json)
+kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek enable --ids "$ids"          # preview
+kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek enable --ids "$ids" --apply
+```
+
+See [operations](../docs/operations.md#deepseek-官方-api).
