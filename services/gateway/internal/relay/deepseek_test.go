@@ -217,29 +217,26 @@ func TestDeepSeekPathsWithoutV1(t *testing.T) {
 		}
 	})
 	h, f, _ := deepseekFixture(t, d)
-	for path, upstream := range map[string]string{
-		"/openai/chat/completions":         "/v1/chat/completions",
-		"/openai/responses":                "/v1/responses",
-		"/anthropic/messages":              "/anthropic/v1/messages",
-		"/anthropic/messages/count_tokens": "/anthropic/v1/messages/count_tokens",
+	for _, tc := range []struct{ path, upstream, recorded string }{
+		{"/openai/chat/completions", "/v1/chat/completions", "/openai/v1/chat/completions"},
+		{"/openai/responses", "/v1/responses", "/openai/v1/responses"},
+		{"/anthropic/messages", "/anthropic/v1/messages", "/anthropic/v1/messages"},
+		{"/anthropic/messages/count_tokens", "/anthropic/v1/messages/count_tokens", "/anthropic/v1/messages/count_tokens"},
 	} {
-		body := `{"model":"deepseek-flash","messages":[{"role":"user","content":"hi"}],"input":"hi"}`
-		if strings.HasPrefix(path, "/anthropic") {
-			body = `{"model":"deepseek-flash","messages":[{"role":"user","content":"hi"}]}`
-		}
-		if strings.HasSuffix(path, "/responses") {
+		body := `{"model":"deepseek-flash","messages":[{"role":"user","content":"hi"}]}`
+		if strings.HasSuffix(tc.path, "/responses") {
 			body = `{"model":"deepseek-flash","input":"hi"}`
 		}
-		w := serve(h, path, body)
+		w := serve(h, tc.path, body)
 		if w.Code != 200 {
-			t.Fatalf("%s: HTTP %d %s", path, w.Code, w.Body)
+			t.Fatalf("%s: HTTP %d %s", tc.path, w.Code, w.Body)
 		}
-		if got := d.last(t).path; got != upstream {
-			t.Fatalf("%s reached DeepSeek at %s", path, got)
+		if got := d.last(t).path; got != tc.upstream {
+			t.Fatalf("%s reached DeepSeek at %s", tc.path, got)
 		}
 		id := w.Header().Get("X-Request-Id")
-		if recorded := f.payloads[id].Request.Path; recorded != strings.Replace(path, "/messages", "/v1/messages", 1) && recorded != strings.Replace(path, "/openai/", "/openai/v1/", 1) {
-			t.Fatalf("%s recorded as %s", path, recorded)
+		if recorded := f.payloads[id].Request.Path; recorded != tc.recorded {
+			t.Fatalf("%s recorded as %s, want %s", tc.path, recorded, tc.recorded)
 		}
 	}
 	for _, path := range []string{"/openai/models", "/anthropic/models"} {
