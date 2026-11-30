@@ -496,29 +496,42 @@ func absentOr(raw json.RawMessage, want string) bool {
 }
 
 // deepseekClientUser is the client's own end-user value: the first non-empty
-// string of Chat user_id, safety_identifier and user, Responses user and
-// safety_identifier, or Messages metadata.user_id. Strictly, a field present
-// with another type than string or null refuses the request.
+// string of Chat user_id, safety_identifier and user, Responses user,
+// safety_identifier and user_id, or Messages metadata.user_id and user_id.
+// Strictly, a field present with another type than string or null refuses
+// the request.
 func deepseekClientUser(path string, m map[string]json.RawMessage, strict bool) (string, error) {
-	source, prefix, fields := m, "", []string{}
+	// A field is key in source, named name in a refusal.
+	type field struct {
+		source    map[string]json.RawMessage
+		name, key string
+	}
+	top := func(keys ...string) []field {
+		fields := make([]field, len(keys))
+		for i, key := range keys {
+			fields[i] = field{m, key, key}
+		}
+		return fields
+	}
+	var fields []field
 	switch {
 	case path == "/v1/chat/completions":
-		fields = []string{"user_id", "safety_identifier", "user"}
+		fields = top("user_id", "safety_identifier", "user")
 	case path == "/v1/responses":
-		fields = []string{"user", "safety_identifier"}
+		fields = top("user", "safety_identifier", "user_id")
 	case strings.HasPrefix(path, "/v1/messages"):
-		source, prefix, fields = object(m["metadata"]), "metadata.", []string{"user_id"}
+		fields = append([]field{{object(m["metadata"]), "metadata.user_id", "user_id"}}, top("user_id")...)
 	}
 	value := ""
-	for _, field := range fields {
-		raw, ok := source[field]
+	for _, f := range fields {
+		raw, ok := f.source[f.key]
 		if !ok || string(raw) == "null" {
 			continue
 		}
 		s, valid := jsonString(raw)
 		if !valid {
 			if strict {
-				return "", fmt.Errorf("%s%s must be a string", prefix, field)
+				return "", fmt.Errorf("%s must be a string", f.name)
 			}
 			continue
 		}
@@ -575,8 +588,8 @@ func (p plan) legacyDeepSeekBody(key []byte) ([]byte, error) {
 // and replays reasoning items without their encrypted_content, which DeepSeek
 // ignores. Messages carries it as metadata.user_id, keeping the other metadata,
 // and drops context_management. Every end-user field of the client is removed,
-// so DeepSeek never sees the client's own value; count_tokens, which needs no
-// ID, sends no metadata.
+// a top-level user_id on every format included, so DeepSeek never sees the
+// client's own value; count_tokens, which needs no ID, sends no metadata.
 func deepseekRewrite(fields map[string]json.RawMessage, path string, stream bool, userID string) {
 	id, _ := json.Marshal(userID)
 	switch path {
@@ -593,6 +606,7 @@ func deepseekRewrite(fields map[string]json.RawMessage, path string, stream bool
 		fields["user_id"] = id
 	case "/v1/responses":
 		delete(fields, "safety_identifier")
+		delete(fields, "user_id")
 		fields["user"] = id
 		if input, ok := withoutEncryptedContent(fields["input"]); ok {
 			fields["input"] = input
@@ -604,9 +618,11 @@ func deepseekRewrite(fields map[string]json.RawMessage, path string, stream bool
 		}
 		metadata["user_id"] = id
 		fields["metadata"], _ = json.Marshal(metadata)
+		delete(fields, "user_id")
 		delete(fields, "context_management")
 	case "/v1/messages/count_tokens":
 		delete(fields, "metadata")
+		delete(fields, "user_id")
 		delete(fields, "context_management")
 	}
 }

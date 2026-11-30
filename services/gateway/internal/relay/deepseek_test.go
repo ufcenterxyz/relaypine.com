@@ -399,7 +399,9 @@ func TestDeepSeekRefusals(t *testing.T) {
 		{"user_id not a string", "/openai/v1/chat/completions", `{"model":"deepseek-flash","messages":[],"user_id":42}`, "user_id must be a string"},
 		{"safety_identifier not a string", "/openai/v1/chat/completions", `{"model":"deepseek-flash","messages":[],"safety_identifier":{"id":"a"}}`, "safety_identifier must be a string"},
 		{"Responses user not a string", "/openai/v1/responses", `{"model":"deepseek-flash","input":"hi","user":["a"]}`, "user must be a string"},
+		{"Responses user_id not a string", "/openai/v1/responses", `{"model":"deepseek-flash","input":"hi","user_id":5}`, "user_id must be a string"},
 		{"metadata.user_id not a string", "/anthropic/v1/messages", `{"model":"deepseek-flash","max_tokens":10,"messages":[],"metadata":{"user_id":7}}`, "metadata.user_id must be a string"},
+		{"Messages user_id not a string", "/anthropic/v1/messages", `{"model":"deepseek-flash","max_tokens":10,"messages":[],"metadata":{"user_id":"carol"},"user_id":{"id":"a"}}`, "user_id must be a string"},
 		{"server-side tool search", "/openai/v1/responses", `{"model":"deepseek-flash","input":"hi","tools":[{"type":"tool_search","execution":"server"}]}`, errDeepSeekToolSearch.Error()},
 		{"tool search without execution", "/openai/v1/responses", `{"model":"deepseek-flash","input":"hi","tools":[{"type":"tool_search"}]}`, errDeepSeekToolSearch.Error()},
 		{"tool search on Chat", "/openai/v1/chat/completions", `{"model":"deepseek-flash","messages":[],"tools":[{"type":"tool_search","execution":"client"}]}`, "built-in tools are not supported"},
@@ -628,6 +630,53 @@ func TestDeepSeekUpstreamBodiesAndHeaders(t *testing.T) {
 				t.Fatalf("inspection kept %s", got)
 			}
 		})
+	}
+}
+
+// A client's top-level user_id is an end-user field on Responses and
+// Messages too, after the format's own fields: it is folded into the
+// end-user ID DeepSeek receives and removed, so DeepSeek never sees it next
+// to that ID. count_tokens, which sends no ID, drops it as well.
+func TestDeepSeekTopLevelUserID(t *testing.T) {
+	d := newFakeDeepSeek(t, nil)
+	responsesID := func(b map[string]json.RawMessage) string { return str(b["user"]) }
+	messagesID := func(b map[string]json.RawMessage) string { return str(object(b["metadata"])["user_id"]) }
+	for _, tc := range []struct {
+		name, path, body, reply, want string
+		id                            func(map[string]json.RawMessage) string
+	}{
+		{"Responses", "/openai/v1/responses", `{"model":"deepseek-flash","input":"hi","user_id":"frank"}`, deepseekFile(t, "resp.out"), isolationID("frank"), responsesID},
+		{"Responses user first", "/openai/v1/responses", `{"model":"deepseek-flash","input":"hi","user_id":"frank","user":"bob"}`, deepseekFile(t, "resp.out"), isolationID("bob"), responsesID},
+		{"Responses safety_identifier first", "/openai/v1/responses", `{"model":"deepseek-flash","input":"hi","user_id":"frank","safety_identifier":"sid"}`, deepseekFile(t, "resp.out"), isolationID("sid"), responsesID},
+		{"Responses empty user", "/openai/v1/responses", `{"model":"deepseek-flash","input":"hi","user":"","user_id":"frank"}`, deepseekFile(t, "resp.out"), isolationID("frank"), responsesID},
+		{"Messages", "/anthropic/v1/messages", `{"model":"deepseek-flash","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"user_id":"gina"}`, deepseekFile(t, "am_flash.out"), isolationID("gina"), messagesID},
+		{"Messages metadata first", "/anthropic/v1/messages", `{"model":"deepseek-flash","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"metadata":{"user_id":"carol","note":"kept"},"user_id":"gina"}`, deepseekFile(t, "am_flash.out"), isolationID("carol"), messagesID},
+		{"count_tokens", "/anthropic/v1/messages/count_tokens", `{"model":"deepseek-flash","messages":[{"role":"user","content":"hi"}],"user_id":"gina"}`, `{"input_tokens":5}`, "", messagesID},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d.answer(replyWith(200, "application/json", tc.reply))
+			h, f, _ := deepseekFixture(t, d)
+			w := serve(h, tc.path, tc.body)
+			if w.Code != 200 {
+				t.Fatalf("HTTP %d %s", w.Code, w.Body)
+			}
+			call := d.last(t)
+			if _, sent := call.body["user_id"]; sent || tc.id(call.body) != tc.want || strings.Contains(call.raw, "frank") || strings.Contains(call.raw, "gina") {
+				t.Fatalf("DeepSeek received %s", call.raw)
+			}
+			if got := f.payloads[w.Header().Get("X-Request-Id")].Request.Body; got != tc.body {
+				t.Fatalf("inspection kept %s", got)
+			}
+		})
+	}
+	// A legacy route at DeepSeek's host applies the same rewrite.
+	h, _ := legacyFixture(t, d)
+	d.answer(replyWith(200, "application/json", deepseekFile(t, "am_flash.out")))
+	if w := serve(h, "/anthropic/v1/messages", `{"model":"ds-legacy","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"user_id":"hank"}`); w.Code != 200 {
+		t.Fatalf("legacy route: HTTP %d %s", w.Code, w.Body)
+	}
+	if call := d.last(t); call.body["user_id"] != nil || messagesID(call.body) != isolationID("hank") {
+		t.Fatalf("legacy route sent %s", call.raw)
 	}
 }
 
