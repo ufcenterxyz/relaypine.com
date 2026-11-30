@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"relaypine.com/gateway/internal/domain"
 )
 
 // OpenAI image inputs in Chat Completions and Responses. OpenAI counts image
@@ -34,9 +36,6 @@ var openAIVisionProfiles = []struct {
 	model   *regexp.Regexp
 	profile openAIVisionProfile
 }{
-	// DeepSeek counts at most 1,024 tokens per image, whatever its size or
-	// detail. https://api-docs.deepseek.com/guides/vision
-	{regexp.MustCompile(`^deepseek-`), openAIVisionProfile{low: 1024, high: 1024, original: 1024, auto: 1024}},
 	{regexp.MustCompile(`^(?:gpt-6-astra|gpt-5\.6-(?:sol|terra|luna))(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?$`), openAIVisionProfile{low: 308, high: 3000, original: 36000, auto: 36000}},
 	{regexp.MustCompile(`^gpt-5\.5(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?$`), openAIVisionProfile{low: 308, high: 3000, original: 12000, auto: 12000}},
 	{regexp.MustCompile(`^gpt-5\.4(?:-mini|-nano)?(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?$`), openAIVisionProfile{low: 4916, high: 3000, original: 12000, auto: 3000}},
@@ -81,7 +80,10 @@ func openAIImageTokenBound(upstream, detail string) (int64, bool) {
 	return bound + 1, true
 }
 
-// addOpenAIImage validates one image source and adds its token bound.
+// addOpenAIImage validates one image source and adds its token bound: OpenAI's
+// for the upstream model, or for a DeepSeek model domain.DeepSeekImageTokens,
+// since DeepSeek counts at most 1,024 tokens per image whatever its size or
+// detail. https://api-docs.deepseek.com/guides/vision
 func (s *imageInputSummary) addOpenAIImage(upstream, source, detail string) error {
 	if len(s.Images)+s.OpenAIImages >= maxInputImages {
 		return errors.New("request exceeds the 20 image limit")
@@ -89,6 +91,9 @@ func (s *imageInputSummary) addOpenAIImage(upstream, source, detail string) erro
 	bound, ok := openAIImageTokenBound(upstream, detail)
 	if !ok {
 		return errors.New("image detail must be " + openAIImageDetails)
+	}
+	if s.policy.deepseek {
+		bound = domain.DeepSeekImageTokens
 	}
 	switch {
 	case strings.HasPrefix(source, "data:"):

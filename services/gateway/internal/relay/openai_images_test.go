@@ -31,6 +31,9 @@ func TestOpenAIImageTokenBounds(t *testing.T) {
 		{"gpt-4o", "low", 86}, {"gpt-4.1", "auto", 1446}, {"gpt-5", "high", 1191}, {"gpt-5.1", "low", 71}, {"o3", "high", 1276},
 		{"gpt-5-mini", "low", 36001}, {"gpt-5-nano", "auto", 45001},
 		{"gpt-6.1-terra", "low", 36001}, {"gpt-6-sol", "high", 36001}, {"gpt-5.6-cyber", "low", 36001}, {"", "auto", 36001},
+		// An upstream ID is no DeepSeek model: DeepSeek's bound follows the
+		// model's provider (TestDeepSeekImageBoundIsForDeepSeekModels).
+		{"deepseek-vl2", "high", 36001}, {"deepseek-flash", "low", 36001},
 	} {
 		if got, ok := openAIImageTokenBound(c.model, c.detail); !ok || got != c.want {
 			t.Errorf("%s %s: %d %v, want %d", c.model, c.detail, got, ok, c.want)
@@ -38,6 +41,44 @@ func TestOpenAIImageTokenBounds(t *testing.T) {
 	}
 	if _, ok := openAIImageTokenBound("gpt-5.4", "medium"); ok {
 		t.Fatal("unknown detail accepted")
+	}
+}
+
+// DeepSeek's 1,025-token image bound holds an image for a DeepSeek model,
+// whatever its upstream ID and detail. Another vendor's model keeps OpenAI's
+// bound for its upstream ID, so a legacy row at DeepSeek's host with a
+// deepseek-* upstream ID holds an undocumented model's 36,001 tokens.
+func TestDeepSeekImageBoundIsForDeepSeekModels(t *testing.T) {
+	messages := `[{"role":"user","content":[{"type":"text","text":"What is this?"},{"type":"image_url","image_url":{"url":"https://example.com/a.png","detail":"high"}}]}]`
+	for _, tc := range []struct {
+		name     string
+		policy   contentPolicy
+		upstream string
+		want     int64
+	}{
+		{"DeepSeek model", contentPolicy{deepseek: true}, dsFlash, domain.DeepSeekImageTokens},
+		{"DeepSeek policy, other upstream ID", contentPolicy{deepseek: true}, "gpt-5.4", domain.DeepSeekImageTokens},
+		{"other vendor, deepseek-* upstream ID", contentPolicy{}, "deepseek-vl2", 36001},
+	} {
+		summary, err := tc.policy.validatePayload(map[string]json.RawMessage{"messages": json.RawMessage(messages)}, "/v1/chat/completions", tc.upstream)
+		if err != nil || summary.OpenAIImages != 1 || summary.OpenAITokens != tc.want {
+			t.Errorf("%s: %+v %v, want %d tokens", tc.name, summary, err, tc.want)
+		}
+	}
+	d := newFakeDeepSeek(t, replyWith(200, "application/json", deepseekChatReply(1500, 0, 6)))
+	h, f, _ := deepseekFixture(t, d)
+	f.models = []domain.Model{{ID: "ds-legacy-chat", Name: "Legacy Chat", Provider: "openai", UpstreamModel: dsFlash, Enabled: true, InputRate: 300_000, OutputRate: 1_200_000, CachedRate: 6_000, CostInputRate: 300_000, CostOutputRate: 1_200_000, CostCachedRate: 6_000, MaxOutputTokens: 8192, Version: 1}}
+	f.endpoints = []domain.Endpoint{{ID: "legacy-openai", Provider: "openai", BaseURL: "https://api.deepseek.com", AuthMode: "bearer", Enabled: true}}
+	f.credentials = []domain.Credential{{ID: "legacy-key", EndpointID: "legacy-openai", Secret: "legacy-secret", Enabled: true, BudgetMicros: 1_000_000_000}}
+	body := `{"model":"ds-legacy-chat","max_tokens":100,"messages":` + messages + `}`
+	if w := serve(h, "/openai/v1/chat/completions", body); w.Code != 200 {
+		t.Fatalf("legacy row: HTTP %d %s", w.Code, w.Body)
+	}
+	input := 2*int64(len(body)) + 4096 + 36001
+	own, ownCost, _ := estimate(input, 100, f.models[0])
+	held, heldCost, _ := deepseekEstimate(input, 100, domain.DeepSeekContextWindow, f.models[0])
+	if r := f.reservations[0]; r.Request.ReservedMicros != max(own, held) || r.CostReserve != max(ownCost, heldCost) {
+		t.Fatalf("legacy row held %d/%d, want %d/%d", r.Request.ReservedMicros, r.CostReserve, max(own, held), max(ownCost, heldCost))
 	}
 }
 
