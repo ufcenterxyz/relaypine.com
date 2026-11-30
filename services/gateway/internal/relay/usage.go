@@ -406,19 +406,55 @@ func (c contentPolicy) capabilities(m map[string]json.RawMessage, path string) e
 				}
 				continue
 			}
-			if kind != "" && kind != "function" && kind != "custom" {
+			if kind == "namespace" && strings.HasSuffix(path, "/responses") {
+				// Codex sends its sub-agent tools as a namespace of function
+				// tools, which the client runs like any other function tool.
+				if err := c.namespaceTools(t["tools"]); err != nil {
+					return err
+				}
+			} else if kind != "" && kind != "function" && kind != "custom" {
 				return errors.New("built-in tools are not supported")
 			}
-			if _, ok := t["server_label"]; ok {
-				return errors.New("remote tools are not supported")
-			}
-			if cache := object(t["cache_control"]); str(cache["ttl"]) == "1h" && !c.deepseek {
-				return errors.New("one-hour cache writes require separate pricing")
+			if err := c.clientTool(t); err != nil {
+				return err
 			}
 		}
 	}
 	if cache := object(m["cache_control"]); str(cache["ttl"]) == "1h" && !c.deepseek {
 		return errors.New("one-hour cache writes require separate pricing")
+	}
+	return nil
+}
+
+// clientTool checks a tool that the client runs: one of a remote server is
+// refused, and a one-hour cache write is priced for DeepSeek models alone.
+func (c contentPolicy) clientTool(t map[string]json.RawMessage) error {
+	if _, ok := t["server_label"]; ok {
+		return errors.New("remote tools are not supported")
+	}
+	if cache := object(t["cache_control"]); str(cache["ttl"]) == "1h" && !c.deepseek {
+		return errors.New("one-hour cache writes require separate pricing")
+	}
+	return nil
+}
+
+// namespaceTools checks the tools of a Responses namespace tool, which groups
+// tools under one name. Every one must be a function tool, checked as a
+// function tool at the top level is, and its definition is not inspected; a
+// namespace with any other tool is refused as a built-in tool.
+func (c contentPolicy) namespaceTools(raw json.RawMessage) error {
+	var tools []json.RawMessage
+	if json.Unmarshal(raw, &tools) != nil || tools == nil {
+		return errors.New("built-in tools are not supported")
+	}
+	for _, item := range tools {
+		t := object(item)
+		if str(t["type"]) != "function" {
+			return errors.New("built-in tools are not supported")
+		}
+		if err := c.clientTool(t); err != nil {
+			return err
+		}
 	}
 	return nil
 }
