@@ -50,7 +50,7 @@ export const deepseek = {
     "No verified Chinese public holiday data is loaded, so lunar holidays bill at peak rates during DeepSeek's peak hours.",
   offPeakSuspended: "DeepSeek off-peak prices are suspended",
   offPeakSuspendedBody:
-    "DeepSeek's price page no longer matches the off-peak prices your DeepSeek models carry, so every DeepSeek request settles at peak rates. Off-peak prices return when a later check matches; review the latest prices with Update reference prices.",
+    "While they are suspended, every DeepSeek request settles at peak rates. Off-peak prices return when a later check matches DeepSeek's price page; review the latest prices with Update reference prices.",
   offPeakReason: "Reason: {reason}",
   offPeakChecked: "Checked {time}",
   pricePeriod: "Price period",

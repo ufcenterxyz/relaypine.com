@@ -75,6 +75,9 @@ export function currencyAmount(value: string, currency: string) {
 export function count(n: number) {
   return new Intl.NumberFormat("en-US").format(n || 0);
 }
+// Whether a time the gateway sent is a real one. Go sends its zero time,
+// 0001-01-01, for a time that never happened.
+export const knownTime = (value?: string) => !!value && Date.parse(value) > 0;
 export function date(value: string) {
   return new Date(value).toLocaleString("en-US", {
     month: "short",

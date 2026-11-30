@@ -43,7 +43,7 @@ import { limitsEn as lm } from "@/i18n/limits-en";
 import { deepseek as ds } from "@/i18n/deepseek-en";
 import { isImageUpstream, isPriced } from "@/lib/images";
 import { compactTokens, longContextFormKeys, longContextRates, maxLongContextThreshold } from "@/lib/long-context";
-import { ApiError, api, count, date, dollars, errorMessage, money } from "@/lib/api";
+import { ApiError, api, count, date, dollars, errorMessage, knownTime, money } from "@/lib/api";
 import { backupRoutes, isBackup, type BackupRoute } from "@/lib/backups";
 import {
   deepSeekAddresses,
@@ -1295,6 +1295,9 @@ export function Models() {
   const missingPriceCount = state.models.filter((model) => !isPriced(model)).length;
   const hasFilters = !!search || provider !== "all" || status !== "all";
   const hasDeepSeek = state.models.some(isDeepSeekModel);
+  // The off-peak check's verdict. The reason says why prices are suspended: a
+  // verified difference, or a verdict the gateway could not read, which comes
+  // without a check time (Go's zero time), so none is shown.
   const offPeakState = operator && hasDeepSeek ? state.deepseek_offpeak : undefined;
   // Holiday data that ends within 30 days, or is missing, leaves later lunar
   // holidays at peak prices.
@@ -1334,7 +1337,7 @@ export function Models() {
             <h2>{ds.offPeakSuspended}</h2>
             <p>{ds.offPeakSuspendedBody}</p>
             {offPeakState.reason && <p>{ds.offPeakReason.replace("{reason}", offPeakState.reason)}</p>}
-            {offPeakState.checked_at && <p>{ds.offPeakChecked.replace("{time}", date(offPeakState.checked_at))}</p>}
+            {knownTime(offPeakState.checked_at) && <p>{ds.offPeakChecked.replace("{time}", date(offPeakState.checked_at))}</p>}
           </div>
         </div>
       )}

@@ -45,7 +45,7 @@ export const deepseekZh: DeepSeekCopy = {
   calendarMissing: "尚未载入经核实的中国法定节假日数据，农历节假日在 DeepSeek 高峰时段按高峰价格计费。",
   offPeakSuspended: "DeepSeek 空闲时段价格已暂停",
   offPeakSuspendedBody:
-    "DeepSeek 价格页与模型保存的空闲时段价格不再一致，所有 DeepSeek 请求暂按高峰价格结算。之后的检查一致时会自动恢复；请用“更新参考价格”核对最新价格。",
+    "暂停期间，所有 DeepSeek 请求按高峰价格结算。之后的检查与 DeepSeek 价格页一致时会自动恢复；请用“更新参考价格”核对最新价格。",
   offPeakReason: "原因：{reason}",
   offPeakChecked: "检查于 {time}",
   pricePeriod: "计价时段",
