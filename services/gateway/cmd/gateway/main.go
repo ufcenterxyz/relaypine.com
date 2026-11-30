@@ -23,6 +23,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"relaypine.com/gateway/internal/api"
 	"relaypine.com/gateway/internal/objectstore"
+	"relaypine.com/gateway/internal/pricing"
 	"relaypine.com/gateway/internal/relay"
 	"relaypine.com/gateway/internal/store"
 )
@@ -160,6 +161,28 @@ func main() {
 					slog.Warn("Request body upkeep will retry", "error", e)
 				}
 				cancel()
+			}
+		}
+	}()
+	// DeepSeek states its off-peak schedule on its price page. Two minutes after
+	// start and then every six hours, the page is checked against the stored
+	// off-peak prices; a verified difference suspends off-peak pricing (every
+	// DeepSeek request then settles at peak) until a matching page lifts it. A
+	// page that cannot be read leaves the last verdict in place.
+	go func() {
+		timer := time.NewTimer(2 * time.Minute)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+				work, cancel := context.WithTimeout(ctx, time.Minute)
+				if e := pricing.RunDeepSeekOffPeakCheck(work, db, nil); e != nil {
+					slog.Warn("DeepSeek off-peak check will retry", "error", e)
+				}
+				cancel()
+				timer.Reset(6 * time.Hour)
 			}
 		}
 	}()
