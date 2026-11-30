@@ -513,6 +513,16 @@ func (s *Store) CreditTx(ctx context.Context, tx *sql.Tx, tenantID string, amoun
 	return err
 }
 
+// The gateway runs Recover every RecoverEvery, each run within RecoverTimeout.
+const (
+	RecoverEvery   = 15 * time.Second
+	RecoverTimeout = 40 * time.Second
+)
+
+// reconciliationWindow is how long Recover leaves a request's reservations
+// in place before it releases or bounds them.
+const reconciliationWindow = 24 * time.Hour
+
 // Recover releases customer reservations only after the published 24-hour
 // reconciliation window. Unknown upstream costs remain held for operator
 // reconciliation; late trustworthy usage can settle those costs with Settle.
@@ -520,7 +530,7 @@ func (s *Store) CreditTx(ctx context.Context, tx *sql.Tx, tenantID string, amoun
 // upper bounds (boundDeepSeekCosts), even when a hold could not be released,
 // and also those a rolled-back gateway left pending.
 func (s *Store) Recover(ctx context.Context) error {
-	cutoff := time.Now().UTC().Add(-24 * time.Hour)
+	cutoff := time.Now().UTC().Add(-reconciliationWindow)
 	released := s.releaseExpiredHolds(ctx, cutoff)
 	rephased := s.rephaseRolledBackDeepSeekCosts(ctx, cutoff)
 	bounded := s.boundDeepSeekCosts(ctx, cutoff)

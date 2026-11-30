@@ -144,11 +144,22 @@ type DeepSeekReportRisks struct {
 	SeedCollision int `json:"seed_collision"`
 }
 
-// DeepSeekReportCosts summarises DeepSeek upstream costs.
+// DeepSeekReportCosts summarises DeepSeek upstream costs. The amounts of
+// requests whose cost is still held are their upstream cost reservations.
 type DeepSeekReportCosts struct {
-	// PendingOver1h: DeepSeek requests older than an hour whose upstream cost
-	// is still held.
-	PendingOver1h DeepSeekReportAmount `json:"pending_over_1h"`
+	// InFlightOver1h: requests older than an hour that still hold their
+	// customer reservation (phase reserved or pending_usage), which a
+	// running DeepSeek request does for up to 90 minutes.
+	InFlightOver1h DeepSeekReportAmount `json:"in_flight_over_1h"`
+	// AwaitingBound: requests that ended without usage (phase
+	// cost_bounding), younger than the 24-hour window and one sweep, whose
+	// cost the sweep records as an upper bound once they are older.
+	AwaitingBound DeepSeekReportAmount `json:"awaiting_bound"`
+	// Stuck: requests the sweep should already have bounded, which is an
+	// alarm: phase cost_bounding older than the 24-hour window and one sweep,
+	// or phase cost_pending, which only a rolled-back gateway leaves, older
+	// than that and the hourly pass that moves it to cost_bounding.
+	Stuck DeepSeekReportAmount `json:"stuck"`
 	// Bounded14d: requests of the last 14 days whose recorded cost is an upper
 	// bound (usage.cost_basis set).
 	Bounded14d DeepSeekReportAmount `json:"bounded_14d"`
@@ -245,10 +256,22 @@ func (s *Store) DeepSeekStatus(ctx context.Context) (DeepSeekReport, error) {
 			report.Models = append(report.Models, DeepSeekReportModel{ID: m.ID, Provider: m.Provider, UpstreamModel: m.UpstreamModel, Enabled: m.Enabled, Reference: domain.RefVendor(m), OffPeak: m.OffPeak != nil})
 		}
 	}
-	// The same costs as the operator queries in the DeepSeek runbook.
-	pending := &report.Costs.PendingOver1h
-	if err = s.DB.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(SUM(cost_reserved_micros),0) FROM requests WHERE cost_hold_active=TRUE AND JSON_UNQUOTE(JSON_EXTRACT(price_snapshot,'$.provider'))=? AND created_at<?",
-		domain.VendorDeepSeek, now.Add(-time.Hour)).Scan(&pending.Count, &pending.Micros); err != nil {
+	// The same costs as the operator queries in the DeepSeek runbook. A
+	// request due for the sweep waits at most one sweep: the time to the next
+	// Recover and that run's time limit.
+	due := now.Add(-reconciliationWindow - RecoverEvery - RecoverTimeout)
+	held := func(amount *DeepSeekReportAmount, where string, args ...any) error {
+		// where is a constant at every call site.
+		return s.DB.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(SUM(cost_reserved_micros),0) FROM requests WHERE "+where+" AND JSON_UNQUOTE(JSON_EXTRACT(price_snapshot,'$.provider'))=?",
+			append(args, domain.VendorDeepSeek)...).Scan(&amount.Count, &amount.Micros)
+	}
+	if err = held(&report.Costs.InFlightOver1h, "phase IN ('reserved','pending_usage') AND customer_hold_active=TRUE AND created_at<?", now.Add(-time.Hour)); err != nil {
+		return report, err
+	}
+	if err = held(&report.Costs.AwaitingBound, "phase=? AND created_at>=?", costBounding, due); err != nil {
+		return report, err
+	}
+	if err = held(&report.Costs.Stuck, "(phase=? AND created_at<? OR phase='cost_pending' AND created_at<?)", costBounding, due, due.Add(-deepSeekRephaseEvery)); err != nil {
 		return report, err
 	}
 	bounded := &report.Costs.Bounded14d

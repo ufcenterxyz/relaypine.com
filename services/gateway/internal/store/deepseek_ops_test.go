@@ -259,30 +259,58 @@ func TestMySQLDeepSeekStatus(t *testing.T) {
 	now := time.Now().UTC()
 	o.exec("INSERT INTO tenants(id,name,status,created_at) VALUES(?,?,'active',?)", tenant, "Ops test", now)
 	o.rows["tenants"] = append(o.rows["tenants"], tenant)
-	request := func(name, provider, phase, usage string, held bool, cost, costReserved int64, age time.Duration) {
+	request := func(name, provider, phase, usage string, customerHeld, costHeld bool, cost, costReserved int64, age time.Duration) {
 		t.Helper()
 		id := o.prefix + name
 		o.exec(`INSERT INTO requests(id,tenant_id,project_id,access_key_id,credential_id,provider,model,status,phase,usage_json,price_snapshot,charge_micros,cost_micros,reserved_micros,cost_reserved_micros,customer_hold_active,cost_hold_active,created_at,updated_at)
-VALUES(?,?,'prj','key',?,'openai',?,'completed',?,?,?,0,?,0,?,FALSE,?,?,?)`, id, tenant, credA1, flash, phase, usage, `{"provider":"`+provider+`"}`, cost, costReserved, held, now.Add(-age), now)
+VALUES(?,?,'prj','key',?,'openai',?,'completed',?,?,?,0,?,0,?,?,?,?,?)`, id, tenant, credA1, flash, phase, usage, `{"provider":"`+provider+`"}`, cost, costReserved, customerHeld, costHeld, now.Add(-age), now)
 		o.rows["requests"] = append(o.rows["requests"], id)
 	}
-	request("pending-old", "deepseek", "cost_bounding", `{"known":false}`, true, 0, 1234, 2*time.Hour)
-	request("pending-older", "deepseek", "cost_pending", `{"known":false}`, true, 0, 66, 30*time.Hour)
-	request("pending-new", "deepseek", "cost_bounding", `{"known":false}`, true, 0, 5000, 10*time.Minute)
-	request("pending-openai", "openai", "cost_pending", `{"known":false}`, true, 0, 7000, 2*time.Hour)
-	request("bounded", "deepseek", "settled", `{"known":true,"cost_basis":"reservation_bound"}`, false, 500, 500, 24*time.Hour)
-	request("review", "deepseek", "settled", `{"known":true,"cost_basis":"content_review_bound"}`, false, 7, 900, 48*time.Hour)
-	request("bounded-old", "deepseek", "settled", `{"known":true,"cost_basis":"reservation_bound"}`, false, 999, 999, 20*24*time.Hour)
-	request("overrun", "deepseek", "settled", `{"known":true,"overrun_micros":6000}`, false, 13344, 7344, 24*time.Hour)
-	request("no-overrun", "deepseek", "settled", `{"known":true,"overrun_micros":0}`, false, 1, 1, time.Hour)
-	request("overrun-old", "deepseek", "settled", `{"known":true,"overrun_micros":5}`, false, 1, 1, 15*24*time.Hour)
+	// Running: only those past an hour count; DeepSeek allows up to 90 minutes.
+	request("flight-old", "deepseek", "reserved", `{"known":false}`, true, true, 0, 300, 2*time.Hour)
+	request("flight-usage", "deepseek", "pending_usage", `{"known":false}`, true, true, 0, 20, 3*time.Hour)
+	request("flight-new", "deepseek", "reserved", `{"known":false}`, true, true, 0, 4000, 10*time.Minute)
+	request("flight-openai", "openai", "reserved", `{"known":false}`, true, true, 0, 9000, 2*time.Hour)
+	// Ended without usage, waiting for the sweep after 24 hours.
+	request("bounding-new", "deepseek", "cost_bounding", `{"known":false}`, false, true, 0, 5000, 10*time.Minute)
+	request("bounding-old", "deepseek", "cost_bounding", `{"known":false}`, false, true, 0, 1234, 2*time.Hour)
+	request("bounding-due", "deepseek", "cost_bounding", `{"known":false}`, false, true, 0, 70, 24*time.Hour+5*time.Second)
+	// Past the sweep that should have bounded them; a cost_pending row, which
+	// only a rolled-back gateway leaves, first waits for the hourly pass that
+	// moves it to cost_bounding.
+	request("bounding-stuck", "deepseek", "cost_bounding", `{"known":false}`, false, true, 0, 800, 25*time.Hour)
+	request("pending-stuck", "deepseek", "cost_pending", `{"known":false}`, false, true, 0, 66, 30*time.Hour)
+	request("pending-rephasing", "deepseek", "cost_pending", `{"known":false}`, false, true, 0, 9, 24*time.Hour+30*time.Minute)
+	request("pending-openai", "openai", "cost_pending", `{"known":false}`, false, true, 0, 7000, 2*time.Hour)
+	request("pending-openai-old", "openai", "cost_pending", `{"known":false}`, false, true, 0, 7000, 30*time.Hour)
+	request("bounded", "deepseek", "settled", `{"known":true,"cost_basis":"reservation_bound"}`, false, false, 500, 500, 24*time.Hour)
+	request("review", "deepseek", "settled", `{"known":true,"cost_basis":"content_review_bound"}`, false, false, 7, 900, 48*time.Hour)
+	request("bounded-old", "deepseek", "settled", `{"known":true,"cost_basis":"reservation_bound"}`, false, false, 999, 999, 20*24*time.Hour)
+	request("overrun", "deepseek", "settled", `{"known":true,"overrun_micros":6000}`, false, false, 13344, 7344, 24*time.Hour)
+	request("no-overrun", "deepseek", "settled", `{"known":true,"overrun_micros":0}`, false, false, 1, 1, time.Hour)
+	request("overrun-old", "deepseek", "settled", `{"known":true,"overrun_micros":5}`, false, false, 1, 1, 15*24*time.Hour)
 
 	after, err := o.s.DeepSeekStatus(o.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d := after.Costs.PendingOver1h; d.Count-before.Costs.PendingOver1h.Count != 2 || d.Micros-before.Costs.PendingOver1h.Micros != 1300 {
-		t.Errorf("pending over an hour %+v, before %+v", d, before.Costs.PendingOver1h)
+	for name, c := range map[string]struct {
+		before, after DeepSeekReportAmount
+		want          DeepSeekReportAmount
+	}{
+		"in flight over an hour": {before.Costs.InFlightOver1h, after.Costs.InFlightOver1h, DeepSeekReportAmount{Count: 2, Micros: 320}},
+		"awaiting the bound":     {before.Costs.AwaitingBound, after.Costs.AwaitingBound, DeepSeekReportAmount{Count: 3, Micros: 6304}},
+		"stuck":                  {before.Costs.Stuck, after.Costs.Stuck, DeepSeekReportAmount{Count: 2, Micros: 866}},
+	} {
+		if got := (DeepSeekReportAmount{Count: c.after.Count - c.before.Count, Micros: c.after.Micros - c.before.Micros}); got != c.want {
+			t.Errorf("%s grew by %+v, want %+v", name, got, c.want)
+		}
+	}
+	costs, _ := json.Marshal(after.Costs)
+	for _, field := range []string{`"in_flight_over_1h":{"count":`, `"awaiting_bound":{"count":`, `"stuck":{"count":`} {
+		if !strings.Contains(string(costs), field) || strings.Contains(string(costs), "pending_over_1h") {
+			t.Errorf("costs JSON %s", costs)
+		}
 	}
 	if d := after.Costs.Bounded14d; d.Count-before.Costs.Bounded14d.Count != 2 || d.Micros-before.Costs.Bounded14d.Micros != 507 {
 		t.Errorf("bounded %+v, before %+v", d, before.Costs.Bounded14d)
