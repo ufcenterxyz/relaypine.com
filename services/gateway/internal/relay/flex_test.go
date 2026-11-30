@@ -171,7 +171,8 @@ func TestFlexReservesAndSettlesAtFlexRates(t *testing.T) {
 			if s.Status != "completed" || !s.Usage.Known || s.Usage.ServiceTier != domain.ServiceTierFlex || s.ChargeMicros != flexCharge || s.CostMicros != flexCharge || s.ErrorCode != "" {
 				t.Fatalf("settlement %+v", s)
 			}
-			if limiter.leases[0] != requestTimeout+leaseMargin && !strings.HasSuffix(protocol, "-stream") || limiter.leases[0] != flexStreamTimeout+leaseMargin && strings.HasSuffix(protocol, "-stream") {
+			// A Flex stream's longer run is covered by renewing the lease.
+			if limiter.leases[0] != requestTimeout+leaseMargin {
 				t.Fatalf("lease %s", limiter.leases[0])
 			}
 		})
@@ -504,7 +505,8 @@ func TestFlexWebSearchKeepsTheCallPrice(t *testing.T) {
 }
 
 // A streamed Flex request may run up to 15 minutes and holds its concurrency
-// slot as long; every other request keeps the 5-minute limit.
+// slot as long, by renewing its 7-minute lease; every other request keeps the
+// 5-minute limit.
 func TestFlexStreamDeadline(t *testing.T) {
 	for _, tc := range []struct {
 		protocol, extra string
@@ -526,7 +528,7 @@ func TestFlexStreamDeadline(t *testing.T) {
 		if left := f.deadline.Sub(started); left > tc.limit+time.Second || left < tc.limit-time.Minute {
 			t.Fatalf("%s%s: deadline in %s, want %s", tc.protocol, tc.extra, left, tc.limit)
 		}
-		if limiter.leases[0] != tc.limit+leaseMargin {
+		if limiter.leases[0] != requestTimeout+leaseMargin {
 			t.Fatalf("%s%s: lease %s", tc.protocol, tc.extra, limiter.leases[0])
 		}
 	}

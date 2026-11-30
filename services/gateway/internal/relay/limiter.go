@@ -25,6 +25,9 @@ type routeLimiter interface {
 	// window its estimated tokens were charged to. The request holds a
 	// concurrency slot until it is released or its lease runs out.
 	acquire(ctx context.Context, id string, buckets []limits, tokens int64, lease time.Duration) (int64, error)
+	// renew extends a running request's concurrency slot in every bucket to a
+	// new lease from now. A slot that was released or has expired stays free.
+	renew(ctx context.Context, id string, buckets []limits, lease time.Duration) error
 	release(context.Context, string, []limits) error
 	// adjust moves the tokens charged to a window by delta, never below zero,
 	// so an estimate becomes the tokens a request actually used.
@@ -118,6 +121,33 @@ func (l *redisLimiter) acquire(ctx context.Context, id string, buckets []limits,
 		full.wait = time.Unix((window(now)+1)*60, 0).Sub(now)
 	}
 	return 0, full
+}
+
+// renewScript moves the end of a running request's lease in each set of
+// running requests, never adding a request that is no longer there, and
+// extends the set's life as acquire does.
+var renewScript = redis.NewScript(`
+local expires=tonumber(ARGV[1]); local id=ARGV[2]; local keep=tonumber(ARGV[3])
+for i=1,#KEYS do
+  if redis.call('ZADD',KEYS[i],'XX','CH',expires,id)==1 and redis.call('TTL',KEYS[i])<keep then
+    redis.call('EXPIRE',KEYS[i],keep)
+  end
+end
+return 1`)
+
+func (l *redisLimiter) renew(ctx context.Context, id string, buckets []limits, lease time.Duration) error {
+	if l.client == nil {
+		return errors.New("limiter unavailable")
+	}
+	if len(buckets) == 0 {
+		return nil
+	}
+	now := time.Now()
+	keys := make([]string, len(buckets))
+	for i, b := range buckets {
+		keys[i] = redisKey(b.scope) + ":active"
+	}
+	return renewScript.Run(ctx, l.client, keys, now.Add(lease).UnixMilli(), id, int64((lease+time.Minute)/time.Second)).Err()
 }
 
 // A window whose counter has expired is left alone: its minute is over and no

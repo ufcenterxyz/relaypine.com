@@ -57,8 +57,11 @@ type Handler struct {
 	// local servers. Nil uses domain.Endpoint.Target.
 	target func(domain.Endpoint, string) (string, string)
 	// replyTimeout and beatEvery replace upstreamReplyTimeout and
-	// heartbeatEvery when positive; tests shorten them.
-	replyTimeout, beatEvery time.Duration
+	// heartbeatEvery when positive; tests shorten them, and renewEvery
+	// leaseRenewal.
+	replyTimeout, beatEvery, renewEvery time.Duration
+	// flight counts the requests being served, for Drain.
+	flight inflight
 }
 
 func (h *Handler) heartbeatEvery() time.Duration {
@@ -188,6 +191,8 @@ func validID(id string) bool {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.flight.begin()
+	defer h.flight.end()
 	w.Header().Set("Cache-Control", "no-store")
 	origin, started := r.Context(), time.Now()
 	ctx, cancel := context.WithTimeout(origin, requestTimeout)
@@ -425,19 +430,28 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 		defer cancel()
 		return h.limiter.release(cleanup, p.requestID, buckets)
 	}
+	// The held slots are leased for p.lease() at a time and renewed while the
+	// request runs.
+	lease := p.lease()
+	var keeper *leaseKeeper
+	returned := false
+	returnCapacity := func() {
+		if current == nil || returned {
+			return
+		}
+		returned = true
+		keeper.close()
+		_ = release(held)
+		// An unknown total keeps the estimate, which is an upper bound.
+		if u := last.settlement.Usage; u.Known {
+			delta := usedTokens(p, u) - estimate
+			h.adjustTokens(sharedTokens, delta)
+			h.adjustTokens(routeTokens, delta)
+		}
+	}
 	// Deferred calls run in reverse: settle, store the inspection copy, and only
 	// then return the held capacity.
-	defer func() {
-		if current != nil {
-			_ = release(held)
-			// An unknown total keeps the estimate, which is an upper bound.
-			if u := last.settlement.Usage; u.Known {
-				delta := usedTokens(p, u) - estimate
-				h.adjustTokens(sharedTokens, delta)
-				h.adjustTokens(routeTokens, delta)
-			}
-		}
-	}()
+	defer returnCapacity()
 	defer func() {
 		if current == nil {
 			return
@@ -446,6 +460,11 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 		settleCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		_ = h.repo.Settle(settleCtx, p.requestID, last.settlement)
 		cancel()
+		if h.flight.draining.Load() {
+			// The gateway is shutting down: free the slots before the body,
+			// which may take a while to store.
+			returnCapacity()
+		}
 		// Settlement is written first; a body that cannot be stored never
 		// affects accounting.
 		if h.capture {
@@ -479,8 +498,9 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 			// before taking another route's, which may share its quota group.
 			_ = release(held[len(shared):])
 			held = shared
+			keeper.set(held)
 		}
-		charged, err := h.limiter.acquire(ctx, p.requestID, buckets, estimate, p.timeout()+leaseMargin)
+		charged, err := h.limiter.acquire(ctx, p.requestID, buckets, estimate, lease)
 		if errors.Is(err, errCapacity) {
 			full := refusal(err)
 			if current == nil && sharedBucket(full.bucket, shared) {
@@ -540,6 +560,11 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 		routeTokens = tokenHold{c.buckets, charged}
 		current = c
 		held = append(append([]limits{}, shared...), c.buckets...)
+		if keeper == nil {
+			keeper = h.keepLeases(p.requestID, lease, held)
+		} else {
+			keeper.set(held)
+		}
 		attempts++
 		last = h.forward(w, r, p, *c)
 		if !last.retry {

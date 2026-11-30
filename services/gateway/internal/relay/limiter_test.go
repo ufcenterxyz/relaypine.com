@@ -197,3 +197,80 @@ func TestRedisFlexLeaseOutlivesShorterLeases(t *testing.T) {
 		t.Fatalf("standard lease ends in %s: %v", left, err)
 	}
 }
+
+// testRedis is the Redis of the integration tests; without one the test is
+// skipped.
+func testRedis(t *testing.T) *redis.Client {
+	t.Helper()
+	address := os.Getenv("REDIS_TEST_ADDR")
+	if address == "" {
+		t.Skip("set REDIS_TEST_ADDR for Redis Lua integration")
+	}
+	client := redis.NewClient(&redis.Options{Addr: address})
+	t.Cleanup(func() { client.Close() })
+	if err := client.Ping(context.Background()).Err(); err != nil {
+		t.Fatal(err)
+	}
+	return client
+}
+
+// A running request keeps its slot past its lease by renewing it; without
+// renewals the slot frees itself when the lease ends, and a released slot is
+// never brought back by a late renewal.
+func TestRedisLeaseRenewal(t *testing.T) {
+	client := testRedis(t)
+	ctx := context.Background()
+	l := &redisLimiter{client: client}
+	bucket := limits{scope: "test:" + requestID() + ":renew", concurrency: 1}
+	keys := bucketKeys(bucket.scope, time.Now())
+	t.Cleanup(func() { client.Del(context.Background(), keys...) })
+	const lease = 300 * time.Millisecond
+	running := requestID()
+	if _, err := l.acquire(ctx, running, []limits{bucket}, 1, lease); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 6; i++ {
+		time.Sleep(100 * time.Millisecond)
+		if err := l.renew(ctx, running, []limits{bucket}, lease); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 600 ms later the renewed slot is still held.
+	if _, err := l.acquire(ctx, requestID(), []limits{bucket}, 1, lease); !errors.Is(err, errCapacity) {
+		t.Fatalf("a renewed slot was lost: %v", err)
+	}
+	score, err := client.ZScore(ctx, keys[2], running).Result()
+	if left := time.Until(time.UnixMilli(int64(score))); err != nil || left <= 0 || left > lease {
+		t.Fatalf("renewed lease ends in %s: %v", left, err)
+	}
+	if ttl, err := client.TTL(ctx, keys[2]).Result(); err != nil || ttl < 0 {
+		t.Fatalf("running set lives %s: %v", ttl, err)
+	}
+	// Unrenewed, it frees itself.
+	time.Sleep(lease + 50*time.Millisecond)
+	next := requestID()
+	if _, err := l.acquire(ctx, next, []limits{bucket}, 1, lease); err != nil {
+		t.Fatalf("an expired lease still held the slot: %v", err)
+	}
+	// Released, it stays released.
+	if err := l.release(ctx, next, []limits{bucket}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.renew(ctx, next, []limits{bucket}, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.ZScore(ctx, keys[2], next).Result(); !errors.Is(err, redis.Nil) {
+		t.Fatalf("a renewal brought back a released slot: %v", err)
+	}
+	// The running set outlives the longest renewed lease.
+	long := requestID()
+	if _, err := l.acquire(ctx, long, []limits{bucket}, 1, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.renew(ctx, long, []limits{bucket}, 7*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if ttl, err := client.TTL(ctx, keys[2]).Result(); err != nil || ttl < 7*time.Minute+50*time.Second {
+		t.Fatalf("running set lives %s after a 7-minute renewal: %v", ttl, err)
+	}
+}

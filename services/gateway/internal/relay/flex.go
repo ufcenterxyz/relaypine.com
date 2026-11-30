@@ -35,6 +35,8 @@ const (
 	// leaseMargin keeps a request's concurrency lease past its deadline, so a
 	// running request never loses its slot.
 	leaseMargin = 2 * time.Minute
+	// leaseRenewal is how often a running request extends its leases.
+	leaseRenewal = time.Minute
 )
 
 // timeout is how long the request may run.
@@ -43,6 +45,13 @@ func (p plan) timeout() time.Duration {
 		return flexStreamTimeout
 	}
 	return requestTimeout
+}
+
+// lease is how long a request's concurrency slots stay held without being
+// renewed. A running request renews them every leaseRenewal, so a slot that a
+// crashed gateway held frees itself within minutes whatever the deadline.
+func (p plan) lease() time.Duration {
+	return min(p.timeout(), requestTimeout) + leaseMargin
 }
 
 // flexPath reports a protocol path that accepts service_tier "flex".

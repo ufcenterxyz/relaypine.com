@@ -119,6 +119,23 @@ type fakeLimiter struct {
 	charged, adjusted map[string]int64
 	// leases records the concurrency lease of each admission.
 	leases []time.Duration
+	// renewed records the buckets of each lease renewal, which runs on its
+	// own goroutine.
+	renewMu sync.Mutex
+	renewed [][]limits
+}
+
+func (l *fakeLimiter) renew(_ context.Context, _ string, b []limits, _ time.Duration) error {
+	l.renewMu.Lock()
+	defer l.renewMu.Unlock()
+	l.renewed = append(l.renewed, append([]limits{}, b...))
+	return nil
+}
+
+func (l *fakeLimiter) renewals() [][]limits {
+	l.renewMu.Lock()
+	defer l.renewMu.Unlock()
+	return append([][]limits{}, l.renewed...)
 }
 
 func (l *fakeLimiter) load(_ context.Context, b []limits) (float64, error) {
