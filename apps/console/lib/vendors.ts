@@ -1,4 +1,4 @@
-import type { ApiProtocol, Endpoint, Model, OfficialVendor } from "./types";
+import type { ApiProtocol, Endpoint, Model, OfficialVendor, RequestLog } from "./types";
 import { en as t } from "@/i18n/en";
 import { deepseek as ds } from "@/i18n/deepseek-en";
 
@@ -73,6 +73,25 @@ export function defaultKeyHost(endpoints: Endpoint[]): Endpoint | undefined {
     enabled[0] ||
     endpoints[0]
   );
+}
+
+// A request row with the vendor of the model it was priced with, which the
+// gateway reads from the request's price snapshot (requests[].vendor).
+// Gateways that do not report it leave it out.
+type PricedRequest = RequestLog & { vendor?: string };
+
+// Whether DeepSeek's official API served a request: the model it was priced
+// with was a DeepSeek model, which only DeepSeek hosts serve. Without that
+// record, a price period or replaced input, which only DeepSeek requests
+// carry, says DeepSeek; then the host of the key that served it (known to
+// operators); and last the model's current provider, which is wrong once the
+// model is disabled or its ID names another model.
+export function servedByDeepSeek(request: PricedRequest, models: Model[], endpoint?: Endpoint) {
+  if (request.vendor) return request.vendor === "deepseek";
+  const usage = request.usage;
+  if (usage.price_period || usage.images_removed || usage.tools_removed) return true;
+  if (endpoint) return isDeepSeekEndpoint(endpoint);
+  return isDeepSeekModel(models.find((model) => model.id === request.model));
 }
 
 // The client protocols that serve a model: both for a DeepSeek model, its

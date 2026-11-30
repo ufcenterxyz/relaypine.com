@@ -44,7 +44,7 @@ import { backupEn as b } from "@/i18n/backup-en";
 import { deepseek as ds } from "@/i18n/deepseek-en";
 import { usageTokens } from "@/lib/images";
 import { backupVendors } from "@/lib/backups";
-import { isDeepSeekModel, vendorLabel } from "@/lib/vendors";
+import { servedByDeepSeek, vendorLabel } from "@/lib/vendors";
 import { CopyButton, Empty, ErrorBox } from "./shared";
 
 export const requestCharge = (request: RequestLog) =>
@@ -298,16 +298,12 @@ function OverviewPanel({
   const tokens = (n: number) => (usage.known ? count(n) : c.unknownUsage);
   const totals = usageTokens(usage);
   const streamed = payload?.response.content_type?.includes("text/event-stream");
-  // DeepSeek serves the request when its model is a DeepSeek model; only
-  // DeepSeek requests carry a price period or replaced inputs.
-  const deepSeek =
-    isDeepSeekModel(state.models.find((model) => model.id === request.model)) ||
-    !!usage.price_period ||
-    !!usage.images_removed ||
-    !!usage.tools_removed;
   // Operators see the host that served the request.
   const credential = state.credentials?.find((item) => item.id === request.credential_id);
   const endpoint = state.endpoints?.find((item) => item.id === credential?.endpoint_id);
+  // "Served by" and the disclosure follow the model the request was priced
+  // with, not the catalog as it is now.
+  const deepSeek = servedByDeepSeek(request, state.models, endpoint);
   const backup = backupVendors.find((item) => endpoint?.role === "backup" && item.id === endpoint.vendor);
   const upstream = endpoint ? (backup ? `${b.requestBackup} · ${backup.name}` : `${vendorLabel(endpoint.provider)} · ${endpoint.name}`) : undefined;
   return (
