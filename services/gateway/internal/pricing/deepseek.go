@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -85,12 +86,54 @@ type deepSeekPage struct {
 	schedule bool
 }
 
+// complete reports that every peak and off-peak price was read.
+func (p *deepSeekPrices) complete() bool {
+	return p.seenPeak == [3]bool{true, true, true} && p.seenOff == [3]bool{true, true, true}
+}
+
 // deepSeekCell strips a trailing footnote mark, returning the cell and the mark.
 func deepSeekCell(cell string) (string, string) {
 	if m := deepSeekMark.FindStringSubmatchIndex(cell); m != nil {
 		return strings.TrimSpace(cell[:m[0]]), cell[m[2]:m[3]]
 	}
 	return cell, ""
+}
+
+// deepSeekHeader reads the model IDs of the table's header row,
+// MODEL|MODEL|MODEL|<id>..., each a DeepSeek model ID named once.
+func deepSeekHeader(c []string) ([]string, error) {
+	label, _ := deepSeekCell(c[0])
+	if strings.ToUpper(label) != "MODEL" || len(c) < 4 || c[1] != "MODEL" || c[2] != "MODEL" {
+		return nil, errors.New("changed DeepSeek model header")
+	}
+	models := []string{}
+	for _, cell := range c[3:] {
+		id, _ := deepSeekCell(cell)
+		if !domain.DeepSeekModelID(id) || slices.Contains(models, id) {
+			return nil, fmt.Errorf("unrecognized DeepSeek model column %q", cell)
+		}
+		models = append(models, id)
+	}
+	return models, nil
+}
+
+// deepSeekScheduleNoted reports that the PRICING rows, all marked with the
+// same footnote mark (marks holds every row's mark), have DeepSeek's
+// schedule as that footnote, stated once in the section.
+func deepSeekScheduleNoted(section string, marks map[string]bool) bool {
+	if len(marks) != 1 || marks[""] {
+		return false
+	}
+	var mark string
+	for mark = range marks {
+	}
+	var notes []string
+	for _, line := range strings.Split(section, "\n") {
+		if note, ok := strings.CutPrefix(strings.TrimSpace(line), "("+mark+")"); ok {
+			notes = append(notes, strings.TrimSpace(note))
+		}
+	}
+	return len(notes) == 1 && notes[0] == deepSeekSchedule
 }
 
 // readDeepSeekPage reads the model table of DeepSeek's price page. It fails on
@@ -131,15 +174,12 @@ func readDeepSeekPage(document string) (deepSeekPage, error) {
 		label, mark := deepSeekCell(c[0])
 		label = strings.ToUpper(label)
 		if page.models == nil {
-			if label != "MODEL" || len(c) < 4 || c[1] != "MODEL" || c[2] != "MODEL" {
-				return page, errors.New("changed DeepSeek model header")
+			models, err := deepSeekHeader(c)
+			if err != nil {
+				return page, err
 			}
-			for _, cell := range c[3:] {
-				id, _ := deepSeekCell(cell)
-				if !domain.DeepSeekModelID(id) || page.prices[id] != nil {
-					return page, fmt.Errorf("unrecognized DeepSeek model column %q", cell)
-				}
-				page.models = append(page.models, id)
+			page.models = models
+			for _, id := range models {
 				page.prices[id] = &deepSeekPrices{}
 			}
 			continue
@@ -214,8 +254,7 @@ func readDeepSeekPage(document string) (deepSeekPage, error) {
 		}
 	}
 	for _, id := range page.models {
-		p := page.prices[id]
-		if p.seenPeak != [3]bool{true, true, true} || p.seenOff != [3]bool{true, true, true} {
+		if !page.prices[id].complete() {
 			return page, fmt.Errorf("incomplete DeepSeek price of %s", id)
 		}
 	}
@@ -226,19 +265,110 @@ func readDeepSeekPage(document string) (deepSeekPage, error) {
 	}
 	// The schedule is DeepSeek's footnote to the PRICING rows, all marked
 	// with the same footnote, and stated once.
-	if len(marks) == 1 && !marks[""] {
-		var mark string
-		for mark = range marks {
+	page.schedule = deepSeekScheduleNoted(section, marks)
+	return page, nil
+}
+
+// deepSeekNoTable is the off-peak check's reason for a page without the
+// model table it reads.
+const deepSeekNoTable = "DeepSeek's price page no longer has the model table the gateway reads."
+
+// deepSeekOffPeakSection returns the model table section of a page for the
+// off-peak check, and whether the check reads the page at all: only a page
+// with both of DeepSeek's headings is DeepSeek's price page. When the
+// boundary heading does not follow the section heading, the page has no
+// table where the gateway reads it, and the section is empty.
+func deepSeekOffPeakSection(document string) (string, bool) {
+	a := strings.Index(document, deepSeekSectionStart)
+	if a < 0 || !strings.Contains(document, deepSeekSectionEnd) {
+		return "", false
+	}
+	section, _, found := strings.Cut(document[a+len(deepSeekSectionStart):], deepSeekSectionEnd)
+	if !found {
+		return "", true
+	}
+	return section, true
+}
+
+// readDeepSeekOffPeak reads what the off-peak check verifies on DeepSeek's
+// model table: the model columns, the six PRICING rows and their schedule
+// footnote. Unlike readDeepSeekPage it reads past every other row, changed or
+// unknown. Instead of failing, it returns each way the PRICING rows differ
+// from the six it reads: a row missing, repeated or not one of the six, or a
+// price it cannot read. A section whose first row is not the model header has
+// no models.
+func readDeepSeekOffPeak(section string) (deepSeekPage, []string) {
+	page := deepSeekPage{prices: map[string]*deepSeekPrices{}}
+	problems := []string{}
+	add := func(problem string) {
+		if !slices.Contains(problems, problem) {
+			problems = append(problems, problem)
 		}
-		var notes []string
-		for _, line := range strings.Split(section, "\n") {
-			if note, ok := strings.CutPrefix(strings.TrimSpace(line), "("+mark+")"); ok {
-				notes = append(notes, strings.TrimSpace(note))
+	}
+	marks := map[string]bool{}
+	rows := map[[2]string]bool{}
+	for _, line := range strings.Split(section, "\n") {
+		c := cells(line)
+		if len(c) == 0 || strings.HasPrefix(c[0], "-") || strings.HasPrefix(c[0], ":") {
+			continue
+		}
+		if page.models == nil {
+			models, err := deepSeekHeader(c)
+			if err != nil {
+				return deepSeekPage{prices: map[string]*deepSeekPrices{}}, []string{deepSeekNoTable}
+			}
+			page.models = models
+			for _, id := range models {
+				page.prices[id] = &deepSeekPrices{}
+			}
+			continue
+		}
+		label, mark := deepSeekCell(c[0])
+		if strings.ToUpper(label) != "PRICING" {
+			continue
+		}
+		marks[mark] = true
+		if len(c) != 3+len(page.models) {
+			add("DeepSeek's price table has a PRICING row the gateway does not read.")
+			continue
+		}
+		kind, known := deepSeekKinds[c[1]]
+		period := c[2]
+		if !known || period != "PEAK" && period != "OFF-PEAK" {
+			add("DeepSeek's price table has a PRICING row the gateway does not read.")
+			continue
+		}
+		if rows[[2]string{c[1], period}] {
+			add(fmt.Sprintf("DeepSeek's price table repeats its %s row for %s.", period, c[1]))
+			continue
+		}
+		rows[[2]string{c[1], period}] = true
+		for i, v := range c[3:] {
+			price, err := price(v, false)
+			if err != nil {
+				add(fmt.Sprintf("DeepSeek's %s price of %s for %s cannot be read.", period, page.models[i], c[1]))
+				continue
+			}
+			p := page.prices[page.models[i]]
+			if period == "OFF-PEAK" {
+				p.seenOff[kind], p.off[kind] = true, price
+			} else {
+				p.seenPeak[kind], p.peak[kind] = true, price
 			}
 		}
-		page.schedule = len(notes) == 1 && notes[0] == deepSeekSchedule
 	}
-	return page, nil
+	if page.models == nil {
+		return page, []string{deepSeekNoTable}
+	}
+	for _, kind := range slices.Sorted(maps.Keys(deepSeekKinds)) {
+		for _, period := range []string{"OFF-PEAK", "PEAK"} {
+			if !rows[[2]string{kind, period}] {
+				add(fmt.Sprintf("DeepSeek's price table has no %s row for %s.", period, kind))
+			}
+		}
+	}
+	page.schedule = deepSeekScheduleNoted(section, marks)
+	return page, problems
 }
 
 // parseDeepSeek reads DeepSeek's official prices. Standard rates are the peak
@@ -302,17 +432,22 @@ type DeepSeekOffPeakStore interface {
 const maxOffPeakReason = 1024
 
 // RunDeepSeekOffPeakCheck checks that DeepSeek's price page still states the
-// off-peak prices the models bill. It reads the page as the price preview
+// off-peak prices the models bill. It fetches the page as the price preview
 // does (no credentials, 1 MiB, no redirects; client nil uses the preview's
-// client) and compares it with every enabled model priced by DeepSeek's
-// reference that has an off-peak price. It suspends off-peak prices, by
-// storing a suspended verdict with its reason, when the page verifiably
-// differs: the schedule footnote changed, an off-peak price is not half its
-// peak price, an off-peak price differs from a model's, or a model's
-// reference is no longer listed. A page that matches stores a verdict that
-// is not suspended, which lifts an earlier suspension. A page that cannot be
-// fetched or read only logs a warning and leaves the verdict as it is, as do
-// peak prices that differ from a model's, which the standard rates bill.
+// client) and reads it when it has both of the headings around DeepSeek's
+// model table, even if the price preview would refuse it. Every page it
+// reads stores a verdict with the time of the check. The verdict suspends
+// off-peak prices, with its reason, when the page has no model table, any of
+// the six PRICING rows (peak and off-peak, of cache-hit input, cache-miss
+// input and output) is missing, repeated or has a price that cannot be read,
+// a PRICING row is not one of the six, the schedule footnote is missing or
+// changed, an off-peak price is not half its peak price, an off-peak price
+// differs from the off-peak price of an enabled model priced by DeepSeek's
+// reference, or such a model's reference is no longer listed. A verdict that
+// is not suspended lifts an earlier suspension. Any other change of the page
+// is not checked, and peak prices that differ from a model's, which its
+// standard rates bill, are only logged. A page that cannot be fetched, or
+// lacks a heading, only logs a warning and leaves the verdict as it is.
 // It returns an error only when the models cannot be read or the verdict
 // cannot be stored; it logs nothing for those, so its caller logs them.
 func RunDeepSeekOffPeakCheck(ctx context.Context, st DeepSeekOffPeakStore, client *http.Client) error {
@@ -325,16 +460,17 @@ func RunDeepSeekOffPeakCheck(ctx context.Context, st DeepSeekOffPeakStore, clien
 		slog.Warn("DeepSeek's price page could not be fetched; off-peak prices are unchanged", "error", err)
 		return nil
 	}
-	page, err := readDeepSeekPage(document)
-	if err != nil {
-		slog.Warn("DeepSeek's price page could not be read; off-peak prices are unchanged", "error", err)
+	section, ok := deepSeekOffPeakSection(document)
+	if !ok {
+		slog.Warn("DeepSeek's price page lacks its Model Details or Search & Fetch API Pricing heading; off-peak prices are unchanged")
 		return nil
 	}
 	models, err := st.ListModels(ctx)
 	if err != nil {
 		return fmt.Errorf("read models for the DeepSeek off-peak check: %w", err)
 	}
-	reasons := deepSeekOffPeakMismatches(page, models)
+	page, problems := readDeepSeekOffPeak(section)
+	reasons := deepSeekOffPeakMismatches(page, problems, models)
 	state := domain.OffPeakState{Suspended: len(reasons) > 0, Reason: offPeakReason(reasons), CheckedAt: checked}
 	previous, readErr := st.DeepSeekOffPeakState(ctx)
 	if err = st.SetDeepSeekOffPeakState(ctx, state); err != nil {
@@ -349,11 +485,16 @@ func RunDeepSeekOffPeakCheck(ctx context.Context, st DeepSeekOffPeakStore, clien
 	return nil
 }
 
-// deepSeekOffPeakMismatches lists the verified differences between DeepSeek's
-// page and the off-peak prices of the enabled DeepSeek-referenced models. It
-// logs peak price differences, which do not suspend off-peak prices.
-func deepSeekOffPeakMismatches(page deepSeekPage, models []domain.Model) []string {
-	reasons := []string{}
+// deepSeekOffPeakMismatches lists the reasons to suspend off-peak prices: the
+// problems readDeepSeekOffPeak found, then the verified differences between
+// DeepSeek's page and the off-peak prices of the enabled DeepSeek-referenced
+// models. A page without its model table has only that reason. It logs peak
+// price differences, which do not suspend off-peak prices.
+func deepSeekOffPeakMismatches(page deepSeekPage, problems []string, models []domain.Model) []string {
+	reasons := slices.Clone(problems)
+	if page.models == nil {
+		return reasons
+	}
 	add := func(reason string) {
 		if !slices.Contains(reasons, reason) {
 			reasons = append(reasons, reason)
@@ -362,8 +503,12 @@ func deepSeekOffPeakMismatches(page deepSeekPage, models []domain.Model) []strin
 	if !page.schedule {
 		add("DeepSeek's off-peak schedule note changed.")
 	}
+	// A price that is missing or cannot be read is already a reason.
 	for _, id := range page.models {
 		p := page.prices[id]
+		if !p.complete() {
+			continue
+		}
 		for kind := range p.peak {
 			if 2*p.off[kind] != p.peak[kind] {
 				add(fmt.Sprintf("DeepSeek's off-peak price of %s is no longer half its peak price.", id))
@@ -379,6 +524,9 @@ func deepSeekOffPeakMismatches(page deepSeekPage, models []domain.Model) []strin
 		p, listed := page.prices[id]
 		if !listed {
 			add(fmt.Sprintf("%s is no longer on DeepSeek's price page.", id))
+			continue
+		}
+		if !p.complete() {
 			continue
 		}
 		o := m.OffPeak

@@ -531,6 +531,177 @@ func TestDeepSeekOffPeakCheck(t *testing.T) {
 	}
 }
 
+// insertDeepSeekRow adds a table row after the first row whose leading cells
+// are match.
+func insertDeepSeekRow(t *testing.T, doc string, match []string, row ...string) string {
+	t.Helper()
+	lines := strings.Split(doc, "\n")
+	for i, l := range lines {
+		if c := cells(l); len(c) >= len(match) && slices.Equal(c[:len(match)], match) {
+			return strings.Join(slices.Insert(lines, i+1, "| "+strings.Join(row, " | ")+" |"), "\n")
+		}
+	}
+	t.Fatalf("no row %q", match)
+	return ""
+}
+
+// deepSeekEndedPages are DeepSeek's price page as it could read once DeepSeek
+// ends or changes its off-peak discount, built from the fixture, each with
+// the substring its verdict's reason must contain. Every page keeps both
+// headings, so the off-peak check reads it.
+func deepSeekEndedPages(t *testing.T, doc string) map[string][2]string {
+	t.Helper()
+	note := "(2) " + deepSeekSchedule + "\n"
+	if !strings.Contains(doc, note) {
+		t.Fatal("fixture footnote not found")
+	}
+	// mapRows rewrites every table row of the page; change returns nil to
+	// delete one.
+	mapRows := func(doc string, change func([]string) []string) string {
+		out := []string{}
+		for _, line := range strings.Split(doc, "\n") {
+			if c := cells(line); c != nil {
+				if c = change(c); c == nil {
+					continue
+				}
+				line = "| " + strings.Join(c, " | ") + " |"
+			}
+			out = append(out, line)
+		}
+		return strings.Join(out, "\n")
+	}
+	isOff := func(c []string) bool { return len(c) > 2 && strings.HasPrefix(c[0], "PRICING") && c[2] == "OFF-PEAK" }
+	rowsGone := mapRows(doc, func(c []string) []string {
+		if isOff(c) {
+			return nil
+		}
+		return c
+	})
+	dashed := mapRows(doc, func(c []string) []string {
+		if isOff(c) {
+			c[3], c[4] = "-", "-"
+		}
+		return c
+	})
+	ended := "(2) Off-peak pricing ended on 1 January 2027."
+	start, end := strings.Index(doc, deepSeekSectionStart)+len(deepSeekSectionStart), strings.Index(doc, deepSeekSectionEnd)
+	offOutput := []string{"PRICING(2)", "1M OUTPUT TOKENS", "OFF-PEAK"}
+	peakOutput := []string{"PRICING(2)", "1M OUTPUT TOKENS", "PEAK"}
+	return map[string][2]string{
+		// The skeptic's pages of review round 1 (finding R5).
+		"OFF-PEAK rows removed, footnote kept":  {rowsGone, "DeepSeek's price table has no OFF-PEAK row for 1M OUTPUT TOKENS."},
+		"OFF-PEAK rows and footnote removed":    {strings.ReplaceAll(strings.Replace(rowsGone, note, "", 1), "| PRICING(2) |", "| PRICING |"), "DeepSeek's off-peak schedule note changed."},
+		"OFF-PEAK prices dashed, footnote kept": {dashed, "DeepSeek's OFF-PEAK price of deepseek-flash for 1M INPUT TOKENS / (CACHE HIT) cannot be read."},
+		"OFF-PEAK prices dashed, footnote reworded": {strings.Replace(dashed, "(2) "+deepSeekSchedule[:len("Off-peak rates are half of the peak rates.")], ended, 1),
+			"DeepSeek's OFF-PEAK price of deepseek-v4-pro for 1M OUTPUT TOKENS cannot be read."},
+		"one price per kind, period cell repeats the kind": {mapRows(strings.Replace(doc, note, "", 1), func(c []string) []string {
+			if isOff(c) {
+				return nil
+			}
+			if strings.HasPrefix(c[0], "PRICING") {
+				c[0], c[2] = "PRICING", c[1]
+			}
+			return c
+		}), "DeepSeek's price table has a PRICING row the gateway does not read."},
+		"period column dropped from the table": {mapRows(strings.Replace(doc, note, "", 1), func(c []string) []string {
+			if len(c) < 4 {
+				return c
+			}
+			if strings.HasPrefix(c[0], "PRICING") {
+				c[0] = "PRICING"
+			}
+			return append(c[:2:2], c[3:]...)
+		}), "DeepSeek's price page no longer has the model table the gateway reads."},
+		// The peak price an off-peak price is half of.
+		"PEAK row removed":      {changeDeepSeekRow(t, doc, peakOutput, func([]string) []string { return nil }), "DeepSeek's price table has no PEAK row for 1M OUTPUT TOKENS."},
+		"PEAK price in yuan":    {changeDeepSeekRow(t, doc, peakOutput, setCell(3, "￥8")), "DeepSeek's PEAK price of deepseek-flash for 1M OUTPUT TOKENS cannot be read."},
+		"OFF-PEAK price absent": {changeDeepSeekRow(t, doc, offOutput, setCell(4, "")), "DeepSeek's OFF-PEAK price of deepseek-v4-pro for 1M OUTPUT TOKENS cannot be read."},
+		"short OFF-PEAK row":    {changeDeepSeekRow(t, doc, offOutput, func(c []string) []string { return c[:4] }), "DeepSeek's price table has a PRICING row the gateway does not read."},
+		"repeated OFF-PEAK row": {insertDeepSeekRow(t, doc, offOutput, "PRICING(2)", "1M OUTPUT TOKENS", "OFF-PEAK", "$0.6", "$1.98"), "DeepSeek's price table repeats its OFF-PEAK row for 1M OUTPUT TOKENS."},
+		"new PRICING tier": {insertDeepSeekRow(t, doc, offOutput, "PRICING(2)", "1M OUTPUT TOKENS / (>256K)", "OFF-PEAK", "$1.2", "$3.96"),
+			"DeepSeek's price table has a PRICING row the gateway does not read."},
+		// The headings remain but the table is not between them.
+		"model table removed": {doc[:start] + "\n\nPrices are shown in the console.\n\n" + doc[end:], "DeepSeek's price page no longer has the model table the gateway reads."},
+		"headings in reverse order": {strings.Replace(strings.Replace(doc, deepSeekSectionEnd, "## Search & Fetch prices", 1), deepSeekSectionStart, deepSeekSectionEnd+"\n\nSee below.\n\n"+deepSeekSectionStart, 1),
+			"DeepSeek's price page no longer has the model table the gateway reads."},
+	}
+}
+
+// A page that still has both of DeepSeek's headings is read, even when it no
+// longer matches the table the price preview reads: losing an off-peak or a
+// peak price, its row, the schedule or the table suspends off-peak prices,
+// and any other change is checked as usual and stored with a fresh time.
+func TestDeepSeekOffPeakCheckSuspendsWhenThePageDropsOffPeakPrices(t *testing.T) {
+	doc := fixture(t, "deepseek")
+	rates := deepSeekRates(t, doc)
+	referenced := func(id, upstream string) domain.Model {
+		return ApplyRate(domain.Model{ID: id, Name: id, Provider: "deepseek", UpstreamModel: upstream, MaxOutputTokens: 65536, Enabled: true}, rates[upstream])
+	}
+	flash, pro := referenced("flash", "deepseek-flash"), referenced("pro", "deepseek-v4-pro")
+	ctx := context.Background()
+	for name, page := range deepSeekEndedPages(t, doc) {
+		t.Run(name, func(t *testing.T) {
+			if page[0] == doc || !strings.Contains(page[0], deepSeekSectionStart) || !strings.Contains(page[0], deepSeekSectionEnd) {
+				t.Fatal("page not changed as intended")
+			}
+			// The discount was live: the previous check matched.
+			st := &offPeakStore{models: []domain.Model{flash, pro}}
+			if err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, doc, nil)); err != nil || len(st.writes) != 1 || st.state.Suspended {
+				t.Fatalf("baseline %+v %v", st.writes, err)
+			}
+			before := st.state.CheckedAt
+			if err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, page[0], nil)); err != nil {
+				t.Fatal(err)
+			}
+			if len(st.writes) != 2 || !st.state.Suspended || !strings.Contains(st.state.Reason, page[1]) || len(st.state.Reason) > maxOffPeakReason || st.state.CheckedAt.Before(before) {
+				t.Fatalf("verdict %+v, want suspended with %q", st.writes, page[1])
+			}
+		})
+	}
+	// Changes that keep every off-peak fact store a verdict that is not
+	// suspended, with a fresh time, although the price preview refuses the
+	// page.
+	for name, page := range map[string]string{
+		"unchanged page":      doc,
+		"changed max output":  changeDeepSeekRow(t, doc, []string{"MAX OUTPUT"}, setCell(4, "MAXIMUM: 512K")),
+		"unknown model row":   insertDeepSeekRow(t, doc, []string{"MAX OUTPUT"}, "RATE LIMIT", "RATE LIMIT", "RATE LIMIT", "1M tokens per minute", "1M tokens per minute"),
+		"changed concurrency": changeDeepSeekRow(t, doc, []string{"Concurrency Limit(3)"}, setCell(4, "800")),
+	} {
+		st := &offPeakStore{models: []domain.Model{flash, pro}, state: domain.OffPeakState{Suspended: true, Reason: "earlier", CheckedAt: time.Now().UTC().Add(-time.Hour)}}
+		before := time.Now().UTC()
+		if err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, page, nil)); err != nil {
+			t.Fatal(err)
+		}
+		if len(st.writes) != 1 || st.state.Suspended || st.state.Reason != "" || st.state.CheckedAt.Before(before) {
+			t.Fatalf("%s: verdict %+v", name, st.writes)
+		}
+	}
+	// A page without both headings, or that is not a 200 within 1 MiB, is not
+	// read: the verdict stays as it was.
+	suspended := domain.OffPeakState{Suspended: true, Reason: "earlier", CheckedAt: time.Now().UTC().Add(-time.Hour)}
+	for name, client := range map[string]*http.Client{
+		"missing boundary heading": pageClient(t, strings.Replace(doc, deepSeekSectionEnd, "## Search Pricing", 1), nil),
+		"maintenance page":         pageClient(t, "# Down for maintenance\n\nPrices: $0.3 per 1M tokens.", nil),
+		"server error":             statusClient(t, 503, doc),
+		"oversized page":           pageClient(t, doc+strings.Repeat(" ", 1<<20), nil),
+	} {
+		st := &offPeakStore{models: []domain.Model{flash, pro}, state: suspended}
+		if err := RunDeepSeekOffPeakCheck(ctx, st, client); err != nil || len(st.writes) != 0 || st.state != suspended {
+			t.Fatalf("%s: wrote %+v (%v)", name, st.writes, err)
+		}
+	}
+}
+
+// statusClient answers the off-peak check's request with an HTTP status.
+func statusClient(t *testing.T, status int, doc string) *http.Client {
+	t.Helper()
+	client := sourceClient()
+	client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(doc)), Header: http.Header{}}, nil
+	})
+	return client
+}
+
 func TestOffPeakReasonFitsTheStore(t *testing.T) {
 	reasons := []string{}
 	for i := 0; i < 100; i++ {
