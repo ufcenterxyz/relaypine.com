@@ -461,8 +461,8 @@ func TestDeepSeekOffPeakCheck(t *testing.T) {
 	ctx := context.Background()
 	st := &offPeakStore{models: []domain.Model{flash, pro}}
 	before := time.Now().UTC()
-	if err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, doc, nil)); err != nil {
-		t.Fatal(err)
+	if stored, err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, doc, nil)); err != nil || !stored {
+		t.Fatal(stored, err)
 	}
 	if len(st.writes) != 1 || st.state.Suspended || st.state.Reason != "" || st.state.CheckedAt.Before(before) {
 		t.Fatalf("matching page verdict %+v", st.writes)
@@ -485,16 +485,16 @@ func TestDeepSeekOffPeakCheck(t *testing.T) {
 			if tc.models != nil {
 				st.models = tc.models
 			}
-			if err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, tc.page, nil)); err != nil {
-				t.Fatal(err)
+			if stored, err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, tc.page, nil)); err != nil || !stored {
+				t.Fatal(stored, err)
 			}
 			if len(st.writes) != 1 || !st.state.Suspended || !strings.HasPrefix(st.state.Reason, tc.reason) {
 				t.Fatalf("verdict %+v", st.writes)
 			}
 			// A matching page lifts the suspension.
 			st.models = []domain.Model{flash, pro}
-			if err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, doc, nil)); err != nil || st.state.Suspended || len(st.writes) != 2 {
-				t.Fatalf("suspension not lifted: %+v %v", st.writes, err)
+			if stored, err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, doc, nil)); err != nil || !stored || st.state.Suspended || len(st.writes) != 2 {
+				t.Fatalf("suspension not lifted: %+v %v %v", st.writes, stored, err)
 			}
 		})
 	}
@@ -505,10 +505,11 @@ func TestDeepSeekOffPeakCheck(t *testing.T) {
 	manual.PricingReference = nil
 	withoutOffPeak.OffPeak = nil
 	st = &offPeakStore{models: []domain.Model{flash, disabled, manual, withoutOffPeak}}
-	if err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, doc, nil)); err != nil || st.state.Suspended {
-		t.Fatalf("unused models suspended off-peak prices: %+v %v", st.state, err)
+	if stored, err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, doc, nil)); err != nil || !stored || st.state.Suspended {
+		t.Fatalf("unused models suspended off-peak prices: %+v %v %v", st.state, stored, err)
 	}
-	// Fetch and read failures only log: the earlier verdict stays.
+	// Fetch and read failures only log: the earlier verdict stays, and the
+	// caller learns that nothing was stored.
 	suspended := domain.OffPeakState{Suspended: true, Reason: "earlier", CheckedAt: before}
 	for name, client := range map[string]*http.Client{
 		"network error": pageClient(t, "", errors.New("connection refused")),
@@ -516,17 +517,18 @@ func TestDeepSeekOffPeakCheck(t *testing.T) {
 		"html page":     pageClient(t, "<html></html>", nil),
 	} {
 		st := &offPeakStore{models: []domain.Model{flash}, state: suspended}
-		if err := RunDeepSeekOffPeakCheck(ctx, st, client); err != nil || len(st.writes) != 0 || st.state != suspended {
-			t.Fatalf("%s: wrote %+v (%v)", name, st.writes, err)
+		if stored, err := RunDeepSeekOffPeakCheck(ctx, st, client); err != nil || stored || len(st.writes) != 0 || st.state != suspended {
+			t.Fatalf("%s: wrote %+v (%v %v)", name, st.writes, stored, err)
 		}
 	}
-	// Storage failures are returned, and nothing is half-written.
+	// Storage failures are returned, and nothing is half-written or reported
+	// as stored.
 	st = &offPeakStore{listErr: errors.New("database down")}
-	if err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, doc, nil)); err == nil || len(st.writes) != 0 {
+	if stored, err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, doc, nil)); err == nil || stored || len(st.writes) != 0 {
 		t.Fatal("a model read failure was not reported")
 	}
 	st = &offPeakStore{models: []domain.Model{flash}, setErr: errors.New("database down")}
-	if err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, doc, nil)); err == nil {
+	if stored, err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, doc, nil)); err == nil || stored {
 		t.Fatal("a verdict write failure was not reported")
 	}
 }
@@ -646,12 +648,12 @@ func TestDeepSeekOffPeakCheckSuspendsWhenThePageDropsOffPeakPrices(t *testing.T)
 			}
 			// The discount was live: the previous check matched.
 			st := &offPeakStore{models: []domain.Model{flash, pro}}
-			if err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, doc, nil)); err != nil || len(st.writes) != 1 || st.state.Suspended {
-				t.Fatalf("baseline %+v %v", st.writes, err)
+			if stored, err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, doc, nil)); err != nil || !stored || len(st.writes) != 1 || st.state.Suspended {
+				t.Fatalf("baseline %+v %v %v", st.writes, stored, err)
 			}
 			before := st.state.CheckedAt
-			if err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, page[0], nil)); err != nil {
-				t.Fatal(err)
+			if stored, err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, page[0], nil)); err != nil || !stored {
+				t.Fatal(stored, err)
 			}
 			if len(st.writes) != 2 || !st.state.Suspended || !strings.Contains(st.state.Reason, page[1]) || len(st.state.Reason) > maxOffPeakReason || st.state.CheckedAt.Before(before) {
 				t.Fatalf("verdict %+v, want suspended with %q", st.writes, page[1])
@@ -669,8 +671,8 @@ func TestDeepSeekOffPeakCheckSuspendsWhenThePageDropsOffPeakPrices(t *testing.T)
 	} {
 		st := &offPeakStore{models: []domain.Model{flash, pro}, state: domain.OffPeakState{Suspended: true, Reason: "earlier", CheckedAt: time.Now().UTC().Add(-time.Hour)}}
 		before := time.Now().UTC()
-		if err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, page, nil)); err != nil {
-			t.Fatal(err)
+		if stored, err := RunDeepSeekOffPeakCheck(ctx, st, pageClient(t, page, nil)); err != nil || !stored {
+			t.Fatal(stored, err)
 		}
 		if len(st.writes) != 1 || st.state.Suspended || st.state.Reason != "" || st.state.CheckedAt.Before(before) {
 			t.Fatalf("%s: verdict %+v", name, st.writes)
@@ -686,8 +688,8 @@ func TestDeepSeekOffPeakCheckSuspendsWhenThePageDropsOffPeakPrices(t *testing.T)
 		"oversized page":           pageClient(t, doc+strings.Repeat(" ", 1<<20), nil),
 	} {
 		st := &offPeakStore{models: []domain.Model{flash, pro}, state: suspended}
-		if err := RunDeepSeekOffPeakCheck(ctx, st, client); err != nil || len(st.writes) != 0 || st.state != suspended {
-			t.Fatalf("%s: wrote %+v (%v)", name, st.writes, err)
+		if stored, err := RunDeepSeekOffPeakCheck(ctx, st, client); err != nil || stored || len(st.writes) != 0 || st.state != suspended {
+			t.Fatalf("%s: wrote %+v (%v %v)", name, st.writes, stored, err)
 		}
 	}
 }

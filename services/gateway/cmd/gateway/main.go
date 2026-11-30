@@ -164,28 +164,14 @@ func main() {
 			}
 		}
 	}()
-	// DeepSeek states its off-peak schedule on its price page. Two minutes after
-	// start and then every six hours, the page is checked against the stored
-	// off-peak prices; a verified difference suspends off-peak pricing (every
-	// DeepSeek request then settles at peak) until a matching page lifts it. A
-	// page that cannot be read leaves the last verdict in place.
-	go func() {
-		timer := time.NewTimer(2 * time.Minute)
-		defer timer.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-timer.C:
-				work, cancel := context.WithTimeout(ctx, time.Minute)
-				if e := pricing.RunDeepSeekOffPeakCheck(work, db, nil); e != nil {
-					slog.Warn("DeepSeek off-peak check will retry", "error", e)
-				}
-				cancel()
-				timer.Reset(6 * time.Hour)
-			}
-		}
-	}()
+	// DeepSeek states its off-peak schedule on its price page, which is checked
+	// against the stored off-peak prices; a verified difference suspends
+	// off-peak pricing (every DeepSeek request then settles at peak) until a
+	// matching page lifts it. A page that cannot be read leaves the last
+	// verdict in place.
+	go deepSeekOffPeakChecks(ctx, func(work context.Context) (bool, error) {
+		return pricing.RunDeepSeekOffPeakCheck(work, db, nil)
+	}, time.After)
 	go func() {
 		slog.Info("RelayPine gateway ready", "address", server.Addr, "access", "email-otp")
 		if e := server.ListenAndServe(); e != nil && !errors.Is(e, http.ErrServerClosed) {
@@ -230,6 +216,41 @@ func payloadObjects() (store.ObjectStore, error) {
 	}
 	slog.Info("Request bodies are stored in object storage", "bucket", client.Bucket())
 	return client, nil
+}
+
+// DeepSeek's off-peak check runs offPeakFirst after the gateway starts and
+// offPeakEvery after each verdict it stores. After a page it could not read or
+// a verdict it could not store, it runs again after offPeakRetry, then after
+// twice as long each time, up to offPeakEvery.
+const (
+	offPeakFirst = 2 * time.Minute
+	offPeakEvery = 6 * time.Hour
+	offPeakRetry = 10 * time.Minute
+)
+
+// deepSeekOffPeakChecks runs DeepSeek's off-peak check, each run within a
+// minute, until ctx ends. check reports whether it stored a verdict; wait
+// returns a channel that fires after a delay (time.After).
+func deepSeekOffPeakChecks(ctx context.Context, check func(context.Context) (bool, error), wait func(time.Duration) <-chan time.Time) {
+	delay, retry := offPeakFirst, offPeakRetry
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-wait(delay):
+		}
+		work, cancel := context.WithTimeout(ctx, time.Minute)
+		stored, err := check(work)
+		cancel()
+		if stored {
+			delay, retry = offPeakEvery, offPeakRetry
+		} else {
+			delay, retry = retry, min(2*retry, offPeakEvery)
+		}
+		if err != nil {
+			slog.Warn("DeepSeek off-peak check will retry", "error", err, "retry_in", delay)
+		}
+	}
 }
 
 // deepseekIdentityKey derives the key of the end-user IDs sent to DeepSeek.

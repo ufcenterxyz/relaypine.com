@@ -1160,28 +1160,29 @@ func TestMySQLDeepSeekOffPeakCheckRecordsItsVerdict(t *testing.T) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
 		})}
 	}
-	if err = pricing.RunDeepSeekOffPeakCheck(d.ctx, d.s, serve(string(page), nil)); err != nil {
-		t.Fatal(err)
+	stored, err := pricing.RunDeepSeekOffPeakCheck(d.ctx, d.s, serve(string(page), nil))
+	if err != nil || !stored {
+		t.Fatal(stored, err)
 	}
 	if state, err := d.s.DeepSeekOffPeakState(d.ctx); err != nil || state.Suspended || state.CheckedAt.IsZero() {
 		t.Fatalf("matching page %+v %v", state, err)
 	}
 	changed := strings.Replace(string(page), "06:00 - 10:00 UTC", "06:00 - 11:00 UTC", 1)
-	if err = pricing.RunDeepSeekOffPeakCheck(d.ctx, d.s, serve(changed, nil)); err != nil {
-		t.Fatal(err)
+	if stored, err = pricing.RunDeepSeekOffPeakCheck(d.ctx, d.s, serve(changed, nil)); err != nil || !stored {
+		t.Fatal(stored, err)
 	}
 	suspended, err := d.s.DeepSeekOffPeakState(d.ctx)
 	if err != nil || !suspended.Suspended || suspended.Reason != "DeepSeek's off-peak schedule note changed." {
 		t.Fatalf("changed page %+v %v", suspended, err)
 	}
-	if err = pricing.RunDeepSeekOffPeakCheck(d.ctx, d.s, serve("", errors.New("connection refused"))); err != nil {
-		t.Fatal(err)
+	if stored, err = pricing.RunDeepSeekOffPeakCheck(d.ctx, d.s, serve("", errors.New("connection refused"))); err != nil || stored {
+		t.Fatal(stored, err)
 	}
 	if state, err := d.s.DeepSeekOffPeakState(d.ctx); err != nil || state != suspended {
 		t.Fatalf("unreadable page changed the verdict %+v %v", state, err)
 	}
-	if err = pricing.RunDeepSeekOffPeakCheck(d.ctx, d.s, serve(string(page), nil)); err != nil {
-		t.Fatal(err)
+	if stored, err = pricing.RunDeepSeekOffPeakCheck(d.ctx, d.s, serve(string(page), nil)); err != nil || !stored {
+		t.Fatal(stored, err)
 	}
 	if state, err := d.s.DeepSeekOffPeakState(d.ctx); err != nil || state.Suspended {
 		t.Fatalf("matching page did not lift the suspension %+v %v", state, err)

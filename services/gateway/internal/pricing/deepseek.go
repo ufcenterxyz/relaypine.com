@@ -448,9 +448,11 @@ const maxOffPeakReason = 1024
 // is not checked, and peak prices that differ from a model's, which its
 // standard rates bill, are only logged. A page that cannot be fetched, or
 // lacks a heading, only logs a warning and leaves the verdict as it is.
-// It returns an error only when the models cannot be read or the verdict
-// cannot be stored; it logs nothing for those, so its caller logs them.
-func RunDeepSeekOffPeakCheck(ctx context.Context, st DeepSeekOffPeakStore, client *http.Client) error {
+// It reports whether it read the page and stored its verdict, so its caller
+// can check again sooner when it did not. It returns an error only when the
+// models cannot be read or the verdict cannot be stored; it logs nothing for
+// those, so its caller logs them.
+func RunDeepSeekOffPeakCheck(ctx context.Context, st DeepSeekOffPeakStore, client *http.Client) (bool, error) {
 	if client == nil {
 		client = sourceClient()
 	}
@@ -458,23 +460,23 @@ func RunDeepSeekOffPeakCheck(ctx context.Context, st DeepSeekOffPeakStore, clien
 	document, err := fetchDocument(ctx, client, DeepSeekURL)
 	if err != nil {
 		slog.Warn("DeepSeek's price page could not be fetched; off-peak prices are unchanged", "error", err)
-		return nil
+		return false, nil
 	}
 	section, ok := deepSeekOffPeakSection(document)
 	if !ok {
 		slog.Warn("DeepSeek's price page lacks its Model Details or Search & Fetch API Pricing heading; off-peak prices are unchanged")
-		return nil
+		return false, nil
 	}
 	models, err := st.ListModels(ctx)
 	if err != nil {
-		return fmt.Errorf("read models for the DeepSeek off-peak check: %w", err)
+		return false, fmt.Errorf("read models for the DeepSeek off-peak check: %w", err)
 	}
 	page, problems := readDeepSeekOffPeak(section)
 	reasons := deepSeekOffPeakMismatches(page, problems, models)
 	state := domain.OffPeakState{Suspended: len(reasons) > 0, Reason: offPeakReason(reasons), CheckedAt: checked}
 	previous, readErr := st.DeepSeekOffPeakState(ctx)
 	if err = st.SetDeepSeekOffPeakState(ctx, state); err != nil {
-		return fmt.Errorf("record the DeepSeek off-peak verdict: %w", err)
+		return false, fmt.Errorf("record the DeepSeek off-peak verdict: %w", err)
 	}
 	switch {
 	case state.Suspended && (readErr != nil || !previous.Suspended || previous.Reason != state.Reason):
@@ -482,7 +484,7 @@ func RunDeepSeekOffPeakCheck(ctx context.Context, st DeepSeekOffPeakStore, clien
 	case !state.Suspended && readErr == nil && previous.Suspended:
 		slog.Info("DeepSeek's price page matches the models' off-peak prices again; off-peak prices restored")
 	}
-	return nil
+	return true, nil
 }
 
 // deepSeekOffPeakMismatches lists the reasons to suspend off-peak prices: the
