@@ -1096,6 +1096,7 @@ export function Models() {
           key: "context_window",
           label: ds.contextWindow,
           type: "number",
+          description: ds.contextWindowHelp,
           half: true,
           section: ds.limitsSection,
           visibleWhen: deepSeek,

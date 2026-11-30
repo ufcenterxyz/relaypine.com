@@ -79,7 +79,7 @@ Codex 默认的缓存模式联网搜索工具（`external_web_access:false`）�
 
 **Messages 的预留。** DeepSeek 说明它可能在模型限制内调高 Claude Code 等客户端请求的 `max_tokens`，所以 Messages 请求原样转发客户端的 `max_tokens`，但只要没有关闭思考，就按 `max_tokens` 与模型输出上限（至少 393,216）中的较大值预留。余额较少的工作空间在 `/anthropic` 上可能因余额不足以预留而收到 402 `budget_unavailable`；关闭思考或改用 `/openai/v1` 可以减少预留。
 
-**输入上界与上下文窗口。** 输入上界为 `2 × (请求体字节数 − 已验证图片的 base64 字节数) + 4096`，每张图片再加 1,025。预留时输入与输出之和不超过上下文窗口（`context_window` 与 1,048,576 中的较大值），先填满单价更高的一侧。按 2026-11-30 的高峰价，示例如下（micro-USD，1 USD = 1,000,000）：
+**输入上界与上下文窗口。** 输入上界为 `2 × (请求体字节数 − 已验证图片的 base64 字节数) + 4096`，每张图片再加 1,025。预留时输入与输出之和不超过上下文窗口（`context_window` 与 1,048,576 中的较大值），先填满单价更高的一侧。按 2026-11-30 的高峰价，`context_window` 为 1,048,576 时示例如下（micro-USD，1 USD = 1,000,000）：
 
 | 请求 | 预留 |
 | --- | --- |
@@ -91,6 +91,8 @@ Codex 默认的缓存模式联网搜索工具（`external_web_access:false`）�
 | Messages，deepseek-flash，同上 | 473,125 |
 | Messages，deepseek-v4-pro，200 KiB 的 Claude Code 请求 | 2,103,215 |
 | Messages，deepseek-v4-pro，2 MiB 请求体 | 2,422,211（flash 为 668,468） |
+
+`context_window` 为空（0）的模型没有这项限制：预留按完整的输入上界加输出上限计算，内容审核的上限值也不受窗口约束，长请求因此预留得多得多，例如上表最后一行变为 7,099,024（flash 为 1,731,380）。导入的 DeepSeek 模型带有 DeepSeek 报告的窗口 1,048,576，手动添加 DeepSeek 模型时也默认填入；只有清空 Models 中的 **Context window** 才会去掉这项限制。
 
 结算按实际用量，客户扣款不超过预留，上游成本完整记录；价格超过预留的部分记入 `usage.overrun_micros`（仅管理员可见，正常应为 0，例如 DeepSeek 恢复了客户端省略的推理内容时可能出现）。
 

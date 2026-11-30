@@ -80,6 +80,8 @@ export const deepseek = {
   acceptsImages: "Accepts images",
   acceptsImagesHelp: "When off, DeepSeek receives each image as the text [Unsupported Image].",
   contextWindow: "Context window",
+  contextWindowHelp:
+    "Holds keep input plus output within the larger of this window and 1,048,576 tokens. Empty or 0 means no limit, so long requests hold much more.",
   outputLimit: "Upstream output limit",
   limitsSection: "DeepSeek limits",
   defaultThinking: "Thinking off by default",

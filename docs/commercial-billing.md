@@ -114,7 +114,7 @@ Responses 的 `web_search` 工具（含 `web_search_preview` 和带日期的版�
 
 - **用量对应**：未命中缓存的输入按输入价；`prompt_tokens_details.cached_tokens`（没有时用 `prompt_cache_hit_tokens`）和 `cache_read_input_tokens` 按命中缓存价；`cache_creation_input_tokens` 按未命中缓存价；输出（含推理 Token，记为 `usage.reasoning_tokens` 供查看）按输出价。参考价的缓存写入价等于输入价，不会免费。
 - **计价时段**：请求从网关收到它之前一分钟到计价之后一分钟都不在高峰时段（周一至周五 UTC 01:00–04:00、06:00–10:00，两端都算，中国法定节假日除外）时按 `off_peak` 价结算，否则按标准价（即高峰价）。周末全天为空闲时段，调休上班日也一样；节假日期间不属于法定节假日的工作日调休放假日按高峰日计价；没有核实数据的年份，其农历节假日按高峰日计价。`usage.price_period` 记录 `peak` 或 `off_peak`，账本说明为 “API usage settlement at DeepSeek peak rates” 或 “… off-peak rates”。网关核对价格页发现空闲价不再一致时，暂停空闲价，全部按高峰价结算。
-- **预留**：输入上界加输出上限按高峰价预留，二者之和不超过上下文窗口（至少 1,048,576），先填满单价高的一侧。未写输出上限时按思考模式取 8,192 / 65,536 / 131,072；Messages 未关闭思考时按 DeepSeek 输出上限（至少 393,216）预留，因为 DeepSeek 可能调高 `max_tokens`。空闲价不高于高峰价，所以预留能覆盖任一时段。
+- **预留**：输入上界加输出上限按高峰价预留，二者之和不超过上下文窗口（`context_window` 与 1,048,576 中的较大值），先填满单价高的一侧；`context_window` 为空（0）的模型不受此限制，按完整的输入上界和输出上限预留。未写输出上限时按思考模式取 8,192 / 65,536 / 131,072；Messages 未关闭思考时按 DeepSeek 输出上限（至少 393,216）预留，因为 DeepSeek 可能调高 `max_tokens`。空闲价不高于高峰价，所以预留能覆盖任一时段。
 - **超出预留**：客户扣款不超过预留，上游成本完整记录，超出部分记入 `usage.overrun_micros`（仅管理员可见，正常为 0）。
 - **零成本与上限值**：DeepSeek 以 400、404、409、413、415、422 拒绝的请求上游成本为零；count_tokens 不收费，成本记为零。内容审核拒绝（400 且消息含 `Content Exists Risk`）时，上游成本按输入上界乘以命中缓存成本价记录，客户按同一上界乘以命中缓存售价扣费（不超过预留），`usage.cost_basis` 为 `content_review_bound`；同一租户 10 分钟内超过 20 次时，DeepSeek 模型请求在预留前返回 429 `content_review_limited`。
 - **没有用量的请求**：客户预留立即释放、不扣费（账本说明 “No verifiable DeepSeek usage; no customer charge”），上游成本预留保留，显示为 `cost_status:"pending"`；24 小时后对账任务按上游预留记录成本（整个请求都在空闲时段且空闲价未暂停时记一半），`usage.cost_basis` 为 `reservation_bound`，`cost_status` 为 `bounded`。这是上限值，可能高于 DeepSeek 实际扣费。

@@ -72,6 +72,7 @@ export const deepseekZh: DeepSeekCopy = {
   acceptsImages: "支持图片输入",
   acceptsImagesHelp: "关闭时，DeepSeek 收到的每张图片都会替换为文本 [Unsupported Image]。",
   contextWindow: "上下文窗口",
+  contextWindowHelp: "预留时输入与输出之和不超过此窗口与 1,048,576 Token 中的较大值。留空或填 0 表示不限制，长请求的预留会高得多。",
   outputLimit: "上游输出上限",
   limitsSection: "DeepSeek 限制",
   defaultThinking: "默认关闭思考",
