@@ -191,6 +191,9 @@ export interface RequestLog {
   provider: string;
   model: string;
   status: string;
+  // "deepseek" when the request was priced with a DeepSeek model, which only
+  // DeepSeek's official API serves; absent for every other request.
+  vendor?: "deepseek";
   billing_mode?: "metered" | "usage_only";
   // "bounded": an upper bound named by usage.cost_basis was recorded as the cost.
   cost_status?: "untracked" | "recorded" | "pending" | "bounded";

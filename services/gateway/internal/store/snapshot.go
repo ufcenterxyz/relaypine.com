@@ -164,6 +164,9 @@ func scanRequest(row interface{ Scan(...any) error }, user domain.User, extra ..
 	}
 	model := snapshot.Model
 	r.ServiceTier = snapshot.ServiceTier
+	if model.IsDeepSeek() {
+		r.Vendor = domain.VendorDeepSeek
+	}
 	r.BillingMode = model.EffectiveBillingMode()
 	r.LongContext = r.Usage.Known && model.LongPrompt(r.Usage.PromptTokens())
 	r.CostStatus = "pending"

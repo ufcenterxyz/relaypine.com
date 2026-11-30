@@ -1128,6 +1128,10 @@ func TestMySQLDeepSeekViews(t *testing.T) {
 		if r.CredentialID != "" || r.CostMicros != 0 || r.Usage.CostBasis != "" || r.Usage.OverrunMicros != 0 || detail.Payload.UpstreamTraceID != "" || detail.Payload.Upstream != nil {
 			t.Fatalf("customer detail exposed operator fields %+v %+v", r, detail.Payload)
 		}
+		// The serving vendor comes from the request's own price snapshot.
+		if r.Vendor != domain.VendorDeepSeek {
+			t.Fatalf("customer request lacks its vendor %+v", r)
+		}
 		if id == overrun && (r.Usage.PricePeriod != "peak" || r.Usage.ReasoningTokens != 100) {
 			t.Fatalf("customer lost DeepSeek usage fields %+v", r.Usage)
 		}

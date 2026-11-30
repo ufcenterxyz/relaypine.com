@@ -264,6 +264,12 @@ type Request struct {
 	// ServiceTier is ServiceTierFlex when the request asked for OpenAI Flex
 	// processing. Usage.ServiceTier tells the tier it was priced at.
 	ServiceTier string `json:"service_tier,omitempty"`
+	// Vendor is VendorDeepSeek when the request was priced with a DeepSeek
+	// model, which only DeepSeek's official API serves. It comes from the
+	// request's own price snapshot, so it stays right after the model changes.
+	// It is empty for every other request: an OpenAI or Anthropic model may be
+	// served by a backup, so its row does not name a vendor.
+	Vendor string `json:"vendor,omitempty"`
 	// Attempts lists every upstream tried, oldest first. It is returned only to
 	// the administrator, and only when the request was rerouted.
 	Attempts []Attempt `json:"attempts,omitempty"`

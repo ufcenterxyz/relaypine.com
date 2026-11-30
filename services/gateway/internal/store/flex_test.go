@@ -62,8 +62,8 @@ func TestMySQLFlexRequestRecordsItsTier(t *testing.T) {
 	if json.Unmarshal(snapshot, &stored) != nil || json.Unmarshal(model, &bare) != nil || len(stored) != len(bare) || strings.Contains(string(snapshot), "service_tier") {
 		t.Fatalf("standard snapshot %s differs from the model %s", snapshot, model)
 	}
-	if got := requestFromSnapshot(t, f, standard.Request.ID); got.ServiceTier != "" {
-		t.Fatalf("standard request recorded tier %q", got.ServiceTier)
+	if got := requestFromSnapshot(t, f, standard.Request.ID); got.ServiceTier != "" || got.Vendor != "" {
+		t.Fatalf("standard request recorded tier %q or vendor %q", got.ServiceTier, got.Vendor)
 	}
 	if err := f.s.Settle(f.ctx, standard.Request.ID, domain.Settlement{Status: "completed", Usage: domain.Usage{InputTokens: 1, ServiceTier: "priority", Known: true}, ChargeMicros: 1}); err == nil {
 		t.Fatal("a settlement at an unpriced tier was accepted")
