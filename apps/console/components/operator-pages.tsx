@@ -54,6 +54,7 @@ import {
   isDeepSeekEndpoint,
   isDeepSeekModel,
   isLegacyDeepSeekHost,
+  offPeakPriced,
   routable,
   vendorGlyph,
   vendorLabel,
@@ -1497,7 +1498,9 @@ export function Models() {
           <ShieldCheck size={14} />
           <p>
             {ds.servedBy}
-            <ScheduleInfo />
+            {/* Without off-peak prices, as while the off-peak check is
+                suspended, every DeepSeek request bills at peak. */}
+            {offPeakPriced(state.models) && <ScheduleInfo />}
           </p>
         </div>
       )}

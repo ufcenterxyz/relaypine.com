@@ -83,6 +83,11 @@ export function defaultKeyHost(endpoints: Endpoint[]): Endpoint | undefined {
 // served them.
 export const servedByDeepSeek = (request: Pick<RequestLog, "vendor">) => request.vendor === "deepseek";
 
+// Whether any model carries DeepSeek's off-peak price. Customers get none
+// while the gateway's off-peak check is suspended, and then every DeepSeek
+// request bills at peak, so there are no price periods to explain.
+export const offPeakPriced = (models: Model[]) => models.some((model) => isDeepSeekModel(model) && !!model.off_peak);
+
 // The name a new host's form starts with for each provider choice: only the
 // DeepSeek official preset has one.
 const presetNames: Partial<Record<string, string>> = { deepseek: ds.hostPreset };
