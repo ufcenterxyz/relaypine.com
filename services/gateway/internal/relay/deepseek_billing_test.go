@@ -359,6 +359,80 @@ func TestDeepSeekOffPeakStateIsCached(t *testing.T) {
 	}
 }
 
+// One caller at a time reads the off-peak state, without holding the lock
+// that other callers need: while its read waits on the database, they answer
+// at once from the cached verdict, which is suspended until a read succeeds.
+// A failed read stores suspended.
+func TestDeepSeekOffPeakStateIsReadByOneCaller(t *testing.T) {
+	h, _, _ := deepseekFixture(t, nil)
+	type outcome struct {
+		state domain.OffPeakState
+		err   error
+	}
+	var mu sync.Mutex
+	reads := 0
+	entered, outcomes := make(chan struct{}, 8), make(chan outcome)
+	h.SetOffPeakState(func(ctx context.Context) (domain.OffPeakState, error) {
+		mu.Lock()
+		reads++
+		mu.Unlock()
+		entered <- struct{}{}
+		select {
+		case o := <-outcomes:
+			return o.state, o.err
+		case <-ctx.Done():
+			return domain.OffPeakState{}, ctx.Err()
+		}
+	})
+	// answers fails unless a caller that finds a read in flight answers want
+	// without waiting for it.
+	answers := func(want bool, who string) {
+		t.Helper()
+		got := make(chan bool, 1)
+		go func() { got <- h.offPeakSuspended() }()
+		select {
+		case suspended := <-got:
+			if suspended != want {
+				t.Fatalf("%s: suspended %v, want %v", who, suspended, want)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("%s waited for another caller's read", who)
+		}
+	}
+	// refresh starts a read, checks the callers meanwhile, then completes the
+	// read with o and checks its caller's answer.
+	refresh := func(o outcome, during, after bool) {
+		t.Helper()
+		first := make(chan bool, 1)
+		go func() { first <- h.offPeakSuspended() }()
+		<-entered
+		answers(during, "a caller during the read")
+		answers(during, "another caller during the read")
+		outcomes <- o
+		if suspended := <-first; suspended != after {
+			t.Fatalf("the reading caller: suspended %v, want %v", suspended, after)
+		}
+		answers(after, "a caller after the read")
+	}
+	expire := func() {
+		h.offPeak.mu.Lock()
+		h.offPeak.until = time.Now().Add(-time.Second)
+		h.offPeak.mu.Unlock()
+	}
+	refresh(outcome{}, true, false)
+	expire()
+	refresh(outcome{state: domain.OffPeakState{Suspended: true}}, false, true)
+	expire()
+	refresh(outcome{}, true, false)
+	expire()
+	refresh(outcome{err: errors.New("database down")}, false, true)
+	mu.Lock()
+	defer mu.Unlock()
+	if reads != 4 {
+		t.Fatalf("%d reads, want 4", reads)
+	}
+}
+
 // How each upstream outcome settles on a DeepSeek route that is not streamed.
 func TestDeepSeekReplySettlements(t *testing.T) {
 	const chat = `{"model":"deepseek-v4-pro","messages":[{"role":"user","content":"hi"}]}`

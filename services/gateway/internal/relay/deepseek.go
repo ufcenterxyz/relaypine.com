@@ -126,9 +126,11 @@ func (h *Handler) SetIdentityKey(key []byte) {
 // prices are suspended. Without it, or while a read fails, DeepSeek models
 // settle at their peak rates.
 func (h *Handler) SetOffPeakState(read func(context.Context) (domain.OffPeakState, error)) {
-	h.offPeak.mu.Lock()
-	defer h.offPeak.mu.Unlock()
-	h.offPeak.read, h.offPeak.until = read, time.Time{}
+	s := &h.offPeak
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.read, s.until, s.open, s.refreshing = read, time.Time{}, false, false
+	s.generation++
 }
 
 // UseClock makes the handler read the time that decides DeepSeek's price
@@ -178,37 +180,57 @@ func (h *Handler) stallTimeout() time.Duration {
 	return deepseekStallTimeout
 }
 
-// offPeakState caches whether DeepSeek's off-peak prices are suspended.
+// offPeakState caches whether DeepSeek's off-peak prices are suspended. mu
+// guards the fields and is never held during a read.
 type offPeakState struct {
-	mu        sync.Mutex
-	read      func(context.Context) (domain.OffPeakState, error)
-	until     time.Time
-	suspended bool
+	mu   sync.Mutex
+	read func(context.Context) (domain.OffPeakState, error)
+	// until is when the cached verdict expires. open is the verdict: off-peak
+	// prices in force; false, the zero value, until a read succeeds.
+	until time.Time
+	open  bool
+	// refreshing marks a read in flight, of the reader that generation counts.
+	refreshing bool
+	generation int
 }
 
 // offPeakSuspended reports whether DeepSeek models settle at peak whatever the
 // time, because the off-peak check suspended DeepSeek's off-peak prices or
-// its verdict cannot be read.
+// its verdict cannot be read. One caller at a time reads an expired verdict
+// again, without holding the lock; the others meanwhile use the cached one.
 func (h *Handler) offPeakSuspended() bool {
 	s := &h.offPeak
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.read == nil {
-		return true
+	read, generation, now := s.read, s.generation, time.Now()
+	if read == nil || s.refreshing || now.Before(s.until) {
+		defer s.mu.Unlock()
+		return read == nil || !s.open
 	}
-	now := time.Now()
-	if now.Before(s.until) {
-		return s.suspended
-	}
+	s.refreshing = true
+	s.mu.Unlock()
+	// The verdict is stored even if read panics: suspended, read again soon.
+	open, readable := false, false
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.generation != generation {
+			// SetOffPeakState replaced the reader during the read.
+			return
+		}
+		s.refreshing, s.open, s.until = false, open, now.Add(offPeakStateTTL)
+		if !readable {
+			s.until = now.Add(offPeakStateRetry)
+		}
+	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	state, err := s.read(ctx)
-	s.suspended, s.until = err != nil || state.Suspended, now.Add(offPeakStateTTL)
+	state, err := read(ctx)
 	if err != nil {
-		s.until = now.Add(offPeakStateRetry)
 		slog.Warn("DeepSeek's off-peak state could not be read; DeepSeek requests settle at peak rates")
+		return true
 	}
-	return s.suspended
+	open, readable = !state.Suspended, true
+	return !open
 }
 
 // pricePeriod is the DeepSeek price period a request settles in. Off-peak
