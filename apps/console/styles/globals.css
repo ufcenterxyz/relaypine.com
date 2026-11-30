@@ -85,7 +85,7 @@ pre { tab-size: 2; }
 .rp-modal [data-slot="input-wrapper"], .rp-modal [data-slot="trigger"] { border-radius: 3px; }
 .rp-integration-agents { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; padding-top: 20px; border-top: 1px solid var(--rp-line); }
 .rp-integration-agents h3 { font-size: 15px; font-weight: 550; letter-spacing: -.02em; }
-.rp-code { --code-bg: var(--rp-paper); --code-fg: var(--rp-ink); --code-muted: var(--rp-muted); --code-string: #286897; --code-keyword: #4665c0; --code-line: var(--rp-line); overflow: hidden; border-radius: 3px; border: 1px solid var(--code-line); background: var(--code-bg); color: var(--code-fg); }
+.rp-code { --code-bg: var(--rp-paper); --code-fg: var(--rp-ink); --code-muted: var(--rp-muted); --code-string: #286897; --code-keyword: #4665c0; --code-line: var(--rp-line); flex-shrink: 0; overflow: hidden; border-radius: 3px; border: 1px solid var(--code-line); background: var(--code-bg); color: var(--code-fg); }
 .dark .rp-code { --code-string: #8bc5e9; --code-keyword: #8dabff; }
 .rp-code-ink, .dark .rp-code-ink { --code-bg: #101722; --code-fg: #e8edf5; --code-muted: #9ba8bd; --code-string: #8bc5e9; --code-keyword: #8dabff; --code-line: #303d50; }
 .rp-code-toolbar { display: flex; align-items: center; justify-content: space-between; padding: 4px 12px 4px 21px; border-bottom: 1px solid var(--code-line); font-family: var(--font-geist-mono), monospace; font-size: 11px; }
