@@ -81,12 +81,12 @@ export const deepseek = {
   acceptsImagesHelp: "When off, DeepSeek receives each image as the text [Unsupported Image].",
   contextWindow: "Context window",
   contextWindowHelp:
-    "Holds keep input plus output within the larger of this window and 1,048,576 tokens. Empty or 0 means no limit, so long requests hold much more.",
+    "Holds keep input plus output within the larger of this window and 1,048,576 tokens. Empty or 0 means no limit, so long requests hold much more. Applying DeepSeek's reference price, on import or with Update reference prices, sets the window to at least DeepSeek's 1,048,576, so an empty window gets that limit back.",
   outputLimit: "Upstream output limit",
   limitsSection: "DeepSeek limits",
   defaultThinking: "Thinking off by default",
   defaultThinkingHelp:
-    "Requests that name no reasoning mode run with thinking off, as DeepSeek's former deepseek-chat did. Clients can still turn thinking on.",
+    "Requests that name no reasoning mode run with thinking off, as DeepSeek's former deepseek-chat did. Token counts (count_tokens) are sent the same way, so a count matches the request it measures. Clients can still turn thinking on.",
   upstreamHint: "DeepSeek model IDs start with deepseek-, such as deepseek-flash or deepseek-v4-pro.",
   vendorNamed: "A model ID must not name another vendor's model.",
   upstreamInvalid: "DeepSeek models need an upstream model ID that starts with deepseek-.",

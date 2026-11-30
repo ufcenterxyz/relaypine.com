@@ -72,11 +72,13 @@ export const deepseekZh: DeepSeekCopy = {
   acceptsImages: "支持图片输入",
   acceptsImagesHelp: "关闭时，DeepSeek 收到的每张图片都会替换为文本 [Unsupported Image]。",
   contextWindow: "上下文窗口",
-  contextWindowHelp: "预留时输入与输出之和不超过此窗口与 1,048,576 Token 中的较大值。留空或填 0 表示不限制，长请求的预留会高得多。",
+  contextWindowHelp:
+    "预留时输入与输出之和不超过此窗口与 1,048,576 Token 中的较大值。留空或填 0 表示不限制，长请求的预留会高得多。应用 DeepSeek 参考价（导入或“更新参考价格”）会把窗口设为至少 DeepSeek 的 1,048,576，留空的窗口也会因此恢复这一限制。",
   outputLimit: "上游输出上限",
   limitsSection: "DeepSeek 限制",
   defaultThinking: "默认关闭思考",
-  defaultThinkingHelp: "请求未指定推理模式时关闭思考，与 DeepSeek 原 deepseek-chat 一致；客户端仍可开启思考。",
+  defaultThinkingHelp:
+    "请求未指定推理模式时关闭思考，与 DeepSeek 原 deepseek-chat 一致。Token 计数（count_tokens）也按同样方式发送，计数与它所计量的请求一致。客户端仍可开启思考。",
   upstreamHint: "DeepSeek 模型 ID 以 deepseek- 开头，例如 deepseek-flash 或 deepseek-v4-pro。",
   vendorNamed: "模型 ID 不能使用其他厂商的模型名称。",
   upstreamInvalid: "DeepSeek 模型的上游模型 ID 须以 deepseek- 开头。",
