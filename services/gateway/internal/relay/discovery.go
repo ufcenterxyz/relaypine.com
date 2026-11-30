@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -26,6 +27,11 @@ type DiscoveredModel struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
 	MaxOutputTokens int    `json:"max_output_tokens,omitempty"`
+	// DeepSeek states each model's context window, input modalities and
+	// reasoning effort levels.
+	ContextWindow    int64    `json:"context_window,omitempty"`
+	InputModalities  []string `json:"input_modalities,omitempty"`
+	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
 }
 type DiscoveredWorkspace struct {
 	ID   string `json:"id"`
@@ -50,7 +56,9 @@ type DiscoveryResult struct {
 	Defaults       DiscoveryDefaults     `json:"defaults"`
 	LimitsSource   string                `json:"limits_source"`
 	Warnings       []string              `json:"warnings"`
-	CheckedAt      string                `json:"checked_at"`
+	// Balance is the account balance of a DeepSeek key, when it was read.
+	Balance   *UpstreamBalance `json:"balance,omitempty"`
+	CheckedAt string           `json:"checked_at"`
 }
 
 // DiscoveryError contains only application-authored messages, never a provider
@@ -67,7 +75,8 @@ func discoveryError(status int, code, message string) error {
 }
 
 // DiscoverCredential makes only read-only metadata requests. It neither saves
-// configuration nor issues paid inference, and cannot determine account balance.
+// configuration nor issues paid inference. Only a DeepSeek key's discovery
+// reads the account balance.
 func DiscoverCredential(ctx context.Context, endpoint domain.Endpoint, credential domain.Credential, proxyURL string, allowPrivate bool) (DiscoveryResult, error) {
 	tr, err := transport(proxyURL, allowPrivate)
 	if err != nil {
@@ -93,8 +102,11 @@ func discoverCredential(ctx context.Context, endpoint domain.Endpoint, credentia
 		LimitsSource: "default", Warnings: []string{}, CheckedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 	credential.Secret, credential.WorkspaceID = strings.TrimSpace(credential.Secret), strings.TrimSpace(credential.WorkspaceID)
-	if (endpoint.Provider != "openai" && endpoint.Provider != "anthropic") || credential.Secret == "" || len(credential.Secret) > 4096 || strings.ContainsAny(credential.Secret, "\r\n\x00") || !domain.ValidAnthropicWorkspaceID(credential.WorkspaceID) || endpoint.Provider != "anthropic" && credential.WorkspaceID != "" {
+	if (endpoint.Provider != "openai" && endpoint.Provider != "anthropic" && endpoint.Provider != domain.VendorDeepSeek) || credential.Secret == "" || len(credential.Secret) > 4096 || strings.ContainsAny(credential.Secret, "\r\n\x00") || !domain.ValidAnthropicWorkspaceID(credential.WorkspaceID) || endpoint.Provider != "anthropic" && credential.WorkspaceID != "" {
 		return result, discoveryError(400, "invalid_discovery", "Choose a valid endpoint, API key, and optional Anthropic workspace.")
+	}
+	if endpoint.Provider == domain.VendorDeepSeek {
+		return discoverDeepSeek(ctx, credential.Secret, allowPrivate, client, result)
 	}
 	if endpoint.AuthMode == "" {
 		endpoint.AuthMode = "bearer"
@@ -547,4 +559,141 @@ func applyDiscoveredLimits(result *DiscoveryResult, organization, workspace []di
 		result.LimitsSource = "provider"
 	}
 	return nil
+}
+
+// The warnings of a DeepSeek key's discovery.
+const (
+	discoverDeepSeekLimits      = "DeepSeek publishes no per-key rate limits and sends no rate-limit headers. These limits are local guardrails; DeepSeek limits concurrency per account (deepseek-flash 2,500, deepseek-v4-pro 500)."
+	discoverDeepSeekNoBalance   = "The DeepSeek balance could not be read."
+	discoverDeepSeekUnavailable = "DeepSeek reports that this account's balance cannot pay for requests; calls will fail with 402 until it is topped up."
+)
+
+// discoverDeepSeekRejected replaces DeepSeek's own message about a rejected
+// key, which quotes part of the key, so it never leaves the gateway.
+const discoverDeepSeekRejected = "DeepSeek rejected this API key. Check the key and try again."
+
+// discoverDeepSeek verifies a DeepSeek key with two free, read-only GETs of
+// DeepSeek's fixed address, with Bearer authentication and no other header:
+// the model list, then the account balance. It never calls DeepSeek's
+// Anthropic address, an admin route or paid inference, and whatever the
+// stored base URL of the endpoint, it reaches only DeepSeek. A balance that
+// cannot be read is a warning; a balance DeepSeek marks unavailable is a
+// warning too, and disables nothing.
+func discoverDeepSeek(ctx context.Context, secret string, allowPrivate bool, client *http.Client, result DiscoveryResult) (DiscoveryResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	d := discoveryClient{client: client, endpoint: domain.Endpoint{Provider: domain.VendorDeepSeek, BaseURL: domain.DeepSeekOpenAIBase, AuthMode: "bearer"}, credential: domain.Credential{Secret: secret}, allowPrivate: allowPrivate}
+	models, skipped, err := d.discoverDeepSeekModels(ctx)
+	if err != nil {
+		var problem *DiscoveryError
+		if errors.As(err, &problem) && problem.Code == "upstream_key_rejected" {
+			return result, discoveryError(400, "upstream_key_rejected", discoverDeepSeekRejected)
+		}
+		return result, err
+	}
+	if len(skipped) > 0 {
+		result.Warnings = append(result.Warnings, "DeepSeek also listed models RelayPine does not route, because their IDs do not start with deepseek-: "+strings.Join(skipped, ", ")+".")
+	}
+	if len(models) == 0 {
+		return result, discoveryError(400, "no_models_available", "The key authenticated but returned no models. Check upstream permissions, or use Advanced settings to save manually.")
+	}
+	result.Models = models
+	result.Warnings = append(result.Warnings, discoverDeepSeekLimits)
+	balance, err := deepSeekBalanceFetch(ctx, secret, client)
+	switch {
+	case err != nil:
+		result.Warnings = append(result.Warnings, discoverDeepSeekNoBalance)
+	default:
+		result.Balance = &balance
+		if balance.Available != nil && !*balance.Available {
+			result.Warnings = append(result.Warnings, discoverDeepSeekUnavailable)
+		}
+	}
+	return result, nil
+}
+
+// discoverDeepSeekModels reads DeepSeek's model list, one page. Each model's
+// name, output and context limits, input modalities and reasoning efforts are
+// optional: a value out of bounds or of another type is left out. A model
+// whose ID is not a deepseek-* name is skipped and returned for a warning.
+func (d *discoveryClient) discoverDeepSeekModels(ctx context.Context) ([]DiscoveredModel, []string, error) {
+	var response struct {
+		Data []struct {
+			ID              string          `json:"id"`
+			Name            json.RawMessage `json:"name"`
+			MaxOutputTokens json.RawMessage `json:"max_output_tokens"`
+			ContextWindow   json.RawMessage `json:"context_window"`
+			InputModalities json.RawMessage `json:"input_modalities"`
+			Effort          json.RawMessage `json:"effort"`
+		} `json:"data"`
+	}
+	if _, err := d.get(ctx, "/v1/models", nil, &response); err != nil {
+		return nil, nil, err
+	}
+	if response.Data == nil {
+		return nil, nil, discoveryError(502, "invalid_discovery_response", "The upstream did not return a model list. Check its compatibility or use Advanced settings.")
+	}
+	if len(response.Data) > discoveryMaxItems {
+		return nil, nil, pageError()
+	}
+	secret := d.credential.Secret
+	models, skipped := []DiscoveredModel{}, []string{}
+	seen := map[string]bool{}
+	for _, item := range response.Data {
+		if !safeMetadata(item.ID, 200) || strings.TrimSpace(item.ID) != item.ID || strings.Contains(item.ID, secret) {
+			return nil, nil, discoveryError(502, "invalid_discovery_response", "The upstream returned an invalid model identifier.")
+		}
+		if seen[item.ID] {
+			continue
+		}
+		seen[item.ID] = true
+		if !domain.DeepSeekModelID(item.ID) {
+			if len(skipped) < 10 {
+				skipped = append(skipped, item.ID)
+			}
+			continue
+		}
+		model := DiscoveredModel{ID: item.ID, Name: item.ID}
+		var name string
+		if json.Unmarshal(item.Name, &name) == nil && safeMetadata(name, 200) && !strings.Contains(name, secret) {
+			model.Name = name
+		}
+		if n, ok := discoverDeepSeekCount(item.MaxOutputTokens, 1000000); ok {
+			model.MaxOutputTokens = int(n)
+		}
+		if n, ok := discoverDeepSeekCount(item.ContextWindow, 100000000); ok {
+			model.ContextWindow = n
+		}
+		var modalities []string
+		if json.Unmarshal(item.InputModalities, &modalities) == nil {
+			// Text first, then image; other modalities are not served.
+			for _, known := range []string{"text", "image"} {
+				if slices.Contains(modalities, known) {
+					model.InputModalities = append(model.InputModalities, known)
+				}
+			}
+		}
+		var effort struct {
+			SupportedLevels []string `json:"supported_levels"`
+		}
+		if json.Unmarshal(item.Effort, &effort) == nil {
+			for _, level := range effort.SupportedLevels {
+				if len(model.ReasoningEfforts) < 16 && safeMetadata(level, 32) && !strings.Contains(level, secret) && !slices.Contains(model.ReasoningEfforts, level) {
+					model.ReasoningEfforts = append(model.ReasoningEfforts, level)
+				}
+			}
+		}
+		models = append(models, model)
+	}
+	return models, skipped, nil
+}
+
+// discoverDeepSeekCount reads a whole number from 1 to limit.
+func discoverDeepSeekCount(raw json.RawMessage, limit int64) (int64, bool) {
+	var n json.Number
+	if json.Unmarshal(raw, &n) != nil {
+		return 0, false
+	}
+	v, err := n.Int64()
+	return v, err == nil && v >= 1 && v <= limit
 }
