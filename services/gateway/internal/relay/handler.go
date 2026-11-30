@@ -297,6 +297,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key, err := h.repo.AuthenticateKey(ctx, secret)
+	if err != nil && !errors.Is(err, store.ErrUnauthorized) && !errors.Is(err, store.ErrNotFound) {
+		// The key could not be checked, which says nothing about it. Clients
+		// retry a 503, while a 401 would tell them the key is invalid.
+		w.Header().Set("Retry-After", "5")
+		fail(w, 503, "service_unavailable", "The gateway cannot check API keys right now. Retry later.")
+		return
+	}
 	if err != nil || !key.Enabled {
 		fail(w, 401, "authentication_error", "Invalid API key")
 		return

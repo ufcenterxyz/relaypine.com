@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"relaypine.com/gateway/internal/domain"
+	"relaypine.com/gateway/internal/store"
 )
 
 type fakeRepo struct {
@@ -36,6 +38,8 @@ type fakeRepo struct {
 	deadline time.Time
 	// settleError refuses every settlement, as a store refuses an invalid one.
 	settleError error
+	// authError fails every key lookup, as a store that cannot be read does.
+	authError error
 }
 
 func (f *fakeRepo) ListEndpoints(context.Context) ([]domain.Endpoint, error) { return f.endpoints, nil }
@@ -45,8 +49,11 @@ func (f *fakeRepo) ListCredentials(context.Context) ([]domain.Credential, error)
 func (f *fakeRepo) ListProxies(context.Context) ([]domain.Proxy, error) { return f.proxies, nil }
 func (f *fakeRepo) ListModels(context.Context) ([]domain.Model, error)  { return f.models, nil }
 func (f *fakeRepo) AuthenticateKey(_ context.Context, secret string) (domain.AccessKey, error) {
+	if f.authError != nil {
+		return domain.AccessKey{}, f.authError
+	}
 	if secret != "rp_test" {
-		return domain.AccessKey{}, errors.New("unauthorized")
+		return domain.AccessKey{}, store.ErrUnauthorized
 	}
 	return f.key, nil
 }
@@ -493,6 +500,60 @@ func TestAuthentication(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != 401 || len(f.reservations) > 0 {
 		t.Fatal("missing key accepted")
+	}
+}
+
+// A key lookup that fails, such as while the database is down, says nothing
+// about the key: the client gets a 503 it retries, not the 401 that tells it
+// the key is invalid. An unknown or disabled key keeps 401.
+func TestKeyLookupOutage(t *testing.T) {
+	const invalid, unavailable = "Invalid API key", "The gateway cannot check API keys right now. Retry later."
+	for _, tc := range []struct {
+		name, secret  string
+		err           error
+		disabled      bool
+		status        int
+		code, message string
+	}{
+		{"connection lost", "rp_test", driver.ErrBadConn, false, 503, "service_unavailable", unavailable},
+		{"lookup timed out", "rp_test", context.DeadlineExceeded, false, 503, "service_unavailable", unavailable},
+		{"database error", "rp_test", errors.New("dial tcp 127.0.0.1:3306: connect: connection refused"), false, 503, "service_unavailable", unavailable},
+		{"unknown key", "rp_other", nil, false, 401, "authentication_error", invalid},
+		{"key not found", "rp_test", fmt.Errorf("lookup: %w", store.ErrNotFound), false, 401, "authentication_error", invalid},
+		{"key refused", "rp_test", fmt.Errorf("lookup: %w", store.ErrUnauthorized), false, 401, "authentication_error", invalid},
+		{"disabled key", "rp_test", nil, true, 401, "authentication_error", invalid},
+	} {
+		for _, provider := range []string{"openai", "anthropic"} {
+			t.Run(tc.name+"/"+provider, func(t *testing.T) {
+				h, f := fixture(provider, "https://api."+provider+".com")
+				f.authError, f.key.Enabled = tc.err, !tc.disabled
+				for _, r := range []*http.Request{
+					httptest.NewRequest("POST", "/"+provider+"/v1/"+map[string]string{"openai": "chat/completions", "anthropic": "messages"}[provider], strings.NewReader(`{"model":"model","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)),
+					httptest.NewRequest("GET", "/"+provider+"/v1/models", nil),
+				} {
+					if provider == "anthropic" {
+						r.Header.Set("X-Api-Key", tc.secret)
+					} else {
+						r.Header.Set("Authorization", "Bearer "+tc.secret)
+					}
+					w := httptest.NewRecorder()
+					h.ServeHTTP(w, r)
+					var reply struct {
+						Error struct{ Type, Code, Message string } `json:"error"`
+					}
+					_ = json.Unmarshal(w.Body.Bytes(), &reply)
+					if w.Code != tc.status || reply.Error.Code != tc.code || reply.Error.Type != tc.code || reply.Error.Message != tc.message {
+						t.Fatalf("%s %s: HTTP %d %s", r.Method, r.URL.Path, w.Code, w.Body)
+					}
+					if retry := w.Header().Get("Retry-After"); tc.status == 503 && retry != "5" || tc.status == 401 && retry != "" {
+						t.Fatalf("%s %s: Retry-After %q", r.Method, r.URL.Path, retry)
+					}
+				}
+				if len(f.reservations) != 0 || len(f.settlements) != 0 {
+					t.Fatalf("a request without a checked key reserved %d, settled %d", len(f.reservations), len(f.settlements))
+				}
+			})
+		}
 	}
 }
 
