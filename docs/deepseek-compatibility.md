@@ -282,6 +282,12 @@ WHERE phase IN ('cost_bounding','cost_pending')
   AND JSON_UNQUOTE(JSON_EXTRACT(price_snapshot,'$.provider')) = 'deepseek'
   AND created_at < NOW(6) - INTERVAL 24 HOUR;
 
+-- 所有仍持有上游成本预留的 DeepSeek 请求（运行中、等待按上限记账与卡住的都算），用于与 DeepSeek 余额对账
+SELECT COUNT(*) AS n, COALESCE(SUM(cost_reserved_micros),0) AS held
+FROM requests
+WHERE cost_hold_active = TRUE
+  AND JSON_UNQUOTE(JSON_EXTRACT(price_snapshot,'$.provider')) = 'deepseek';
+
 -- 每天按上限值记录的成本（取消、中断或网关停止的请求）
 SELECT DATE(created_at) AS d, COUNT(*) AS n, SUM(cost_micros) AS booked
 FROM requests
@@ -294,7 +300,7 @@ FROM requests
 WHERE CAST(JSON_EXTRACT(usage_json,'$.overrun_micros') AS SIGNED) > 0
 ORDER BY created_at DESC LIMIT 50;
 
--- 某个 DeepSeek Key 在 [t1, t2) 内按时段汇总的成本，与 DeepSeek 余额变化对比（加上第一条的待核对金额）
+-- 某个 DeepSeek Key 在 [t1, t2) 内按时段汇总的成本，与 DeepSeek 余额变化对比（再加上第二条“仍持有的上游成本预留”）
 SELECT JSON_UNQUOTE(JSON_EXTRACT(usage_json,'$.price_period')) AS period,
        COUNT(*) AS n, SUM(cost_micros) AS cost
 FROM requests
