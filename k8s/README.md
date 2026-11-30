@@ -116,7 +116,10 @@ only after validating the forwarding hop against `CLOUDFLARE_PROXY_CIDRS`.
 The optional NetworkPolicy file is deliberately excluded from releases because
 enforcement has not been established for this cluster's TKE VPC CNI. Apply it only
 after confirming support and testing ingress isolation. No namespace isolation
-claim depends on merely creating a NetworkPolicy object.
+claim depends on merely creating a NetworkPolicy object. If an egress policy is
+ever added, the gateway must still reach the upstream APIs and price pages,
+including `api.deepseek.com` (DeepSeek's API) and `api-docs.deepseek.com`
+(DeepSeek's price page, read every six hours).
 
 ## Verification
 
@@ -135,3 +138,21 @@ recent CDB backup before schema changes and verify that Redis PVC is `Bound`.
 To roll back application code, render the previous known-good image SHA for both
 deployments and apply that release. Rolling back images does not roll back schema
 or customer data. Do not delete the namespace or PVC during a release.
+
+Before rolling back from a release that serves DeepSeek's official API to one
+that predates it, turn DeepSeek routes off on a pod running the new release,
+selected by its `sha-<commit>` image rather than `deploy/relaypine-gateway`, so
+that no rollout pod is picked:
+
+```bash
+kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek status
+kubectl -n relaypine-dev exec <gateway pod> -- /gateway deepseek disable --apply
+```
+
+Add `--include-legacy` when the status lists enabled legacy hosts at
+`api.deepseek.com`: an older release routes them without DeepSeek's
+protections. Older releases refuse DeepSeek endpoints and models, so skipping
+this step does not send requests to the wrong vendor; it only gives clients a
+worse error. After upgrading again, re-enable the DeepSeek host in the console
+or with `/gateway deepseek enable --ids <ids> --apply`. See
+[operations](../docs/operations.md#deepseek-官方-api).

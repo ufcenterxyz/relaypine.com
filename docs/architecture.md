@@ -12,7 +12,7 @@
 
 | 对象 | 作用与主要字段 |
 | --- | --- |
-| Provider | `openai` / `anthropic`；协议、默认地址、认证和用量解析适配器 |
+| Provider | `openai` / `anthropic`：协议、默认地址、认证和用量解析适配器；`deepseek`：厂商预设，一把 Key 用固定地址同时服务两种协议 |
 | Endpoint | 名称、provider、origin、API 路径前缀、认证模式、支持端点、模型映射、价格表、状态 |
 | Credential | 名称、加密 Key、endpoint、账号作用域、优先级、proxy、启停状态 |
 | QuotaScope | 账号、组织、项目、workspace、模型共享组；父子关系；RPM、TPM、并发限制 |
@@ -28,13 +28,15 @@
 | PriceBook / PriceVersion | 模型销售单价、客户专属价、生效时间；请求固定成交价版本 |
 | CustomerCharge / LedgerTransaction | 每次逻辑请求唯一费用单、不可变资金分录；与各 attempt 的上游成本关联 |
 
-官方默认 origin：OpenAI 为 `https://api.openai.com`；Anthropic 为 `https://api.anthropic.com`。配置界面接受常见的完整 base URL，内部拆分 origin 与路径前缀，统一拼接一次 `/v1`。同一平台允许多个 Endpoint，第三方可配置 `/api/v1` 等路径前缀，但不能以客户端提供的任意 URL 发起转发。
+官方默认 origin：OpenAI 为 `https://api.openai.com`；Anthropic 为 `https://api.anthropic.com`；DeepSeek 为 `https://api.deepseek.com`（OpenAI 格式）和 `https://api.deepseek.com/anthropic`（Anthropic 格式），两者都用 Bearer 认证，由预设决定，不读取保存的地址。配置界面接受常见的完整 base URL，内部拆分 origin 与路径前缀，统一拼接一次 `/v1`。同一平台允许多个 Endpoint，第三方可配置 `/api/v1` 等路径前缀，但不能以客户端提供的任意 URL 发起转发。
 
 每把 Key 绑定一个明确 Endpoint。修改 Endpoint 地址属于敏感配置变更，需要明确提示哪些 Key 和流量会被发送到新的服务方；不得将官方 Key 自动尝试到第三方 host。认证支持适配器默认值与明确允许的覆盖值，禁止客户端覆盖上游认证字段。
 
 模型别名由路由组映射到具体上游模型 ID。只有被声明且经过验证的接口、模型和能力才进入候选；不能因第三方声称“OpenAI 兼容”就推定它也支持 Responses。
 
-官方 API 来源：[OpenAI API 概览](https://developers.openai.com/api/reference/overview)、[Claude API 概览](https://platform.claude.com/docs/en/api/overview)。
+官方 API 来源：[OpenAI API 概览](https://developers.openai.com/api/reference/overview)、[Claude API 概览](https://platform.claude.com/docs/en/api/overview)、[DeepSeek API 文档](https://api-docs.deepseek.com/)。
+
+DeepSeek 模型（提供商 `deepseek`）在两种协议上使用同一个模型 ID，只路由到 DeepSeek 上游，上游模型 ID 必须为 `deepseek-*`；DeepSeek 上游也只承接 DeepSeek 模型。参考价模型只路由到其价格来源厂商的官方上游，`deepseek-*` 上游模型不会发往 OpenAI 或 Anthropic 官方地址。指向 `api.deepseek.com` 的旧兼容上游只能承接 `deepseek-*` 模型，且不能保存为启用。详见 [DeepSeek 接入说明](deepseek-compatibility.md)。
 
 ## 2. 接口范围
 
@@ -44,7 +46,7 @@
 | Claude | `POST /v1/messages/count_tokens` | 经相同模型与权限筛选，使用该端点的限流规则 |
 | OpenAI | `POST /v1/chat/completions` | JSON/SSE，不强制转换为 Responses |
 | OpenAI | `POST /v1/responses` | 同步 JSON/SSE；资源引用必须遵循亲和路由 |
-| OpenAI | `GET /v1/responses/{id}`、`DELETE /v1/responses/{id}` | 仅处理本中转已记录归属、调用方有权限的资源 |
+| OpenAI | `GET /v1/responses/{id}`、`DELETE /v1/responses/{id}` | 仅处理本中转已记录归属、调用方有权限的资源；DeepSeek 的回复不建立归属，直接返回 404 |
 | OpenAI | `POST /v1/images/generations`、`POST /v1/images/edits` | 仅 GPT Image 2 与 2.5；JSON/SSE，编辑接受上传图片或 base64 data URL；按图像 Token 计费 |
 | 两者 | `GET /v1/models` | 返回当前访问 Key 允许使用的模型；按所属协议输出格式 |
 
@@ -72,7 +74,9 @@ OpenAI 限流存在于组织、项目及模型共享组；Claude 存在组织和
 
 官方 Usage/Cost 接口用于用量或历史成本核对，不等同普通推理 Key 的实时剩余余额接口。使用这些能力需要对应的管理权限，Admin Key 应与推理 Key 分开保管。[OpenAI Costs API](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs)、[Claude Usage and Cost API](https://platform.claude.com/docs/en/manage-claude/usage-cost-api)
 
-当前实现的限流：每个请求按贴近实际的 Token 估算（文本约每 4 字节 1 个 Token，加图片上界、续接输入和输出上限）进入租户、访问 Key、上游 Key 和额度组当分钟的计数；计数低于限额就放行，单个大请求在空闲的 Key 上也能执行；请求结算后计数改为实际用量，被拒绝或预留失败的通道全额退回，用量未知时保留估算。计数口径与服务商一致：OpenAI 计入全部输入（含缓存）和输出；Anthropic 只计入未缓存输入和缓存写入（与其 ITPM 相同，Haiku 3.5 另计缓存读取），准入不加 `max_tokens`，输出由 Anthropic 的 OTPM 约束。RPM 与并发不受影响。OpenAI 与 Anthropic 在每个响应头中报告该 Key 的每分钟限额；网关按 Key 和模型保存最近一次的值（Redis，30 天），管理后台据此显示，便于把本地限额设为真实等级。上游 Key 的默认限额只是本地保护值，应配置为服务商的实际额度。
+DeepSeek 只按账户限制并发（deepseek-flash 2,500、deepseek-v4-pro 500），不公布按 Key 的 RPM/TPM，也不返回限流响应头。DeepSeek Key 的默认限额（RPM 10,000、TPM 100,000,000、并发 20）只是本地保护，默认不设额度组，同一账户的 Key 由管理员放进同一组。DeepSeek 的 429 暂停该 Key 和额度组上的模型 5 秒或 `Retry-After`，402（余额不足）只暂停该 Key。
+
+当前实现的限流：每个请求按贴近实际的 Token 估算（文本约每 4 字节 1 个 Token，加图片上界、续接输入和输出上限）进入租户、访问 Key、上游 Key 和额度组当分钟的计数；计数低于限额就放行，单个大请求在空闲的 Key 上也能执行；请求结算后计数改为实际用量，被拒绝或预留失败的通道全额退回，用量未知时保留估算。计数口径与服务商一致：OpenAI 计入全部输入（含缓存）和输出；Anthropic 只计入未缓存输入和缓存写入（与其 ITPM 相同，Haiku 3.5 另计缓存读取），准入不加 `max_tokens`，输出由 Anthropic 的 OTPM 约束；DeepSeek 模型在两种协议上都计入输入、缓存读写和输出，准入时都加输出上限。RPM 与并发不受影响。OpenAI 与 Anthropic 在每个响应头中报告该 Key 的每分钟限额；网关按 Key 和模型保存最近一次的值（Redis，30 天），管理后台据此显示，便于把本地限额设为真实等级。上游 Key 的默认限额只是本地保护值，应配置为服务商的实际额度。
 
 未知余额不当成无限，也不假装为零。在余额优先策略下，优先使用同币种、同口径且未过期的可比较余额；只有本地预算的 Key 可使用明确选择的“本地剩余预算”口径。未设置可比较预算的 Key 需配置备用顺序，不能偷偷混合排序。
 
@@ -118,6 +122,8 @@ flowchart LR
 
 Flex 价格：OpenAI 的 Flex 价格随官方参考价一起导入（价格页 Batch 部分的 Flex 表，含长上下文列），只属于官方参考价，手动定价没有。Flex 请求按 Flex 价预留；结算按上游回复中的 `service_tier`：`flex` 按 Flex 价，`default` 按标准价（扣款仍不超过预留），没有报告等级时用量视为未核实，客户不扣费、上游成本待核对。Flex 容量不足的 429 不产生费用，也不代表这把 Key 的限额，不暂停 Key 或模型，也不换通道。
 
+时段价格：DeepSeek 在空闲时段按高峰价的一半收费。模型的标准价是高峰价，空闲价随 DeepSeek 参考价另存为 `off_peak`；预留始终按高峰价，结算时只有请求前后各一分钟的整个区间都不在高峰时段（周一至周五 UTC 01:00–04:00、06:00–10:00，中国法定节假日除外；周末全天为空闲，调休放假的工作日按高峰）时才按空闲价。网关每 6 小时核对价格页，空闲价不再一致时全部按高峰价结算。手动定价没有空闲价。没有拿到用量的 DeepSeek 请求立即释放客户预留，上游成本在 24 小时后按预留记为上限值。
+
 长上下文价格：部分模型在 prompt 超过阈值时整单按更高价格计费（OpenAI 新模型超过 272K 输入 Token，Claude Haiku 5.5 超过 100K Token）。参考价导入时一并写入；输入上界超过阈值时按两档中较高的金额预留，结算时按上游报告的 prompt 长度（含缓存读写）选档。没有加价档的模型在其上下文窗口内只有一个价格，不因长度被拒。
 
 图像请求的上界同样必须真实可靠，因为客户扣款不超过预留：Images API 按 OpenAI 的输出 Token 计算器和尺寸、质量、张数预留，Responses 图像工具按每次调用的最坏情况预留。图像工具的费用只出现在 `tool_usage.image_gen`，OpenAI 说明它可能缺失或少报，因此结算时按报告值且不低于每张已完成图像的计算器值，没有报告时按最坏情况计费。
@@ -155,6 +161,8 @@ Claude 的 SSE 可包含错误，累计 usage 不能逐帧相加，所以成功�
 OpenAI Responses 的 `previous_response_id` 是上游状态引用，因此设计上必须记录 `tenant_id + project_id + response_id → endpoint + 上游账号作用域 + 原始上游凭据`。第一版保守绑定原上游 Key；客户访问 Key 只是凭据，轮换后只要仍获准访问原项目即可续接，不能把资源永久绑定被撤销的客户 Key。GET/DELETE 校验同一租户及项目归属。映射持久化，找不到归属时明确返回错误。原上游 Key 不可用时不能随意切换到另一供应商；同上游账号换 Key 需以后显式验证访问能力。[OpenAI 会话状态](https://developers.openai.com/api/docs/guides/conversation-state)
 
 含 response ID 的 JSON 或 SSE 事件在发送给客户端前，必须先持久化归属映射，避免客户端立即续接时查不到记录。写入失败不能先暴露该 ID；应中止转发、取消上游并记录待结算状态。
+
+DeepSeek 的 Responses API 不保存状态：`previous_response_id` 会被 DeepSeek 静默忽略，因此 DeepSeek 模型的这类请求直接拒绝，回复也不建立归属；客户端续接时把之前的输出项（包括 reasoning 项）放回 `input`。
 
 对尚未支持的 conversation、file、vector store 等引用明确拒绝，避免随机路由后出现难以诊断的资源不存在错误。
 
@@ -204,11 +212,11 @@ flowchart TB
     G --> D[(MySQL 配置与账本)]
     A --> D
     G --> P[直连或 SOCKS5]
-    P --> O[OpenAI / Claude / 兼容服务]
+    P --> O[OpenAI / Claude / DeepSeek / 兼容服务]
 ```
 
 Go 网关、用户 API 和管理员 API 在同一代码库按模块隔离；管理员 API 额外检查管理域名和固定管理员身份，中转入口检查租户访问 Key 和余额。前端独立部署。结算恢复作为进程内任务运行；当前无支付入口、支付 worker 或外部收款。
 
 建议结构：`apps/console`、`services/gateway`、`contracts`、`deploy`、`docs`。关系模型和数据库迁移统一由服务端维护，避免两个 ORM 各自修改 schema。Redis 脚本与部署先按单主拓扑设计；以后采用 Cluster 时需确保原子操作涉及的 key 在同一 slot，或重设分区方式。
 
-部署需验证 SSE 不被入口代理缓冲，区分连接、首字节、流空闲和总时长超时（单请求 5 分钟，流式 Flex 请求 15 分钟，靠每 15 秒的 keepalive 保持 Cloudflare 与入口连接）；滚动发布先停止接纳新流量，再排空进行中的流。配置更新带版本，停用 Key 必须及时撤销新请求路由资格。
+部署需验证 SSE 不被入口代理缓冲，区分连接、首字节、流空闲和总时长超时（单请求 5 分钟，流式 Flex 请求 15 分钟，DeepSeek 请求 15 至 90 分钟，靠每 15 秒的 keepalive 保持 Cloudflare 与入口连接）；滚动发布先停止接纳新流量，再排空进行中的流。配置更新带版本，停用 Key 必须及时撤销新请求路由资格。

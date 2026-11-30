@@ -14,7 +14,7 @@ Compose 数据卷属于 `relaypine`。停止依赖可用 `docker compose stop`�
 
 Go 网关每 15 秒运行请求恢复；另一个后台任务每 15 秒删除超过保留期的正文，并把暂存在 MySQL 的正文迁移到对象存储，多副本时同一时间只有一个副本执行。Stripe 客户端、支付收件箱处理、支付对账及相关 HTTP 入口已移除，环境不再需要 `STRIPE_*` 变量。历史支付数据保留，不再自动处理。
 
-生产要求 `APP_ENV=production`、不同主机名的 HTTPS `APP_URL` 和 `ADMIN_APP_URL`，并关闭 `ALLOW_PRIVATE_UPSTREAMS`。反向代理将 `/api/*`、`/openai/*`、`/anthropic/*` 指向 Go，其余指向 Next.js。流式接口禁用代理缓冲并设置足够超时；单请求最长 5 分钟，流式 Flex 请求最长 15 分钟（每 15 秒的 keepalive 让 Cloudflare 和入口的空闲超时不触发）；结果未知的请求不重放，只有上游在产生输出前明确拒绝时才换到下一条路线。
+生产要求 `APP_ENV=production`、不同主机名的 HTTPS `APP_URL` 和 `ADMIN_APP_URL`，并关闭 `ALLOW_PRIVATE_UPSTREAMS`。反向代理将 `/api/*`、`/openai/*`、`/anthropic/*` 指向 Go，其余指向 Next.js。流式接口禁用代理缓冲并设置足够超时；单请求最长 5 分钟，流式 Flex 请求最长 15 分钟，DeepSeek 请求按输出上限 15 至 90 分钟（每 15 秒的 keepalive 让 Cloudflare 和入口的空闲超时不触发，非流式 DeepSeek 请求以换行符保持连接）；结果未知的请求不重放，只有上游在产生输出前明确拒绝时才换到下一条路线。
 
 ## 用户与管理入口
 
@@ -42,7 +42,8 @@ Go 网关每 15 秒运行请求恢复；另一个后台任务每 15 秒删除超
 
 - 启用的模型必须具备完整 metered 价格。批量导入与“更新参考价格”从官方标准价表匹配，管理员预览后应用；第三方 host 和未知型号需手工定价。历史 `usage_only` 请求保留原记录，不追溯扣款。
 - 长上下文价格：升级到包含长上下文计价的版本后，在 Models & rates 点“更新参考价格”，全选并应用。OpenAI gpt-6.x、5.6、5.5、5.4（mini、nano 除外）和 Claude Haiku 5.5 会写入长 prompt 的价格，其余模型记录为全长度同价。应用前，这些模型仍拒绝输入上界超出标准价范围的请求（OpenAI 模型约 130 KB 以上的请求体）。手动定价的模型在编辑表单的“长上下文价格”中填写阈值和价格。
-- `requests` 中未知用量、`cost_pending` 需供应商证据核对，不能当作零成本。
+- `requests` 中未知用量、`cost_pending` 需供应商证据核对，不能当作零成本。DeepSeek 请求没有用量时客户预留立即释放，上游成本在 24 小时后按上限值记录（`cost_basis:"reservation_bound"`），见下文“DeepSeek 官方 API”。
+- 并发占用以最长 5 分钟加余量的租约记录，请求运行时每 60 秒续期、换路时随请求转移；网关崩溃后，它占用的并发几分钟内自动释放。
 - `wallets.held_micros` 与 `credentials.held_micros` 分别表示调用额度和上游成本预留。
 - 配置代理不可用时拒绝相应路线；不允许静默绕过代理。
 - 内部额度调整需填写原因，保留操作者及唯一业务参考。
@@ -61,6 +62,24 @@ Go 网关每 15 秒运行请求恢复；另一个后台任务每 15 秒删除超
 - 备用通道兼容性实测：在 `services/gateway` 运行 `RELAYPINE_LIVE_OPENROUTER_KEY=... RELAYPINE_LIVE_ZENMUX_KEY=... go test -run TestLiveBackupCompatibility -v ./internal/relay`。测试让本地官方上游返回 529，经真实故障切换路径向服务商发送 Chat、流式 Chat、工具调用、长提示缓存、Messages、流式 Messages、带 beta 头的工具流式请求、提示缓存写入与读取以及扩展思考，并核对每次结算的 Token 与服务商返回的用量完全一致。总成本约两美分，未设置 Key 时自动跳过。本机代理若使用 fake-IP DNS（解析到 198.18.0.0/15），网关的私网保护会拒绝连接，本地检查 Key 需使用允许私网的开发配置；线上解析为公网地址，不受影响。
 
 本地预算不等于供应商余额；管理员自己的调用仍受访问 Key、租户限流和预算约束。移除 Stripe 不等于将钱包设为无限。
+
+## DeepSeek 官方 API
+
+DeepSeek 的配置、计费和行为见 [DeepSeek 接入说明](deepseek-compatibility.md)。网关启动时创建 “DeepSeek official” 上游，不创建 Key 和模型；生产 Key 由管理员在发布后添加，建议使用 RelayPine 专用、以美元充值的 DeepSeek 账户。
+
+**状态与停用开关。** 网关镜像内置只读状态报告 `/gateway deepseek status`，以及停用开关 `/gateway deepseek disable [--apply] [--include-legacy]` 和恢复命令 `/gateway deepseek enable --ids a,b [--apply]`，只需要 `MYSQL_DSN`，不输出秘密或连接串。不加 `--apply` 只预览。`disable` 停用所有 DeepSeek 上游及其 Key，`--include-legacy` 同时停用指向 `api.deepseek.com` 的旧上游；之后 DeepSeek 请求返回 503 “No eligible upstream for this model”。`enable` 只恢复列出的 DeepSeek 上游或 Key。线上执行 `kubectl -n relaypine-dev exec <Pod> -- /gateway deepseek status`；发布期间按镜像标签 `sha-<发布提交>` 选择 Pod，不要用 `deploy/relaypine-gateway`。
+
+**发布后检查。** 在 Web Pod 中确认出口可达且不使用秘密：`fetch("https://api.deepseek.com/models")` 应返回 401，`https://api-docs.deepseek.com/quick_start/pricing.md` 应返回 200。运行 `deepseek status`：`deepseek-official` 存在、提供商为 `deepseek`、已启用，并检查报告中的旧上游、`deepseek-official` ID 冲突、手动定价的 Claude 模型、使用其他厂商名称的 DeepSeek 模型和节假日数据截止日期。之后由管理员在后台添加 Key、验证、导入 `deepseek-flash` 与 `deepseek-v4-pro` 并用小额测试工作空间分别调用 Chat（流式与非流式）、Responses 流式、Messages 流式和 count_tokens，核对请求详情、账本、Key 的成本和余额刷新。
+
+**观察。** 发布后 72 小时内每天运行 `deepseek status`：超过 1 小时的待核对成本、上限值记录、超出预留次数；同时观察网关内存，以及 `upstream_4xx`、`gateway_deadline`、`upstream_queue_timeout`、`upstream_interrupted`、`upstream_stalled` 等错误码和 429/402 暂停日志。24 小时后用 [核对 SQL](deepseek-compatibility.md#运维) 对比专用账户的余额变化。DeepSeek 默认并发 20 也用于限制单副本网关的内存：每个长流式请求可能占用 4 MiB 的请求记录缓冲。
+
+**回滚。** 先在运行新版本的 Pod 上执行 `/gateway deepseek disable --apply`（如果存在旧上游，加 `--include-legacy`，因为旧版本会不加保护地转发它们），再回滚两个 Deployment 的镜像。旧版本拒绝读取、路由、预留和编辑 DeepSeek 的上游与模型，所以跳过第一步不会把请求发错服务商，只是客户端收到的错误更差。数据保留；回滚后仍待核对的 DeepSeek 成本在再次升级后由对账任务处理。再次升级后由管理员重新启用 DeepSeek 上游（或用 `enable --ids` 恢复）。
+
+**实测。** 在 `services/gateway` 运行 `RELAYPINE_LIVE_DEEPSEEK_KEY=... go test -run TestLiveDeepSeekOfficial -v ./internal/relay`：使用真实 DeepSeek 地址发送 Chat（流式与非流式）、Responses（含 reasoning 续接）、Messages（含思考和工具）、count_tokens、缓存命中和图片请求，核对网关结算的用量与 DeepSeek 返回一致，总成本低于 0.2 元，未设置 Key 时自动跳过。`PRICING_LIVE_TEST=1 go test -run TestLivePricingCatalog ./internal/pricing` 读取真实价格页，核对 DeepSeek 的价格表仍能解析。本机代理使用 fake-IP DNS 时，本地运行需要 `ALLOW_PRIVATE_UPSTREAMS=true`；线上不需要。不要在测试中使用生产账户的 Key。
+
+**节假日数据。** 农历节假日（春节、清明、端午、中秋）和节假日安排按年写在 `services/gateway/internal/domain/deepseek_schedule.go`，当前覆盖到 2027-12-31。每年 11 月国务院办公厅公布下一年的节假日安排后，按通知和香港天文台的农历对照表补充下一年数据（每年的来源链接写在注释中，无法核实的年份不写），测试后发布；Models 页在数据截止前 30 天开始提示，未补充的年份其农历节假日按高峰日计价。2027-02-09 是发布后第一个“调休放假”工作日：取 DeepSeek 用量明细核对当天高峰时段的请求是否按高峰价计费，如果 DeepSeek 按空闲价计费，把 `DeepSeekBridgedWeekdayPeak` 改为 `false` 后发布。
+
+**价格变化。** DeepSeek 以公告调整价格。看到价格公告后，在 Models & rates 运行 **Update reference prices**，选中 DeepSeek 模型并应用。网关每 6 小时核对价格页：时段说明或空闲价变化会自动暂停空闲价（Models 页显示提示，全部按高峰价结算），高峰价变化只记录日志，需要管理员应用更新。
 
 ## 既有模型价格迁移
 

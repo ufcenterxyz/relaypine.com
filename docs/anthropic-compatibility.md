@@ -3,6 +3,16 @@
 RelayPine 保留 Anthropic 的 Messages 和 SSE 协议。使用 Anthropic SDK，base URL
 为 `https://relaypine.com/anthropic`。OpenAI 路由不会转换为 Claude 请求。
 
+Anthropic SDK 的 `client.beta.messages` 会在路径后加 `?beta=true`：`POST
+/anthropic/v1/messages` 与 `/anthropic/v1/messages/count_tokens` 接受恰好为
+`beta=true` 的查询参数（不转发），其他查询参数仍返回 400。不带 `/v1` 的
+`/anthropic/messages`、`/anthropic/messages/count_tokens` 和 `/anthropic/models`
+按对应的 `/v1` 路径处理。
+
+同一 base URL 也提供 DeepSeek 模型，由 DeepSeek 的 Anthropic 格式处理。DeepSeek
+模型的规则不同（beta 头、工作区、思考预留、缓存时长等），见
+[DeepSeek 接入说明](deepseek-compatibility.md)。
+
 ## 后台设置
 
 1. 在 **Upstreams** 选择或创建 Anthropic host。官方地址为
@@ -69,7 +79,8 @@ const message = await client.messages.create({
 图片 `source` 只允许 `type`、`media_type`、`data` 三个字段：`type` 必须为
 `base64`，`media_type` 必须为 `image/png` 或 `image/jpeg`，`data` 为标准 base64
 字符串，不带 data URL 前缀、换行或空格。图片块只允许 `type`、`source` 和可选的
-`cache_control`；缓存规则不变，仍拒绝需要单独定价的一小时缓存写入。
+`cache_control`；缓存规则不变，仍拒绝需要单独定价的一小时缓存写入（DeepSeek
+模型例外：接受一小时 `ttl`，缓存写入按未命中缓存价计费）。
 
 | 本地限制 | 上限 |
 | --- | --- |
@@ -81,8 +92,10 @@ const message = await client.messages.create({
 
 所有限制同时生效，不代表上游模型保证接受该大小。文件必须完整可解码且媒体类型
 匹配；APNG、GIF、WebP、损坏或截断文件、URL 来源和文件 ID 引用均拒绝。OpenAI
-路由仍不支持图片。网关不下载远程图片、不缩放或重新编码图片，已验证的图片
-payload 保留后转发，也不写图片请求日志；既有模型别名替换和输出上限处理不变。
+路由的图片输入另有规则，见 [README](../README.md)。网关不下载远程图片、不缩放或
+重新编码图片，已验证的图片 payload 保留后转发，也不写图片请求日志；既有模型别名
+替换和输出上限处理不变。只读文本的 DeepSeek 模型（如 `deepseek-v4-pro`）收到的
+图片照常校验，转发时替换为文本 `[Unsupported Image]`。
 
 SDK 图片示例（沿用上文的 `client`）：
 
@@ -130,7 +143,9 @@ const message = await client.messages.create({ ...input, max_tokens: 256 });
 
 具体模型是否支持某个 beta 仍由上游验证。新版模型已经正式提供的能力不必额外添加
 旧 beta。此列表是 RelayPine 针对现有文本、内联图片、客户端函数工具和单模型计费范围的支持
-决策，不意味着任意 Anthropic beta 都可以使用。
+决策，不意味着任意 Anthropic beta 都可以使用。DeepSeek 模型例外：任何格式正确的
+beta 列表都被接受，然后丢弃，不发送给 DeepSeek；空项、超长列表和
+`server-side-fallback-*` 仍返回 400。
 
 例如，在已配置模型支持的前提下：
 
@@ -165,4 +180,5 @@ const message = await client.beta.messages.create({
 [Refusals and fallback](https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback)。
 
 Beta 请求仍受标准服务等级、支持的文本/图片与函数工具、缓存费率、最大输出量等检查约束。
-工作区和 beta 头不会被转发给 OpenAI 上游。
+工作区和 beta 头不会被转发给 OpenAI 上游，也不会发送给 DeepSeek（包括指向
+`api.deepseek.com` 的旧上游）；DeepSeek Key 不能设置工作区。
