@@ -40,7 +40,11 @@ import { RouteTrail } from "./route-trail";
 import { imageEn as im } from "@/i18n/image-en";
 import { longContextEn as lc } from "@/i18n/long-context-en";
 import { flexEn as fx } from "@/i18n/flex-en";
+import { backupEn as b } from "@/i18n/backup-en";
+import { deepseek as ds } from "@/i18n/deepseek-en";
 import { usageTokens } from "@/lib/images";
+import { backupVendors } from "@/lib/backups";
+import { isDeepSeekModel, vendorLabel } from "@/lib/vendors";
 import { CopyButton, Empty, ErrorBox } from "./shared";
 
 export const requestCharge = (request: RequestLog) =>
@@ -55,16 +59,29 @@ export const requestTier = (request: RequestLog) =>
     : request.usage.service_tier === "default"
       ? fx.flexRanStandard
       : fx.flexRan;
+// A cost the gateway could not measure is held as pending, then recorded as
+// an upper bound (DeepSeek requests without usage).
 export const requestCost = (request: RequestLog) =>
   request.cost_status === "untracked" || request.billing_mode === "usage_only"
     ? t.notPriced
     : request.cost_status === "pending"
       ? t.costPending
-      : request.cost_status === "recorded"
-        ? money(request.cost_micros ?? 0, true)
-        : request.cost_micros !== undefined
-          ? money(request.cost_micros, true)
-          : t.emptyValue;
+      : request.cost_status === "bounded"
+        ? `${money(request.cost_micros ?? 0, true)} · ${ds.upperBound}`
+        : request.cost_status === "recorded"
+          ? money(request.cost_micros ?? 0, true)
+          : request.cost_micros !== undefined
+            ? money(request.cost_micros, true)
+            : t.emptyValue;
+// The API format a request used, from its path when it was recorded.
+function apiFormat(request: RequestLog, payload?: RequestPayload) {
+  const path = payload?.request.path ?? "";
+  if (path.startsWith("/anthropic/")) return path.endsWith("/count_tokens") ? ds.formatCountTokens : ds.formatMessages;
+  if (path.includes("/chat/completions")) return ds.formatChat;
+  if (path.includes("/responses")) return ds.formatResponses;
+  if (path.includes("/images/")) return ds.formatImages;
+  return request.provider === "anthropic" ? ds.apiAnthropic : ds.apiOpenAI;
+}
 
 export function RequestStatus({ request }: { request: RequestLog }) {
   return (
@@ -276,10 +293,23 @@ function OverviewPanel({
   payload?: RequestPayload;
   isOperator: boolean;
 }) {
+  const { state } = useConsole();
   const usage = request.usage;
   const tokens = (n: number) => (usage.known ? count(n) : c.unknownUsage);
   const totals = usageTokens(usage);
   const streamed = payload?.response.content_type?.includes("text/event-stream");
+  // DeepSeek serves the request when its model is a DeepSeek model; only
+  // DeepSeek requests carry a price period or replaced inputs.
+  const deepSeek =
+    isDeepSeekModel(state.models.find((model) => model.id === request.model)) ||
+    !!usage.price_period ||
+    !!usage.images_removed ||
+    !!usage.tools_removed;
+  // Operators see the host that served the request.
+  const credential = state.credentials?.find((item) => item.id === request.credential_id);
+  const endpoint = state.endpoints?.find((item) => item.id === credential?.endpoint_id);
+  const backup = backupVendors.find((item) => endpoint?.role === "backup" && item.id === endpoint.vendor);
+  const upstream = endpoint ? (backup ? `${b.requestBackup} · ${backup.name}` : `${vendorLabel(endpoint.provider)} · ${endpoint.name}`) : undefined;
   return (
     <>
       <div className="rp-request-summary">
@@ -303,19 +333,23 @@ function OverviewPanel({
               [t.requestID, request.id],
               [d.endpoint, payload ? `${payload.request.method} ${payload.request.path}` : undefined],
               [d.stream, payload ? (streamed ? t.yes : t.no) : undefined],
-              [t.provider, request.provider],
+              [ds.apiFormat, apiFormat(request, payload)],
+              [ds.servedByLabel, deepSeek ? ds.vendor : undefined],
               [t.status, request.status],
               [t.errorCode, request.error_code],
               [t.key, request.access_key_id],
               ...(isOperator
                 ? ([
                     [t.customerID, request.tenant_id],
+                    [ds.upstream, upstream],
                     [t.credential, request.credential_id],
+                    [ds.traceId, payload?.upstream_trace_id ? <code className="break-all">{payload.upstream_trace_id}</code> : undefined],
                   ] as [string, ReactNode][])
                 : []),
               [t.createdAt, timestamp(request.created_at)],
             ]}
           />
+          {deepSeek && <p className="rp-request-note">{ds.servedBy}</p>}
         </section>
         <section>
           <h3 className="rp-request-label">{d.usageFacts}</h3>
@@ -323,6 +357,9 @@ function OverviewPanel({
             rows={[
               [t.cachedTokens, tokens(usage.cached_tokens)],
               [t.cacheWriteTokens, tokens(usage.cache_write_tokens)],
+              ...(usage.reasoning_tokens ? ([[ds.reasoningTokens, tokens(usage.reasoning_tokens)]] as [string, ReactNode][]) : []),
+              ...(usage.images_removed ? ([[ds.imagesRemoved, count(usage.images_removed)]] as [string, ReactNode][]) : []),
+              ...(usage.tools_removed ? ([[ds.toolsRemoved, count(usage.tools_removed)]] as [string, ReactNode][]) : []),
               ...((usage.image_input_tokens || usage.image_output_tokens || usage.image_text_tokens)
                 ? ([
                     ...(usage.image_text_tokens ? [[im.imageTextTokens, tokens(usage.image_text_tokens)]] : []),
@@ -331,18 +368,33 @@ function OverviewPanel({
                   ] as [string, ReactNode][])
                 : []),
               ...(usage.web_search_calls
-                ? ([[d.webSearches, `${count(usage.web_search_calls)} · ${money(usage.web_search_micros ?? 0, true)}`]] as [string, ReactNode][])
+                ? ([[d.webSearches, usage.web_search_micros ? `${count(usage.web_search_calls)} · ${money(usage.web_search_micros, true)}` : count(usage.web_search_calls)]] as [string, ReactNode][])
                 : []),
               [t.usageKnown, usage.known ? t.yes : t.no],
               [t.modelBillingMode, request.billing_mode === "usage_only" ? t.modelUsageOnly : t.modelMetered],
               [fx.serviceTier, requestTier(request)],
+              ...(usage.price_period
+                ? ([[
+                    ds.pricePeriod,
+                    <Chip key="period" radius="sm" size="sm" variant="flat" color={usage.price_period === "off_peak" ? "success" : "default"}>
+                      {usage.price_period === "off_peak" ? ds.pricePeriodOffPeak : ds.pricePeriodPeak}
+                    </Chip>,
+                  ]] as [string, ReactNode][])
+                : []),
               ...(request.long_context ? ([[lc.priceTier, lc.longContextApplied]] as [string, ReactNode][]) : []),
               [t.held, money(request.reserved_micros, true)],
               ...(isOperator ? ([[t.cost, requestCost(request)]] as [string, ReactNode][]) : []),
+              ...(isOperator && usage.overrun_micros ? ([[ds.overrun, money(usage.overrun_micros, true)]] as [string, ReactNode][]) : []),
             ]}
           />
           {request.billing_mode === "usage_only" && (
             <p className="rp-request-note">{t.modelUsageOnlyHelp}</p>
+          )}
+          {isOperator && request.cost_status === "bounded" && (
+            <p className="rp-request-note">{usage.cost_basis === "content_review_bound" ? ds.costReviewBound : ds.costBounded}</p>
+          )}
+          {deepSeek && request.status === "failed" && request.charge_micros > 0 && (
+            <p className="rp-request-note">{ds.contentReviewCharge}</p>
           )}
         </section>
       </div>
