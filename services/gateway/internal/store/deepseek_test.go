@@ -972,6 +972,66 @@ func TestMySQLDeepSeekCostBoundingIsNotBlocked(t *testing.T) {
 	}
 }
 
+// A gateway rolled back to a release without DeepSeek (v0.1.33) recovers a
+// DeepSeek request it finds unsettled after 24 hours as any other: it
+// releases the customer hold and leaves the cost held in cost_pending. After
+// the upgrade the sweep still bounds that cost, once; a pending OpenAI cost
+// in the same state stays pending.
+func TestMySQLDeepSeekCostsLeftPendingByARollbackAreBounded(t *testing.T) {
+	d := newDeepSeekStore(t)
+	spent0, held0 := held(t, d.fixture, d.cred.ID)
+	wallet0 := d.wallet(t)
+	// v0.1.33's recoverRequest for a request with both holds active, run 25
+	// hours after the request started.
+	oldRecover := func(id string, reserved int64) {
+		t.Helper()
+		created := time.Now().UTC().Add(-30 * time.Hour)
+		for _, q := range []struct {
+			query string
+			args  []any
+		}{
+			{"UPDATE wallets SET held_micros=held_micros-? WHERE tenant_id=?", []any{reserved, d.user.TenantID}},
+			{"UPDATE requests SET status='usage_unavailable',phase='cost_pending',customer_hold_active=FALSE,charge_micros=0,error_code='reconciliation_expired',created_at=?,updated_at=? WHERE id=?", []any{created, created.Add(25 * time.Hour), id}},
+			{"UPDATE attempts SET status='pending_usage' WHERE request_id=?", []any{id}},
+		} {
+			if _, err := d.s.DB.ExecContext(d.ctx, q.query, q.args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	id := d.reserve(t, d.flash, 3000, 2001)
+	oldRecover(id, 3000)
+	openai := d.fixture.reservation(100, 50)
+	if err := d.s.Reserve(d.ctx, openai); err != nil {
+		t.Fatal(err)
+	}
+	oldRecover(openai.Request.ID, 100)
+	for i := 0; i < 2; i++ {
+		if err := d.s.Recover(d.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := d.row(t, id)
+	if r.phase != "settled" || r.costHeld || r.customerHeld || r.cost != 2001 || r.charge != 0 || r.usage.CostBasis != domain.CostBasisReservation || r.status != "usage_unavailable" || r.errorCode != "reconciliation_expired" {
+		t.Fatalf("rolled-back request %+v", r)
+	}
+	if a := d.attempts(t, id); !slices.Equal(a, []string{"cost_bounded:2001"}) {
+		t.Fatalf("attempts %v", a)
+	}
+	if got := requestFromSnapshot(t, d.fixture, id); got.CostStatus != "bounded" {
+		t.Fatalf("cost status %q", got.CostStatus)
+	}
+	if spent, holds := held(t, d.fixture, d.cred.ID); spent-spent0 != 2001 || holds != held0 {
+		t.Fatalf("credential spent %d held %d", spent-spent0, holds-held0)
+	}
+	if w := d.wallet(t); w.BalanceMicros != wallet0.BalanceMicros || w.HeldMicros != wallet0.HeldMicros {
+		t.Fatalf("wallet %+v, before %+v", w, wallet0)
+	}
+	if o := d.row(t, openai.Request.ID); o.phase != "cost_pending" || !o.costHeld || o.cost != 0 || o.usage.CostBasis != "" {
+		t.Fatalf("OpenAI request %+v", o)
+	}
+}
+
 // Operators see the official vendor, DeepSeek's calendar and the off-peak
 // verdict; customers see DeepSeek's selling rates and protocols, but no cost,
 // bound, overrun or trace ID.

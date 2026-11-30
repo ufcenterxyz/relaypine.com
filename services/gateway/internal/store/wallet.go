@@ -517,13 +517,15 @@ func (s *Store) CreditTx(ctx context.Context, tx *sql.Tx, tenantID string, amoun
 // reconciliation window. Unknown upstream costs remain held for operator
 // reconciliation; late trustworthy usage can settle those costs with Settle.
 // DeepSeek reports no late usage, so its unknown costs are then recorded as
-// upper bounds (boundDeepSeekCosts), even when a hold could not be released.
+// upper bounds (boundDeepSeekCosts), even when a hold could not be released,
+// and also those a rolled-back gateway left pending.
 func (s *Store) Recover(ctx context.Context) error {
 	cutoff := time.Now().UTC().Add(-24 * time.Hour)
 	released := s.releaseExpiredHolds(ctx, cutoff)
+	rephased := s.rephaseRolledBackDeepSeekCosts(ctx, cutoff)
 	bounded := s.boundDeepSeekCosts(ctx, cutoff)
-	if released != nil || bounded != nil {
-		return errors.Join(released, bounded)
+	if released != nil || rephased != nil || bounded != nil {
+		return errors.Join(released, rephased, bounded)
 	}
 	_, err := s.DB.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at<?", time.Now().UTC())
 	return err
@@ -560,6 +562,37 @@ func (s *Store) releaseExpiredHolds(ctx context.Context, cutoff time.Time) error
 		if err = s.recoverRequest(ctx, id, cutoff); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// deepSeekRephaseEvery paces rephaseRolledBackDeepSeekCosts.
+const deepSeekRephaseEvery = time.Hour
+
+// rephaseRolledBackDeepSeekCosts moves into cost_bounding the DeepSeek
+// requests that a gateway without DeepSeek support (v0.1.33, during a
+// rollback) recovered as any other request: customer hold released, cost
+// held in cost_pending. boundDeepSeekCosts then bounds their costs. This
+// release never leaves a DeepSeek request in cost_pending. The query reads
+// every cost_pending row older than the window, OpenAI and Anthropic costs
+// awaiting reconciliation included, so it runs on a gateway's first Recover
+// and then hourly, or on the next Recover while batches come back full.
+func (s *Store) rephaseRolledBackDeepSeekCosts(ctx context.Context, cutoff time.Time) error {
+	now := time.Now()
+	if last := s.deepSeekRephased.Load(); last != 0 && now.Sub(time.Unix(0, last)) < deepSeekRephaseEvery {
+		return nil
+	}
+	ids, err := s.requestIDs(ctx, "SELECT id FROM requests WHERE phase='cost_pending' AND created_at<? AND customer_hold_active=FALSE AND cost_hold_active=TRUE AND JSON_UNQUOTE(JSON_EXTRACT(price_snapshot,'$.provider'))=? ORDER BY created_at LIMIT 500", cutoff, domain.VendorDeepSeek)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err = s.DB.ExecContext(ctx, "UPDATE requests SET phase=?,updated_at=? WHERE id=? AND phase='cost_pending' AND customer_hold_active=FALSE AND cost_hold_active=TRUE", costBounding, time.Now().UTC(), id); err != nil {
+			return err
+		}
+	}
+	if len(ids) < 500 {
+		s.deepSeekRephased.Store(now.UnixNano())
 	}
 	return nil
 }

@@ -153,7 +153,13 @@ reservation as the cost, or half of it for a request that lay wholly in
 DeepSeek's off-peak period while off-peak prices are not suspended, writes
 `usage.cost_basis:"reservation_bound"`, and closes the attempt as
 `cost_bounded`; the request then reads `cost_status:"bounded"`. A row the sweep
-cannot book is logged and retried later without stopping the others. Customers
+cannot book is logged and retried later without stopping the others. A gateway
+rolled back to a release without DeepSeek (v0.1.33) recovers an unsettled
+DeepSeek request as any other, leaving its cost in `cost_pending`; this release
+never does, so `Recover` moves such rows to `cost_bounding` for the sweep. That
+query reads every `cost_pending` row older than 24 hours, so it runs on a
+gateway's first `Recover` and then hourly (sooner while it finds full batches
+of 500). Customers
 never see `cost_basis`, `overrun_micros` or a payload's `upstream_trace_id`.
 
 ## Image models and usage

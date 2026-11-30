@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -56,6 +57,10 @@ type Store struct {
 	payloadRetention time.Duration
 	objects          ObjectStore
 	uploads          payloadUploads
+	// deepSeekRephased is when Recover last looked for DeepSeek costs that a
+	// rolled-back gateway left pending, in Unix nanoseconds. It only paces
+	// that query; no money state depends on it.
+	deepSeekRephased atomic.Int64
 }
 
 func Open(ctx context.Context, dsn, masterKey string, config Config) (*Store, error) {
