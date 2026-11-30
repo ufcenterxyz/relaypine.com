@@ -431,7 +431,7 @@ func TestDiscoverDeepSeekReadsModelsAndBalance(t *testing.T) {
 		t.Fatalf("models %s", got)
 	}
 	d := result.Defaults
-	if d.Name != "DeepSeek official key" || d.QuotaGroup != "" || d.RPM != 10000 || d.TPM != 100000000 || d.MaxConcurrency != 20 || !d.Enabled || d.BudgetMicros != 0 || result.LimitsSource != "default" {
+	if d.Name != "DeepSeek official key" || d.QuotaGroup != "" || d.RPM != 10000 || d.TPM != 100000000 || d.MaxConcurrency != 10 || !d.Enabled || d.BudgetMicros != 0 || result.LimitsSource != "default" {
 		t.Fatalf("defaults %+v %s", d, result.LimitsSource)
 	}
 	if len(result.Warnings) != 1 || result.Warnings[0] != discoverDeepSeekLimits || len(result.Workspaces) != 0 || result.WorkspaceID != "" || result.OrganizationID != "" {
