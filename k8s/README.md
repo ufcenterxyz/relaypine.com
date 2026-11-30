@@ -101,7 +101,11 @@ must preserve it. Mutation Origin must match that same host. Cookies and OTP/ses
 scopes are separated per host; the public origin never receives operator data. Requests are limited
 to 2 MiB at ingress to match the relay; console JSON endpoints enforce 1 MiB in
 the application. Streaming buffering is disabled and proxy timeouts are 360
-seconds, above the gateway's five-minute request deadline.
+seconds, above the gateway's five-minute request deadline. nginx applies them
+between two reads or writes, not to a whole response, so longer requests (a
+streamed Flex request up to 15 minutes, a DeepSeek request up to 90) stay open:
+after every 15 seconds of silence the gateway writes an SSE keepalive, or a
+newline while a non-streamed DeepSeek reply is pending.
 
 Cloudflare must use **Full (Strict)** with the valid origin certificate. DNS-only
 mode may be used during the initial HTTP-01 certificate challenge. Never enable

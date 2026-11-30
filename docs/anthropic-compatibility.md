@@ -5,9 +5,9 @@ RelayPine 保留 Anthropic 的 Messages 和 SSE 协议。使用 Anthropic SDK，
 
 Anthropic SDK 的 `client.beta.messages` 会在路径后加 `?beta=true`：`POST
 /anthropic/v1/messages` 与 `/anthropic/v1/messages/count_tokens` 接受恰好为
-`beta=true` 的查询参数（不转发），其他查询参数仍返回 400。不带 `/v1` 的
-`/anthropic/messages`、`/anthropic/messages/count_tokens` 和 `/anthropic/models`
-按对应的 `/v1` 路径处理。
+`beta=true` 的查询参数（不转发），其他查询参数仍返回 400；`GET` 模型列表忽略
+查询参数。不带 `/v1` 的 `/anthropic/messages`、`/anthropic/messages/count_tokens`
+和 `/anthropic/models` 按对应的 `/v1` 路径处理，`?beta=true` 在前两者上同样接受。
 
 同一 base URL 也提供 DeepSeek 模型，由 DeepSeek 的 Anthropic 格式处理。DeepSeek
 模型的规则不同（beta 头、工作区、思考预留、缓存时长等），见

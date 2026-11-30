@@ -4,7 +4,7 @@
 
 ## 参考价格与模型启用
 
-批量导入先从官方公开价表匹配模型，默认以标准参考价同时设置售价和成本价，比例为 1:1：文本模型取标准文本价表；GPT Image 2 与 2.5 取图像价格段（“Images”，原名 “Image generation models”，两个标题都认，同时出现或重复出现时不导入图像价格）的 Standard 表（文本输入、缓存文本输入、图像输入、图像输出，文本输出为 0），带日期的快照沿用对应模型的价格。长 prompt 的加价一并导入（见下文“长上下文价格”）。DeepSeek 模型取 DeepSeek 价格页（`https://api-docs.deepseek.com/quick_start/pricing.md`）的美元价：高峰价作为标准售价和成本价，空闲价另存为 `off_peak`（见下文“DeepSeek 计费”）。模型列表 API 本身不返回单价。每次匹配保留来源与检查时间；管理员使用“更新参考价格”先预览差异，再选中应用。版本变化会阻止覆盖并要求重新预览。
+批量导入先从官方公开价表匹配模型，默认以标准参考价同时设置售价和成本价，比例为 1:1：文本模型取标准文本价表；GPT Image 2 与 2.5 取图像价格段（“Images”，原名 “Image generation models”，两个标题都认，同时出现或重复出现时不导入图像价格）的 Standard 表（文本输入、缓存文本输入、图像输入、图像输出，文本输出为 0），带日期的快照沿用对应模型的价格。长 prompt 的加价一并导入（见下文“长上下文价格”）。DeepSeek 模型取 DeepSeek 价格页（`https://api-docs.deepseek.com/quick_start/pricing.md`）的美元价：高峰价作为标准售价和成本价，空闲价另存为 `off_peak`（见下文“DeepSeek 计费”）；价格页上的上下文窗口（1M，即 1,048,576）和最大输出（384K，即 393,216）只会调高模型自身的 `context_window` 与 `output_limit`，不会调低。模型列表 API 本身不返回单价。每次匹配保留来源与检查时间；管理员使用“更新参考价格”先预览差异，再选中应用。版本变化会阻止覆盖并要求重新预览。
 
 官方参考价仅适用于对应官方上游，不代表第三方服务、账号折扣或合同价格。第三方 host 需要显式配置自己的销售和成本价格。无法精确匹配的型号不能当作免费，保持禁用等待配置。启用的模型要求 `metered` 以及正数输入/输出售价和成本价；图像模型改为要求正数的文本输入、图像输入和图像输出售价与成本价，文本输出可以为 0。图像模型的类型由上游模型 ID 自动判断，不能手工指定。
 
@@ -113,10 +113,10 @@ Responses 的 `web_search` 工具（含 `web_search_preview` 和带日期的版�
 完整行为见 [DeepSeek 接入说明](deepseek-compatibility.md)，这里列出计费规则。
 
 - **用量对应**：未命中缓存的输入按输入价；`prompt_tokens_details.cached_tokens`（没有时用 `prompt_cache_hit_tokens`）和 `cache_read_input_tokens` 按命中缓存价；`cache_creation_input_tokens` 按未命中缓存价；输出（含推理 Token，记为 `usage.reasoning_tokens` 供查看）按输出价。参考价的缓存写入价等于输入价，不会免费。
-- **计价时段**：请求从网关收到它之前一分钟到计价之后一分钟都不在高峰时段（周一至周五 UTC 01:00–04:00、06:00–10:00，两端都算，中国法定节假日除外）时按 `off_peak` 价结算，否则按标准价（即高峰价）。周末全天为空闲时段，调休上班日也一样；节假日期间不属于法定节假日的工作日调休放假日按高峰日计价；没有核实数据的年份，其农历节假日按高峰日计价。`usage.price_period` 记录 `peak` 或 `off_peak`，账本说明为 “API usage settlement at DeepSeek peak rates” 或 “… off-peak rates”。网关核对价格页发现空闲价不再一致时，暂停空闲价，全部按高峰价结算。
+- **计价时段**：请求从网关收到它之前一分钟到计价之后一分钟都不在高峰时段（周一至周五 UTC 01:00–04:00、06:00–10:00，两端都算，中国法定节假日除外）时按 `off_peak` 价结算，否则按标准价（即高峰价）。周末全天为空闲时段，调休上班日也一样；节假日期间不属于法定节假日的工作日调休放假日按高峰日计价；没有核实数据的年份，其农历节假日按高峰日计价。`usage.price_period` 记录 `peak` 或 `off_peak`，账本说明为 “API usage settlement at DeepSeek peak rates” 或 “… off-peak rates”。网关在启动 2 分钟后及之后每 6 小时核对价格页，发现空闲价不再一致时暂停空闲价，全部按高峰价结算，之后核对一致时自动恢复。
 - **预留**：输入上界加输出上限按高峰价预留，二者之和不超过上下文窗口（`context_window` 与 1,048,576 中的较大值），先填满单价高的一侧；`context_window` 为空（0）的模型不受此限制，按完整的输入上界和输出上限预留。未写输出上限时按思考模式取 8,192 / 65,536 / 131,072；Messages 未关闭思考时按 DeepSeek 输出上限（至少 393,216）预留，因为 DeepSeek 可能调高 `max_tokens`。空闲价不高于高峰价，所以预留能覆盖任一时段。
 - **超出预留**：客户扣款不超过预留，上游成本完整记录，超出部分记入 `usage.overrun_micros`（仅管理员可见，正常为 0）。
-- **零成本与上限值**：DeepSeek 以 400、404、409、413、415、422 拒绝的请求上游成本为零；count_tokens 不收费，成本记为零。内容审核拒绝（400 且消息含 `Content Exists Risk`）时，上游成本按输入上界乘以命中缓存成本价记录，客户按同一上界乘以命中缓存售价扣费（不超过预留），`usage.cost_basis` 为 `content_review_bound`；同一租户 10 分钟内超过 20 次时，DeepSeek 模型请求在预留前返回 429 `content_review_limited`。
+- **零成本与上限值**：DeepSeek 以 400、404、409、413、415、422 拒绝的请求上游成本为零；count_tokens 不收费，成本记为零。内容审核拒绝（400 且消息含 `Content Exists Risk`）时，上游成本按输入上界（不超过预留使用的上下文窗口；`context_window` 为 0 的 DeepSeek 模型不受此限制）乘以该时段的命中缓存成本价记录，客户按同一上界乘以命中缓存售价扣费（不超过预留），`usage.cost_basis` 为 `content_review_bound`；同一工作空间在从第一次拒绝起算的 10 分钟内超过 20 次时，直到该窗口结束，DeepSeek 模型请求在预留前返回 429 `content_review_limited`，`Retry-After` 为窗口剩余秒数。
 - **没有用量的请求**：客户预留立即释放、不扣费（账本说明 “No verifiable DeepSeek usage; no customer charge”），上游成本预留保留，显示为 `cost_status:"pending"`；24 小时后对账任务按上游预留记录成本（整个请求都在空闲时段且空闲价未暂停时记一半），`usage.cost_basis` 为 `reservation_bound`，`cost_status` 为 `bounded`。这是上限值，可能高于 DeepSeek 实际扣费。
 - **手动定价**：修改费率会去掉 DeepSeek 参考价和空闲价，此后售价和成本全天按填写的价格计算；成本价应填写对高峰价和空闲价的综合估算。
 
