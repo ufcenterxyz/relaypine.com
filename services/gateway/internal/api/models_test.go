@@ -78,3 +78,54 @@ func TestImageModelInputDerivesKindAndRates(t *testing.T) {
 		t.Fatalf("client kind or image rate kept on a text model: %+v %+v", problem, text)
 	}
 }
+
+// DeepSeek models may hold up to their effective output limit, 393,216 or a
+// raised output limit; other models keep 65,536 and none of DeepSeek's fields.
+func TestAdminDeepSeekModelInputBounds(t *testing.T) {
+	base := domain.Model{ID: "flash", Name: "DeepSeek Flash", Provider: "deepseek", UpstreamModel: "deepseek-flash", MaxOutputTokens: 393216}
+	m := base
+	if problem := validateModelInput(&m); problem != nil {
+		t.Fatalf("DeepSeek model at 393,216: %+v", problem)
+	}
+	for name, tc := range map[string]struct {
+		change  func(*domain.Model)
+		code    string
+		message string
+	}{
+		"above the limit":  {func(m *domain.Model) { m.MaxOutputTokens = 393217 }, "invalid_model", "Enter a model ID, provider and an output cap between 1 and 393,216."},
+		"zero cap":         {func(m *domain.Model) { m.MaxOutputTokens = 0 }, "invalid_model", "Enter a model ID, provider and an output cap between 1 and 393,216."},
+		"above raised":     {func(m *domain.Model) { m.OutputLimit, m.MaxOutputTokens = 1000000, 1000001 }, "invalid_model", "Enter a model ID, provider and an output cap between 1 and 1,000,000."},
+		"limit too large":  {func(m *domain.Model) { m.OutputLimit = 1000001 }, "invalid_model", "Enter an upstream output limit between 0 and 1,000,000 tokens."},
+		"other upstream":   {func(m *domain.Model) { m.UpstreamModel = "gpt-5" }, "invalid_model", "DeepSeek models need an upstream model ID that starts with deepseek-."},
+		"vendor name":      {func(m *domain.Model) { m.Name = "ChatGPT clone" }, "model_vendor_name_mismatch", "A model ID must not name another vendor's model."},
+		"long context":     {func(m *domain.Model) { m.LongContext = &domain.LongContext{AboveInputTokens: 1} }, "invalid_price", "DeepSeek models have no long context price."},
+		"repeated input":   {func(m *domain.Model) { m.InputModalities = []string{"image", "image"} }, "invalid_model", "Input modalities can be text and image, each once."},
+		"thinking enabled": {func(m *domain.Model) { m.DefaultThinking = "enabled" }, "invalid_model", `Set the default thinking mode to "disabled", or leave it empty.`},
+	} {
+		m := base
+		tc.change(&m)
+		if problem := validateModelInput(&m); problem == nil || problem.Code != tc.code || problem.Message != tc.message {
+			t.Fatalf("%s: %+v", name, problem)
+		}
+	}
+	raised := base
+	raised.OutputLimit, raised.MaxOutputTokens, raised.ContextWindow, raised.InputModalities, raised.DefaultThinking = 1000000, 1000000, 2000000, []string{"text", "image"}, "disabled"
+	if problem := validateModelInput(&raised); problem != nil {
+		t.Fatalf("raised DeepSeek limits: %+v", problem)
+	}
+	for _, change := range []func(*domain.Model){
+		func(m *domain.Model) { m.OutputLimit = 1 },
+		func(m *domain.Model) { m.ContextWindow = 1 },
+		func(m *domain.Model) { m.InputModalities = []string{"text"} },
+		func(m *domain.Model) { m.DefaultThinking = "disabled" },
+	} {
+		m := domain.Model{ID: "gpt", Name: "GPT", Provider: "openai", UpstreamModel: "gpt-5", MaxOutputTokens: 100}
+		change(&m)
+		if problem := validateModelInput(&m); problem == nil || problem.Code != "invalid_model" {
+			t.Fatalf("OpenAI model with a DeepSeek field: %+v", m)
+		}
+	}
+	if got := formatTokens(393216); got != "393,216" {
+		t.Fatalf("formatTokens %q", got)
+	}
+}

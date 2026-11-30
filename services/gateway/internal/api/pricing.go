@@ -85,6 +85,8 @@ func (s *Server) previewModelPrices(w http.ResponseWriter, r *http.Request) {
 			m.ImageInputRate, m.ImageOutputRate, m.CostImageInputRate, m.CostImageOutputRate = 0, 0, 0, 0
 			m.LongContext = nil
 			m.Flex = nil
+			m.OffPeak = nil
+			m.Protocols = nil
 			draft := *m
 			draft.Enabled = false
 			if problem := validateModelInput(&draft); problem != nil {

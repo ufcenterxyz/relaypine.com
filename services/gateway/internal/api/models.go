@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"relaypine.com/gateway/internal/domain"
 	"relaypine.com/gateway/internal/store"
@@ -19,8 +20,17 @@ type modelInputProblem struct {
 func validateModelInput(m *domain.Model) *modelInputProblem {
 	m.BillingMode = m.EffectiveBillingMode()
 	m.Kind = domain.ModelKindFor(m.Provider, m.UpstreamModel)
-	if !nameOK(m.ID) || len(m.ID) > 64 || !nameOK(m.Name) || !validProvider(m.Provider) || !nameOK(m.UpstreamModel) || m.MaxOutputTokens < 1 || m.MaxOutputTokens > 65536 {
+	if !nameOK(m.ID) || len(m.ID) > 64 || !nameOK(m.Name) || !validProvider(m.Provider) || !nameOK(m.UpstreamModel) {
 		return &modelInputProblem{"invalid_model", "Enter a model ID, provider and output cap between 1 and 65,536."}
+	}
+	if m.IsDeepSeek() {
+		if problem := validateDeepSeekModelInput(m); problem != nil {
+			return problem
+		}
+	} else if m.MaxOutputTokens < 1 || m.MaxOutputTokens > 65536 {
+		return &modelInputProblem{"invalid_model", "Enter a model ID, provider and output cap between 1 and 65,536."}
+	} else if m.OutputLimit != 0 || m.ContextWindow != 0 || len(m.InputModalities) != 0 || m.DefaultThinking != "" {
+		return &modelInputProblem{"invalid_model", "Only DeepSeek models have an upstream output limit, a context window, input modalities or a default thinking mode."}
 	}
 	if m.BillingMode != domain.BillingMetered && m.BillingMode != domain.BillingUsageOnly {
 		return &modelInputProblem{"invalid_billing_mode", "Choose metered or usage-only billing for this model."}
@@ -54,6 +64,52 @@ func validateModelInput(m *domain.Model) *modelInputProblem {
 	return nil
 }
 
+// validateDeepSeekModelInput checks the rules of DeepSeek models: a
+// deepseek-* upstream ID, an ID and name that do not name another vendor's
+// model, DeepSeek's limits, an output cap up to the model's effective output
+// limit (at least 393,216), and no long context price, which DeepSeek does not
+// publish.
+func validateDeepSeekModelInput(m *domain.Model) *modelInputProblem {
+	if !domain.DeepSeekModelID(m.UpstreamModel) {
+		return &modelInputProblem{"invalid_model", "DeepSeek models need an upstream model ID that starts with deepseek-."}
+	}
+	if domain.VendorNamedID(m.ID) || domain.VendorNamedID(m.Name) {
+		return &modelInputProblem{"model_vendor_name_mismatch", "A model ID must not name another vendor's model."}
+	}
+	if m.OutputLimit < 0 || m.OutputLimit > 1000000 {
+		return &modelInputProblem{"invalid_model", "Enter an upstream output limit between 0 and 1,000,000 tokens."}
+	}
+	if m.ContextWindow < 0 || m.ContextWindow > 100000000 {
+		return &modelInputProblem{"invalid_model", "Enter a context window between 0 and 100,000,000 tokens."}
+	}
+	seen := map[string]bool{}
+	for _, v := range m.InputModalities {
+		if v != "text" && v != "image" || seen[v] {
+			return &modelInputProblem{"invalid_model", "Input modalities can be text and image, each once."}
+		}
+		seen[v] = true
+	}
+	if domain.CheckDefaultThinking(*m) != nil {
+		return &modelInputProblem{"invalid_model", `Set the default thinking mode to "disabled", or leave it empty.`}
+	}
+	if limit := m.EffectiveOutputLimit(); m.MaxOutputTokens < 1 || m.MaxOutputTokens > limit {
+		return &modelInputProblem{"invalid_model", "Enter a model ID, provider and an output cap between 1 and " + formatTokens(limit) + "."}
+	}
+	if m.LongContext != nil {
+		return &modelInputProblem{"invalid_price", "DeepSeek models have no long context price."}
+	}
+	return nil
+}
+
+// formatTokens writes a token count with thousands separators.
+func formatTokens(n int) string {
+	digits := strconv.Itoa(n)
+	for i := len(digits) - 3; i > 0; i -= 3 {
+		digits = digits[:i] + "," + digits[i:]
+	}
+	return digits
+}
+
 // The console dispatcher enforces an authenticated administrator, exact Origin,
 // and POST before reaching this route. Imports never update existing models.
 func (s *Server) importModels(w http.ResponseWriter, r *http.Request) {
@@ -75,12 +131,14 @@ func (s *Server) importModels(w http.ResponseWriter, r *http.Request) {
 		input.Models = models
 	} else {
 		// Only explicit manual rates can bypass reference lookup; never trust client
-		// claims about an official source or enable an unpriced model. A Flex
-		// price is official only with its reference.
+		// claims about an official source or enable an unpriced model. Flex and
+		// off-peak prices are official only with their reference.
 		for i := range input.Models {
 			input.Models[i].PricingReference = nil
 			input.Models[i].PricingNote = ""
 			input.Models[i].Flex = nil
+			input.Models[i].OffPeak = nil
+			input.Models[i].Protocols = nil
 		}
 	}
 	if len(input.Models) == 0 || len(input.Models) > store.MaxModelImportItems {

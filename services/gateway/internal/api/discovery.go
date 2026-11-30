@@ -61,7 +61,11 @@ func (s *Server) discoverCredential(w http.ResponseWriter, r *http.Request, user
 		}
 		return
 	}
-	result, err := relay.DiscoverCredential(r.Context(), endpoint, credential, proxyURL, s.AllowPrivate)
+	discover := s.discoverFunc
+	if discover == nil {
+		discover = relay.DiscoverCredential
+	}
+	result, err := discover(r.Context(), endpoint, credential, proxyURL, s.AllowPrivate)
 	if err != nil {
 		var problem *relay.DiscoveryError
 		if errors.As(err, &problem) {

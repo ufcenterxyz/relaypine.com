@@ -19,28 +19,33 @@ type credentialInput struct {
 	EnabledValue     *bool  `json:"enabled"`
 }
 
-func (s *Server) credentialValues(ctx context.Context, input credentialInput) (domain.Credential, error) {
+// credentialValues resolves a credential save against its endpoint, which it
+// returns. A new key gets its endpoint's local defaults. A DeepSeek key gets
+// no quota group: keys of one DeepSeek account share its balance and
+// concurrency, and only the operator knows which keys those are, so the group
+// is never filled in automatically.
+func (s *Server) credentialValues(ctx context.Context, input credentialInput) (domain.Credential, domain.Endpoint, error) {
 	c := input.Credential
+	endpoints, err := s.Store.ListEndpoints(ctx)
+	if err != nil {
+		return c, domain.Endpoint{}, err
+	}
+	var endpoint domain.Endpoint
+	for _, e := range endpoints {
+		if e.ID == c.EndpointID {
+			endpoint = e
+			break
+		}
+	}
+	if endpoint.ID == "" {
+		return c, endpoint, store.ErrNotFound
+	}
 	if c.ID == "" {
-		endpoints, err := s.Store.ListEndpoints(ctx)
-		if err != nil {
-			return c, err
-		}
-		var endpoint domain.Endpoint
-		for _, e := range endpoints {
-			if e.ID == c.EndpointID {
-				endpoint = e
-				break
-			}
-		}
-		if endpoint.ID == "" {
-			return c, store.ErrNotFound
-		}
 		defaults := domain.DefaultCredential(endpoint)
 		if strings.TrimSpace(c.Name) == "" {
 			c.Name = defaults.Name
 		}
-		if strings.TrimSpace(c.QuotaGroup) == "" {
+		if strings.TrimSpace(c.QuotaGroup) == "" && endpoint.Provider != domain.VendorDeepSeek {
 			c.QuotaGroup = defaults.QuotaGroup
 		}
 		c.RPM, c.TPM, c.MaxConcurrency, c.Enabled = defaults.RPM, defaults.TPM, defaults.MaxConcurrency, defaults.Enabled
@@ -61,5 +66,5 @@ func (s *Server) credentialValues(ctx context.Context, input credentialInput) (d
 	c.Name = strings.TrimSpace(c.Name)
 	c.QuotaGroup = strings.TrimSpace(c.QuotaGroup)
 	c.WorkspaceID = strings.TrimSpace(c.WorkspaceID)
-	return c, nil
+	return c, endpoint, nil
 }

@@ -28,7 +28,11 @@ type Server struct {
 	// BackupBalanceFetcher replaces vendor balance reads in tests.
 	BackupBalanceFetcher func(ctx context.Context, vendor, secret, managementKey, proxyURL string) relay.BackupBalance
 	// BackupChecker replaces vendor key checks in tests.
-	BackupChecker        func(ctx context.Context, vendor, secret, managementKey, proxyURL string, models []domain.Model) (relay.BackupCheck, error)
+	BackupChecker func(ctx context.Context, vendor, secret, managementKey, proxyURL string, models []domain.Model) (relay.BackupCheck, error)
+	// discoverFunc and deepSeekBalanceFunc replace upstream key discovery and
+	// DeepSeek balance reads in this package's tests; nil uses the relay's.
+	discoverFunc         func(ctx context.Context, endpoint domain.Endpoint, credential domain.Credential, proxyURL string, allowPrivate bool) (relay.DiscoveryResult, error)
+	deepSeekBalanceFunc  func(ctx context.Context, secret, proxyURL string, allowPrivate bool) (relay.UpstreamBalance, error)
 	Store                *store.Store
 	Redis                *redis.Client
 	Relay                http.Handler
@@ -110,6 +114,14 @@ func (s *Server) report(w http.ResponseWriter, err error) {
 		fail(w, 400, "backup_managed", "OpenRouter and ZenMux backups are managed in the Backup routes section of Upstreams.")
 	case errors.Is(err, store.ErrWorkspaceProviderMismatch):
 		fail(w, 400, "workspace_provider_mismatch", "Workspace IDs are supported only for Anthropic endpoints. Clear the workspace ID or choose an Anthropic endpoint.")
+	case errors.Is(err, store.ErrDeepSeekPreset):
+		fail(w, 400, "deepseek_host_requires_preset", "DeepSeek's official API is configured through the DeepSeek official host. Keep this host disabled and add your key to DeepSeek official instead.")
+	case errors.Is(err, store.ErrEndpointProviderLocked):
+		fail(w, 409, "endpoint_provider_locked", "A saved host's provider cannot change. Add a new host and enter its keys there.")
+	case errors.Is(err, store.ErrStoredKeyEndpointMismatch):
+		fail(w, 400, "stored_key_endpoint_mismatch", "To move this key to another host, enter its API key again. A saved key is used only with the host it was saved for.")
+	case errors.Is(err, store.ErrModelVendorName):
+		fail(w, 400, "model_vendor_name_mismatch", "A model ID must not name another vendor's model.")
 	default:
 		fail(w, 400, "invalid_request", "The request could not be completed. Check the values and try again.")
 	}
@@ -254,8 +266,10 @@ func (s *Server) console(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "not_found", "API route not found.")
 	}
 }
-func validProvider(p string) bool { return p == "openai" || p == "anthropic" }
-func nameOK(s string) bool        { return strings.TrimSpace(s) != "" && len(s) <= 120 }
+func validProvider(p string) bool {
+	return p == "openai" || p == "anthropic" || p == domain.VendorDeepSeek
+}
+func nameOK(s string) bool { return strings.TrimSpace(s) != "" && len(s) <= 120 }
 func (s *Server) admin(w http.ResponseWriter, r *http.Request, user domain.User, path string) {
 	ctx := r.Context()
 	switch path {
@@ -264,6 +278,12 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, user domain.User,
 		if read(r, &v) != nil || !nameOK(v.Name) || !validProvider(v.Provider) || len(v.Models) > 200 {
 			fail(w, 400, "invalid_endpoint", "Enter a name, provider and supported models.")
 			return
+		}
+		// The official vendor is computed, never accepted. A DeepSeek
+		// endpoint is a vendor preset at DeepSeek's fixed address.
+		v.Official = ""
+		if v.Provider == domain.VendorDeepSeek {
+			v.BaseURL, v.AuthMode = domain.DeepSeekOpenAIBase, "bearer"
 		}
 		if v.BaseURL == "" {
 			if v.Provider == "openai" {
@@ -292,9 +312,12 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, user domain.User,
 			s.report(w, e)
 			return
 		}
+		value.Official = value.OfficialVendor()
 		write(w, 200, value)
 	case "/api/admin/credentials/discover":
 		s.discoverCredential(w, r, user)
+	case "/api/admin/credentials/balances":
+		s.credentialBalances(w, r, user)
 	case "/api/admin/backups":
 		s.saveBackup(w, r)
 	case "/api/admin/backups/check":
@@ -307,12 +330,15 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, user domain.User,
 			fail(w, 400, "invalid_credential", "Choose an endpoint and enter a valid API key.")
 			return
 		}
-		v, err := s.credentialValues(ctx, input)
+		v, endpoint, err := s.credentialValues(ctx, input)
 		if err != nil {
 			s.report(w, err)
 			return
 		}
-		if !nameOK(v.Name) || v.RPM < 1 || v.RPM > 100000 || v.TPM < 1 || v.TPM > 100000000 || v.MaxConcurrency < 1 || v.MaxConcurrency > 1000 || v.BudgetMicros < 0 || v.BudgetMicros > 1000000000000 || v.Priority < 0 || v.Priority > 1000 || !nameOK(v.QuotaGroup) {
+		// Only the operator knows which DeepSeek keys share an account, so
+		// a DeepSeek key may have no quota group, and then no group bucket.
+		groupOK := nameOK(v.QuotaGroup) || v.QuotaGroup == "" && endpoint.Provider == domain.VendorDeepSeek
+		if !nameOK(v.Name) || v.RPM < 1 || v.RPM > 100000 || v.TPM < 1 || v.TPM > 100000000 || v.MaxConcurrency < 1 || v.MaxConcurrency > 1000 || v.BudgetMicros < 0 || v.BudgetMicros > 1000000000000 || v.Priority < 0 || v.Priority > 1000 || !groupOK {
 			fail(w, 400, "invalid_credential", "Enter a name, endpoint, quota group and valid capacity limits.")
 			return
 		}
@@ -321,6 +347,10 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, user domain.User,
 			return
 		}
 		value, e := s.Store.SaveCredential(ctx, v)
+		if s.Redis != nil && value.ID != "" {
+			// A new key, proxy or endpoint changes what its balance shows.
+			_ = s.Redis.Del(context.Background(), deepSeekBalanceKey(value.ID)).Err()
+		}
 		if e != nil {
 			s.report(w, e)
 			return
@@ -370,10 +400,13 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, user domain.User,
 			ManualPricing bool `json:"manual_pricing"`
 		}
 		if read(r, &input) != nil {
-			fail(w, 400, "invalid_model", "Enter a model ID, provider and output cap between 1 and 65,536.")
+			fail(w, 400, "invalid_model", "Enter a model ID, provider and a valid output cap.")
 			return
 		}
 		v := input.Model
+		// An off-peak price comes only with DeepSeek's reference, and the
+		// protocols are computed: neither is taken from a client.
+		v.OffPeak, v.Protocols = nil, nil
 		if problem := validateModelInput(&v); problem != nil {
 			fail(w, 400, problem.Code, problem.Message)
 			return
@@ -391,6 +424,7 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, user domain.User,
 			s.report(w, e)
 			return
 		}
+		value.Protocols = value.ProtocolsServed()
 		write(w, 200, value)
 	case "/api/admin/routing":
 		var v domain.RouteConfig
