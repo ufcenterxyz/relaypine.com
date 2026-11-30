@@ -706,3 +706,48 @@ func TestDeepSeekResponsesAreNotBound(t *testing.T) {
 		t.Fatal("retrieval reached DeepSeek or reserved")
 	}
 }
+
+// A DeepSeek reply cut short is told apart by its cause: the gateway's
+// deadline, a client that left, a stalled stream, or the upstream itself.
+func TestDeepSeekCutClassification(t *testing.T) {
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+	gone, cancelGone := context.WithCancel(context.Background())
+	cancelGone()
+	fired := watchStall(time.Millisecond, func(error) {})
+	time.Sleep(20 * time.Millisecond)
+	for _, tc := range []struct {
+		ctx          context.Context
+		stall        *stallWatch
+		status, code string
+	}{
+		{expired, nil, "failed", "gateway_deadline"},
+		{gone, nil, "canceled", "client_disconnected"},
+		{context.Background(), fired, "failed", "upstream_stalled"},
+		{context.Background(), nil, "failed", "invalid_response"},
+	} {
+		r := httptest.NewRequest("POST", "/openai/v1/chat/completions", nil).WithContext(tc.ctx)
+		if status, code := deepseekCut(r, tc.stall, "invalid_response"); status != tc.status || code != tc.code {
+			t.Errorf("got %s/%s, want %s/%s", status, code, tc.status, tc.code)
+		}
+	}
+	// A reply whose body the deadline cut is answered with the time limit.
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(200)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer upstream.Close()
+	h, f, _ := deepseekFixture(t, nil)
+	h.target = func(domain.Endpoint, string) (string, string) { return upstream.URL, "bearer" }
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	w := httptest.NewRecorder()
+	p := plan{provider: "openai", path: "/v1/chat/completions", model: f.models[0], key: f.key, body: []byte(`{}`), deepseekBody: true}
+	r := httptest.NewRequest("POST", "/openai/v1/chat/completions", nil).WithContext(ctx)
+	result := h.forward(w, r, p, candidate{credential: f.credentials[0], endpoint: f.endpoints[0], deepseek: true, base: upstream.URL, authMode: "bearer", model: dsFlash})
+	if s := result.settlement; s.Status != "failed" || s.ErrorCode != "gateway_deadline" || s.Usage.Known || !strings.Contains(w.Body.String(), deepseekDeadlineMessage) {
+		t.Fatalf("settlement %+v, client received %d %s", s, w.Code, w.Body)
+	}
+}

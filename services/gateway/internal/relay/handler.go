@@ -1236,6 +1236,10 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 		}
 		if c.deepseek && settlement.Status == "failed" {
 			settlement.Status, settlement.ErrorCode = deepseekCut(r, stall, settlement.ErrorCode)
+			if settlement.ErrorCode == "gateway_deadline" {
+				fail(w, 503, "upstream_timeout", deepseekDeadlineMessage)
+				return
+			}
 		}
 		fail(w, 502, "upstream_error", "Upstream connection failed")
 		return
@@ -1339,10 +1343,16 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 	if err != nil || int64(len(body)) > limit {
 		settlement.Status = "failed"
 		settlement.ErrorCode = "invalid_response"
+		rejected()
 		if c.deepseek && err != nil {
 			settlement.Status, settlement.ErrorCode = deepseekCut(r, nil, settlement.ErrorCode)
+			if settlement.ErrorCode == "gateway_deadline" {
+				// After a keep-alive beat this reaches the client as a JSON
+				// error body with HTTP 200.
+				fail(w, 503, "upstream_timeout", deepseekDeadlineMessage)
+				return
+			}
 		}
-		rejected()
 		fail(w, 502, "upstream_error", "Unable to read bounded upstream response")
 		return
 	}
