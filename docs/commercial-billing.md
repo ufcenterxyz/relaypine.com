@@ -40,7 +40,7 @@
 
 发出请求前保守预留客户额度和上游预算；Redis 原子脚本控制速率、共享组与并发。收到可信用量后，在 MySQL 事务内按请求快照幂等结算，扣减余额、写入费用账本并释放多余预留。客户扣款不超过该请求预留。
 
-平台或上游失败不扣客户费用，已发生或未知的上游成本仍保留核对。客户端取消但最终用量已确认时，按实际用量结算。未知用量的客户预留最多保留 24 小时；超时释放后，晚到证据只调整上游成本，不追扣已终结请求。
+平台或上游失败不扣客户费用，已发生或未知的上游成本仍保留核对；DeepSeek 例外：内容审核拒绝按命中缓存价扣费，没有用量的请求不扣客户费用、上游成本在 24 小时后按上限值记录，见下文“DeepSeek 计费”。客户端取消但最终用量已确认时，按实际用量结算。未知用量的客户预留最多保留 24 小时；超时释放后，晚到证据只调整上游成本，不追扣已终结请求。
 
 除 Flex 外，请求一律按标准服务等级发送（DeepSeek 的 Chat 与 Responses 为 `service_tier:"default"`，Messages 为 `"standard_only"`，DeepSeek 没有 Flex 等级）；缓存条件和输出上限继续执行，未支持的额外收费能力（如 priority / fast 等级）仍被拒绝。响应开始发送后不会自动换 Key 重放生成。
 
@@ -82,9 +82,9 @@ Chat Completions 接受 user 消息中的 `image_url`，Responses 接受 user �
 
 该上界同样用于金额预留和长上下文计价判断，TPM 准入只取其中的图片上界。OpenAI 把图片 Token 计入回复中的输入 Token，按模型输入价计费，因此最终按回复中的用量精确结算。默认 `auto` 在最新模型上等于原图分辨率，单张预留较大；需要一次发送多张图片时建议指定 `detail: "high"` 或 `"low"`。
 
-TPM 准入与金额预留使用不同的估算。金额预留用保守上界（文本按请求体字节数的 2 倍加 4,096）；TPM 准入用贴近实际的估算：文本约每 4 字节 1 个 Token（与 OpenAI 自己限流的估算方式相同），加上同样的图片上界、续接回复的输入和输出上限；Images API 请求使用其最坏情况 Token 上界。请求未写输出上限时，网关按模型配置的输出上限补上（Chat Completions 为 `max_completion_tokens`，发往备用通道为 `max_tokens`；Responses 为 `max_output_tokens`；Messages 为 `max_tokens`），该上限同时用于金额预留和 TPM 估算。
+TPM 准入与金额预留使用不同的估算。金额预留用保守上界（文本按请求体字节数的 2 倍加 4,096）；TPM 准入用贴近实际的估算：文本约每 4 字节 1 个 Token（与 OpenAI 自己限流的估算方式相同），加上同样的图片上界、续接回复的输入和输出上限；Images API 请求使用其最坏情况 Token 上界。请求未写输出上限时，网关按模型配置的输出上限补上（Chat Completions 为 `max_completion_tokens`，发往备用通道为 `max_tokens`；Responses 为 `max_output_tokens`；Messages 为 `max_tokens`），该上限同时用于金额预留和 TPM 估算。DeepSeek 模型例外：未写输出上限时按思考模式补上 8,192 / 65,536 / 131,072（不超过模型配置的输出上限），Chat Completions 一律以 `max_tokens` 发送；Messages 未关闭思考时的金额预留见下文“DeepSeek 计费”。
 
-某分钟的计数低于 TPM 时就放行请求，因此单个估算超过限额的大请求在空闲的 Key 上也能执行，之后的请求等到下一分钟或前面的请求结算。请求结算后，租户、访问 Key、上游 Key 和额度组在该分钟的计数改为实际用量：OpenAI 请求为输入（含缓存读写）加输出，Images API 请求另含图像 Token；图像工具的 Token 属于图像模型，不计入。Anthropic 请求按其输入限额（ITPM）的口径计数：未缓存输入加缓存写入，缓存读取只在 Claude Haiku 3.5 上计入；准入时不加 `max_tokens`，输出由 Anthropic 的输出限额（OTPM）自行约束。因此 Anthropic Key 的 TPM 应填 ITPM，Key 发现也按输入限额设置 TPM。DeepSeek 模型在两种格式下都计入输入、缓存读取、缓存写入和输出，准入时都加上输出上限。拒绝了该请求的通道、或金额预留失败的通道全额退回估算；用量未知的请求保留估算。计数不会低于零，已过期的分钟不再调整。上游 Key 的默认限额（60 RPM、100,000 TPM、并发 10）只是本地保护值，应按服务商的实际额度配置。
+某分钟的计数低于 TPM 时就放行请求，因此单个估算超过限额的大请求在空闲的 Key 上也能执行，之后的请求等到下一分钟或前面的请求结算。请求结算后，租户、访问 Key、上游 Key 和额度组在该分钟的计数改为实际用量：OpenAI 请求为输入（含缓存读写）加输出，Images API 请求另含图像 Token；图像工具的 Token 属于图像模型，不计入。Anthropic 请求按其输入限额（ITPM）的口径计数：未缓存输入加缓存写入，缓存读取只在 Claude Haiku 3.5 上计入；准入时不加 `max_tokens`，输出由 Anthropic 的输出限额（OTPM）自行约束。因此 Anthropic Key 的 TPM 应填 ITPM，Key 发现也按输入限额设置 TPM。DeepSeek 模型在两种格式下都计入输入、缓存读取、缓存写入和输出，准入时都加上输出上限。拒绝了该请求的通道、或金额预留失败的通道全额退回估算；用量未知的请求保留估算。计数不会低于零，已过期的分钟不再调整。上游 Key 的默认限额（60 RPM、100,000 TPM、并发 10；DeepSeek Key 为 10,000 RPM、100,000,000 TPM、并发 10，默认不设额度组）只是本地保护值，应按服务商的实际额度配置。
 
 客户端显式请求 `count_tokens` 时不预留金额、不扣 RelayPine 余额，仍执行模型权限、上下文、RPM/TPM 与并发等检查。网关不会为每个生成请求自动发起额外的 `count_tokens` 调用。编码前缩小尺寸或压缩图片可减少传输体积；其中缩小像素尺寸也会降低本地图片输入上界。
 
@@ -114,7 +114,7 @@ Responses 的 `web_search` 工具（含 `web_search_preview` 和带日期的版�
 
 - **用量对应**：未命中缓存的输入按输入价；`prompt_tokens_details.cached_tokens`（没有时用 `prompt_cache_hit_tokens`）和 `cache_read_input_tokens` 按命中缓存价；`cache_creation_input_tokens` 按未命中缓存价；输出（含推理 Token，记为 `usage.reasoning_tokens` 供查看）按输出价。参考价的缓存写入价等于输入价，不会免费。
 - **计价时段**：请求从网关收到它之前一分钟到计价之后一分钟都不在高峰时段（周一至周五 UTC 01:00–04:00、06:00–10:00，两端都算，中国法定节假日除外）时按 `off_peak` 价结算，否则按标准价（即高峰价）。周末全天为空闲时段，调休上班日也一样；节假日期间不属于法定节假日的工作日调休放假日按高峰日计价；没有核实数据的年份，其农历节假日按高峰日计价。`usage.price_period` 记录 `peak` 或 `off_peak`，账本说明为 “API usage settlement at DeepSeek peak rates” 或 “… off-peak rates”。网关在启动 2 分钟后核对价格页，保存结论后每 6 小时再核对（没读到价格页时 10 分钟后重试，间隔逐次加倍，最长 6 小时）；发现空闲价不再一致时暂停空闲价，全部按高峰价结算，客户的模型价格中也只显示高峰价，之后核对一致时自动恢复。
-- **预留**：输入上界加输出上限按高峰价预留，二者之和不超过上下文窗口（`context_window` 与 1,048,576 中的较大值），先填满单价高的一侧；`context_window` 为空（0）的模型不受此限制，按完整的输入上界和输出上限预留。未写输出上限时按思考模式取 8,192 / 65,536 / 131,072；Messages 未关闭思考时按 DeepSeek 输出上限（至少 393,216）预留，因为 DeepSeek 可能调高 `max_tokens`。空闲价不高于高峰价，所以预留能覆盖任一时段。
+- **预留**：输入上界加输出上限按高峰价预留，二者之和不超过上下文窗口（`context_window` 与 1,048,576 中的较大值），先填满单价高的一侧；`context_window` 为空（0）的模型不受此限制，按完整的输入上界和输出上限预留。未写输出上限时按思考模式取 8,192 / 65,536 / 131,072（不超过模型配置的输出上限）；Messages 未关闭思考时按 DeepSeek 输出上限（至少 393,216）预留，因为 DeepSeek 可能调高 `max_tokens`。空闲价不高于高峰价，所以预留能覆盖任一时段。
 - **超出预留**：客户扣款不超过预留，上游成本完整记录，超出部分记入 `usage.overrun_micros`（仅管理员可见，正常为 0）。
 - **零成本与上限值**：DeepSeek 以 400、404、409、413、415、422 拒绝的请求上游成本为零；count_tokens 不收费，成本记为零。内容审核拒绝（400 且消息含 `Content Exists Risk`）时，上游成本按输入上界（不超过预留使用的上下文窗口；`context_window` 为 0 的 DeepSeek 模型不受此限制）乘以该时段的命中缓存成本价记录，客户按同一上界乘以命中缓存售价扣费（不超过预留），`usage.cost_basis` 为 `content_review_bound`；同一工作空间在从第一次拒绝起算的 10 分钟内超过 20 次时，直到该窗口结束，DeepSeek 模型请求在预留前返回 429 `content_review_limited`，`Retry-After` 为窗口剩余秒数。
 - **没有用量的请求**：客户预留立即释放、不扣费（账本说明 “No verifiable DeepSeek usage; no customer charge”），上游成本预留保留，显示为 `cost_status:"pending"`；24 小时后对账任务按上游预留记录成本（整个请求都在空闲时段且空闲价未暂停时记一半），`usage.cost_basis` 为 `reservation_bound`，`cost_status` 为 `bounded`。这是上限值，可能高于 DeepSeek 实际扣费。

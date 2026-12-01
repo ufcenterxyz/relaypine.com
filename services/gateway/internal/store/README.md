@@ -21,10 +21,12 @@ omit this field. New relay calls require metered prices and spendable customer
 balance. Official reference imports and updates capture their source, verification
 time, standard-price context boundary, and official upstream routing policy.
 `UpdateModelPrices` atomically checks every expected model version and only updates
-price fields, reference metadata and the disabling of unpriced entries. It never
-changes historical requests, balances or ledger entries. Manual edits clear the
-reference policy when rates change; `SaveManualModel` explicitly clears it even
-when rates remain identical. Status-only edits preserve that policy.
+price fields, reference metadata, a DeepSeek model's upstream limits
+(`context_window`, `output_limit`, `input_modalities`) and the disabling of
+unpriced entries. It never changes historical requests, balances or ledger
+entries. Manual edits clear the reference policy when rates change;
+`SaveManualModel` explicitly clears it even when rates remain identical.
+Status-only edits preserve that policy.
 
 Historical `billing_mode=usage_only` snapshots remain supported during settlement
 and recovery. They require all eight rates to be zero, create no holds or charges,
@@ -58,13 +60,19 @@ model snapshot taken at admission even if the model's billing mode changes:
 
 - `not_sent` proves the upstream was never called and releases both holds.
 - Known usage settles upstream cost once. Customer charges are capped at the
-  original reservation; `error`/`failed` customer charges are zero.
+  original reservation; `error`/`failed` customer charges are zero, except a
+  refusal by DeepSeek's content review (see DeepSeek).
 - Unknown usage for a completed/canceled/unknown request retains both holds and
   shows `pending_usage`. Unknown usage for an error releases the customer hold,
-  but keeps upstream cost held for reconciliation.
+  but keeps upstream cost held for reconciliation. For a DeepSeek model,
+  unknown usage instead releases the customer hold at once with no charge,
+  whatever the status, and keeps only the cost hold (phase `cost_bounding`;
+  see DeepSeek).
 - `Recover` releases customer holds older than 24 hours at zero customer charge.
-  It preserves unknown upstream cost holds. Trustworthy late usage may settle
-  upstream costs but never back-charge an already finalized customer request.
+  It preserves unknown upstream cost holds, except DeepSeek's, which it books
+  as an upper bound after 24 hours (see DeepSeek). Trustworthy late usage may
+  settle upstream costs but never back-charge an already finalized customer
+  request.
 - Final settlements are idempotent. A reservation with an existing request ID
   returns `ErrConflict` so the caller cannot accidentally send a second call.
 
@@ -75,8 +83,10 @@ Known token totals move them directly to `settled`; unknown totals remain in
 `usage_unavailable`. Late trustworthy usage can fill missing totals and clear
 the synthetic expiration error, but preserves recorded failures/cancellations
 and never introduces a monetary charge. `not_sent` is known zero usage. Snapshot
-responses expose `billing_mode` and `cost_status` (`untracked`, `pending`, or
-`recorded`) so consumers do not mistake unpriced usage for free upstream calls.
+responses expose `billing_mode` and `cost_status` (`untracked`, `pending`,
+`recorded`, or `bounded` when an upper bound named by the operator-only
+`usage.cost_basis` was booked as the cost) so consumers do not mistake unpriced
+usage for free upstream calls.
 
 ## Reroutes and backup routes
 
@@ -96,7 +106,8 @@ startup.
 provider, preset address) and one credential (`backup-<vendor>`, quota group
 `backup:<vendor>`) in a single transaction. `SaveEndpoint` and `SaveCredential`
 refuse backup roles, `backup-` IDs and backup endpoints with `ErrBackupManaged`.
-`Reserve` and `Reroute` accept a backup endpoint for either protocol.
+`Reserve` and `Reroute` accept a backup endpoint for either protocol, for any
+model but a DeepSeek one.
 
 `backup_management_keys` holds at most one optional vendor management key per
 vendor, sealed with AES-GCM under `backup-management:<vendor>`. `SaveBackup`
@@ -127,16 +138,19 @@ DeepSeek's reference price (`domain.CheckOffPeak`): a save that leaves the
 rates, provider and upstream unchanged keeps both, any other save drops both,
 and `UpdateModelPrices` copies them with the page's limits. The customer
 snapshot hides the `off_peak` cost rates. `Reserve` and `Reroute` check every
-route with `domain.Routable` (backups never carry a DeepSeek model) and refuse
-an invalid off-peak price in the snapshot.
+route (`domain.Routable` for a primary endpoint; backups never carry a DeepSeek
+model). `Reserve` also refuses an invalid off-peak price in the snapshot,
+which `Reroute` keeps unchanged.
 
-`Settle` checks a DeepSeek settlement against the price snapshot:
-`usage.price_period` is `peak` or `off_peak`, and `off_peak` needs the
-snapshot's off-peak price; `reasoning_tokens` lies within `output_tokens`. It
-computes `usage.overrun_micros`, the charge priced above the customer
-reservation, which the customer is never charged, ignoring any value the
-relay sends. The ledger reason names the period. A refusal by DeepSeek's
-content review settles `failed` with zero tokens and
+`Settle` checks a DeepSeek settlement against the price snapshot: a
+`usage.price_period`, when set, is `peak` or `off_peak`, and `off_peak` needs
+the snapshot's off-peak price; `reasoning_tokens` lies within `output_tokens`.
+The relay sets no period for a model without an off-peak price or for usage it
+does not price, such as unknown usage. `Settle` computes `usage.overrun_micros`, the
+charge priced above the customer reservation, which the customer is never
+charged, ignoring any value the relay sends. The ledger reason names the
+period when one is set, except on a content review refusal. A refusal by
+DeepSeek's content review settles `failed` with zero tokens and
 `usage.cost_basis:"content_review_bound"`: its bounded cost is recorded and
 charged to the customer within the reservation, the only charge on a failed
 request. It is accepted on every DeepSeek route, including a request of an

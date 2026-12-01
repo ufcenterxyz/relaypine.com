@@ -45,7 +45,7 @@ make console  # 终端二
 
 1. **Upstreams**：默认官方 OpenAI / Anthropic host 和自动创建的 **DeepSeek official**（地址固定，两种格式共用一把 Key），也可添加兼容 host；支持是否带 `/v1`。指向 `api.deepseek.com` 的 OpenAI / Anthropic 兼容 host 不能再保存为启用，请改用 DeepSeek official。已保存 host 的提供商不能修改。
 2. **Egress proxies**：按需添加 `socks5://user:password@host:port`，每把上游 Key 可绑定固定出口。代理不可用不会自动直连。
-3. **Credentials**：选择平台/上游并粘贴 API Key，点击验证即可读取可用模型和有权限获取的工作区、限额，再保存。名称、共享额度组和容量都有默认值；出口代理、预算及手动覆盖位于高级设置。Anthropic 未绑定工作区的 identity key 可自动发现工作区；存在多个工作区时需要选择一个。DeepSeek Key 验证时还会读取账户余额；它默认 RPM 10,000、TPM 100,000,000、并发 10（同时限制网关内存，见 [部署说明](k8s/README.md#gateway-memory)）、不设额度组，同一 DeepSeek 账户的 Key 请填写同一个额度组。
+3. **Credentials**：选择平台/上游并粘贴 API Key，点击验证即可读取可用模型和有权限获取的工作区、限额，再保存。名称、共享额度组和容量都有默认值；出口代理、预算及手动覆盖位于高级设置。Anthropic 未绑定工作区的 identity key 可自动发现工作区；存在多个工作区时需要选择一个。DeepSeek Key 验证时还会读取账户余额；它默认 RPM 10,000、TPM 100,000,000、并发 10（按网关内存设定的单 Key 上限，并不限制网关总内存：增加 Key 或调高并发前，请按每个并发 DeepSeek 请求 10–15 MiB 预算网关内存，见 [部署说明](k8s/README.md#gateway-memory)）、不设额度组，同一 DeepSeek 账户的 Key 请填写同一个额度组。
 4. **Models & rates**：通过 **Import from upstream** 多选模型并预览参考价，协议、ID、名称和输出上限自动填入。匹配官方标准价格（包括长 prompt 的加价、OpenAI 的 Flex 价格和 DeepSeek 的空闲时段价格）时，售价和参考成本默认 1:1；未知型号及第三方 host 需明确配置价格后启用。已有模型跳过，不覆盖原配置。使用 **Update reference prices** 预览并更新既有模型的最新参考价。
 5. **Routing**：选择最低负载、最高剩余预算或均衡策略，先过滤权限、容量、预算和出口不满足条件的 Key。
 6. **备用通道（可选）**：在 Upstreams 添加 OpenRouter 或 ZenMux 的 Key。**Check key** 不发起付费推理即可确认 Key，并列出该服务商按官方模型名提供了哪些已启用模型。只有某个模型的所有官方通道都出错、Key 被拒绝、被限流或预算用完时才会使用备用通道，并按设置的顺序尝试。OpenRouter 直接用该 API Key 显示账户余额；ZenMux 需要填写可选的 Management API Key 才能显示余额。设置了额度上限的 OpenRouter Key 还会显示该 Key 剩余的额度。
@@ -113,7 +113,7 @@ Anthropic 的工作区头由选中的上游 Key 配置决定，调用者不能�
 DeepSeek 模型由 DeepSeek 官方 API 提供服务，请求由 DeepSeek 在中华人民共和国境内按其条款与隐私政策处理。RelayPine 与 DeepSeek 没有合作关系。
 
 - **计价**：空闲时段为高峰价的一半。高峰时段为周一至周五 UTC 01:00–04:00 与 06:00–10:00（北京时间 9:00–12:00、14:00–18:00），中国法定节假日除外；周末全天为空闲时段，调休上班日也一样；节假日期间不属于法定节假日的工作日调休放假日按高峰价计费。请求从开始前一分钟到结束后一分钟都不在高峰时段内才按空闲价结算，预留始终按高峰价。网关每 6 小时核对 DeepSeek 价格页，不再一致时暂停空闲价：全部按高峰价结算，客户只看到高峰价。成本按 DeepSeek 美元价记录，人民币充值账户的记录成本只是估算。手动定价会同时取消客户售价和上游成本的空闲价。
-- **行为差异**：Responses 无状态，`previous_response_id` 被拒绝，续接时把之前的输出项放回 `input`；`deepseek-v4-pro` 只读取文本，图片以 `[Unsupported Image]` 送达；实时联网搜索、不是 `{"level":"low"}` 的 `safety_check` 和不是 `{"enabled":false}` 的 `title` 因无法限定成本而被拒绝，图像生成和 Flex 因 DeepSeek 不提供而被拒绝；未写输出上限的请求按思考模式取 8,192 / 65,536 / 131,072，Messages 未关闭思考时按 DeepSeek 输出上限 393,216 预留。长请求建议流式，单个 DeepSeek 请求最长 90 分钟。
+- **行为差异**：Responses 无状态，`previous_response_id` 被拒绝，续接时把之前的输出项放回 `input`；`deepseek-v4-pro` 只读取文本，图片以 `[Unsupported Image]` 送达；实时联网搜索、不是 `{"level":"low"}` 的 `safety_check` 和不是 `{"enabled":false}` 的 `title` 因无法限定成本而被拒绝，图像生成和 Flex 因 DeepSeek 不提供而被拒绝；未写输出上限的请求按思考模式取 8,192 / 65,536 / 131,072，Messages 未关闭思考时按 DeepSeek 输出上限（393,216 与模型上游输出上限中的较大者）预留。长请求建议流式，单个 DeepSeek 请求最长 90 分钟。
 - **编程 Agent**：单个请求上限 2 MiB，约 30 万–60 万 Token，自动压缩阈值请设在 30 万 Token 以下，不使用 `[1m]` 后缀。Claude Code 会把粘贴的截图发给当前模型，因此默认全部使用支持图片的 `deepseek-flash`（包括后台任务使用的小模型 `ANTHROPIC_DEFAULT_HAIKU_MODEL`）；`deepseek-v4-pro` 可选作主模型，它只读取文本，图片以 `[Unsupported Image]` 送达。Claude Code 请在 `settings.json` 中禁用 WebSearch 工具（`"permissions": {"deny": ["WebSearch"]}`）。Codex 默认的缓存模式搜索工具会在转发前移除，只有实时联网搜索被拒绝，所以 `web_search = "disabled"` 可以省略；以 `--yolo` 或其他完全访问沙箱运行时 Codex 默认使用实时搜索，这时请保留该设置或改为 `"cached"`。DeepSeek 的 Codex 模型目录（包括 `multi_agent_version`）可以原样使用。
 
 配置步骤、拒绝消息、预留示例、Claude Code 与 Codex 配置、合规说明和运维命令见 [DeepSeek 接入说明](docs/deepseek-compatibility.md)。
@@ -130,7 +130,7 @@ DeepSeek 模型由 DeepSeek 官方 API 提供服务，请求由 DeepSeek 在中�
 
 ## 用量与额度
 
-启用的模型必须按费率计费。批量导入从官方公开价表获取标准参考价（文本模型及其长 prompt 加价，GPT Image 图像模型的文本输入、图像输入和图像输出价格，以及 DeepSeek 价格页的高峰价与空闲价），显示来源和检查时间；模型列表 API 本身不返回这些单价。更新入口先展示旧价与新价，选中后按模型版本应用，防止覆盖并发编辑。参考价不是账号专属合同价格；在常规路线中，自动官方参考价只适用于对应官方上游（已配置的备用通道也可承接该模型）。
+启用的模型必须按费率计费。批量导入从官方公开价表获取标准参考价（文本模型及其长 prompt 加价，GPT Image 图像模型的文本输入、图像输入和图像输出价格，以及 DeepSeek 价格页的高峰价与空闲价），显示来源和检查时间；模型列表 API 本身不返回这些单价。更新入口先展示旧价与新价，选中后按模型版本应用，防止覆盖并发编辑。参考价不是账号专属合同价格；在常规路线中，自动官方参考价只适用于对应官方上游（已配置的备用通道也可承接 OpenAI 和 Anthropic 模型，但不承接 DeepSeek 模型）。
 
 由备用通道完成的请求按模型的正常售价向客户计费；上游成本按模型的上游成本价估算记录，备用通道的消费上限在 OpenRouter 或 ZenMux 账户中设置。被拒绝的尝试没有上游成本，管理员的请求记录会列出每一条尝试过的通道。
 
@@ -140,7 +140,7 @@ DeepSeek 模型由 DeepSeek 官方 API 提供服务，请求由 DeepSeek 在中�
 
 **限流。** 请求按贴近实际的 Token 估算计入租户、访问 Key、上游 Key 和额度组当分钟的计数：文本约每 4 字节 1 个 Token，加上每张图片的上界和输出上限。计数低于 TPM 时就放行，因此单个大请求在空闲的 Key 上也能执行，之后的请求等到下一分钟或前面的请求结算。请求结算后，估算改为实际用量；拒绝了该请求的通道全额退回估算。服务商因某个模型的限额返回 429 时，只在该 Key 上暂停这个模型（按 Retry-After），其他模型照常使用这把 Key；计费、额度或消费上限类的拒绝会让整把 Key 暂停至少五分钟。DeepSeek 的 429 表示账户并发已满，在该 Key 和额度组上暂停该模型（按 Retry-After，没有时 5 秒）；402 表示余额不足，只暂停这把 Key 至少五分钟。Token 按各服务商自己的方式计数：OpenAI 计入全部输入（含缓存）和输出；Anthropic 分开限制输入（ITPM）和输出（OTPM），未缓存输入和缓存写入计入，缓存读取（Claude Haiku 3.5 除外）、输出和 `max_tokens` 不计入。因此 Anthropic Key 的 TPM 就是它的 ITPM，输出限额由 Anthropic 自己执行。本地默认值只用于不知道真实限额的 Key。OpenAI 和 Anthropic 在每个响应里报告该 Key 的每分钟限额，Upstreams 页会按 Key 和模型显示最近一次报告的值，与本地限额并列；请按服务商的实际额度设置每把上游 Key 的限额，尤其是发送长上下文的 Agent，否则 100,000 TPM 的 Key 同一时间大约只能执行一个这样的请求。每个工作空间另有每分钟请求数和并发请求数上限，由它的所有 API Key 共用，在 Routing 页设置。默认的 120 和 10 对同时运行多个请求的 Agent 偏低。429 会说明拒绝请求的是哪个上限：工作空间的上限、API Key 的每分钟请求数，或上游容量（`All eligible upstream capacity is in use`）。`Retry-After` 给出该上限何时再有空位。
 
-**输出上限。** 请求未写输出上限时，网关按模型配置的输出上限补上：Chat Completions 为 `max_completion_tokens`（发往备用通道为 `max_tokens`），Responses 为 `max_output_tokens`，Messages 为 `max_tokens`。该上限也决定余额预留。OpenAI 自己的限流也会计入请求里的输出上限，因此大流量调用最好写上合理的上限。DeepSeek 模型改按思考模式补上默认值，输出上限最高可设为 393,216。
+**输出上限。** 请求未写输出上限时，网关按模型配置的输出上限补上：Chat Completions 为 `max_completion_tokens`（发往备用通道为 `max_tokens`），Responses 为 `max_output_tokens`，Messages 为 `max_tokens`。该上限也决定余额预留。OpenAI 自己的限流也会计入请求里的输出上限，因此大流量调用最好写上合理的上限。DeepSeek 模型改按思考模式补上默认值，输出上限最高可设为 393,216 与模型上游输出上限中的较大者。
 
 **长 prompt。** 部分模型在 prompt 较长时收更高价格：OpenAI 的 gpt-6.x、gpt-5.6、gpt-5.5、gpt-5.4（mini、nano 除外）超过 272K 输入 Token，Claude Haiku 5.5 超过 100K Token。参考价导入时会一并写入这些长上下文价格，手动定价的模型也可以由管理员填写。prompt（含缓存读取和写入）超过阈值的请求，与服务商一样整单按长上下文价格计费，请求记录中会标出。请求的输入上界超过阈值时，余额预留也按长上下文价格计算。其他模型（包括 DeepSeek 模型）在其接受的所有 prompt 长度下只有一个价格。参考价保存于长上下文价格记录之前的模型，会拒绝输入上界超出标准价范围的请求，直到应用一次 **Update reference prices**。
 

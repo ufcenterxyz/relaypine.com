@@ -122,7 +122,8 @@ const message = await client.messages.create({ ...input, max_tokens: 256 });
 三分之一体积，必须为文本与 JSON 留出空间。网关自身不会压缩以绕过请求上限。
 
 请求预留只从原文本/请求体估算中扣除已验证图片位置的 base64 逻辑长度，再为每图
-加入 `2 * ceil(width / 28) * ceil(height / 28) + 256` 的保守输入上界。相同上界用于
+加入 `2 * ceil(width / 28) * ceil(height / 28) + 256` 的保守输入上界（DeepSeek
+模型每图按 1,025 Token）。相同上界用于
 客户/上游资金预留和长上下文计价判断，TPM 准入也计入其中的图片上界；它不是实际 token 数或最终账单，
 可信 usage 到达后按价格快照结算。`count_tokens` 不预留金额或扣取 RelayPine
 余额，但保留模型、鉴权、上下文和容量限制，且不支持 streaming。详见
@@ -169,7 +170,8 @@ const message = await client.beta.messages.create({
 
 ## 明确拒绝的能力
 
-未知 beta、空列表项、超长列表和当前不支持的 beta 会立即返回 HTTP 400。
+未知 beta、空列表项、超长列表和当前不支持的 beta 会立即返回 HTTP 400（DeepSeek
+模型只拒绝空列表项、超长列表和 `server-side-fallback-*`，其余 beta 接受后丢弃）。
 `fallbacks` 请求字段和 `server-side-fallback-*` beta 同样被拒绝，发生在选路额度
 预留和上游调用之前。
 

@@ -74,7 +74,7 @@ OpenAI 限流存在于组织、项目及模型共享组；Claude 存在组织和
 
 官方 Usage/Cost 接口用于用量或历史成本核对，不等同普通推理 Key 的实时剩余余额接口。使用这些能力需要对应的管理权限，Admin Key 应与推理 Key 分开保管。[OpenAI Costs API](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs)、[Claude Usage and Cost API](https://platform.claude.com/docs/en/manage-claude/usage-cost-api)
 
-DeepSeek 只按账户限制并发（deepseek-flash 2,500、deepseek-v4-pro 500），不公布按 Key 的 RPM/TPM，也不返回限流响应头。DeepSeek Key 的默认限额（RPM 10,000、TPM 100,000,000、并发 10，并发同时限制网关内存）只是本地保护，默认不设额度组，同一账户的 Key 由管理员放进同一组。DeepSeek 的 429 暂停该 Key 和额度组上的模型 5 秒或 `Retry-After`，402（余额不足）只暂停该 Key，时长为 5 分钟与 `Retry-After` 中的较大值。
+DeepSeek 只按账户限制并发（deepseek-flash 2,500、deepseek-v4-pro 500），不公布按 Key 的 RPM/TPM，也不返回限流响应头。DeepSeek Key 的默认限额（RPM 10,000、TPM 100,000,000、并发 10；并发默认值按网关内存设定，但不限制网关总内存：每个额度组、每把不在额度组中的 Key 各有一份并发，同组的 Key 共用组内最小的并发）只是本地保护，默认不设额度组，同一账户的 Key 由管理员放进同一组。DeepSeek 的 429 暂停该 Key 和额度组上的模型 5 秒或 `Retry-After`，402（余额不足）只暂停该 Key，时长为 5 分钟与 `Retry-After` 中的较大值。
 
 当前实现的限流：每个请求按贴近实际的 Token 估算（文本约每 4 字节 1 个 Token，加图片上界、续接输入和输出上限）进入租户、访问 Key、上游 Key 和额度组当分钟的计数；计数低于限额就放行，单个大请求在空闲的 Key 上也能执行；请求结算后计数改为实际用量，被拒绝或预留失败的通道全额退回，用量未知时保留估算。计数口径与服务商一致：OpenAI 计入全部输入（含缓存）和输出；Anthropic 只计入未缓存输入和缓存写入（与其 ITPM 相同，Haiku 3.5 另计缓存读取），准入不加 `max_tokens`，输出由 Anthropic 的 OTPM 约束；DeepSeek 模型在两种协议上都计入输入、缓存读写和输出，准入时都加输出上限。RPM 与并发不受影响。OpenAI 与 Anthropic 在每个响应头中报告该 Key 的每分钟限额；网关按 Key 和模型保存最近一次的值（Redis，30 天），管理后台据此显示，便于把本地限额设为真实等级。上游 Key 的默认限额只是本地保护值，应配置为服务商的实际额度。
 
@@ -122,7 +122,7 @@ flowchart LR
 
 Flex 价格：OpenAI 的 Flex 价格随官方参考价一起导入（价格页 Batch 部分的 Flex 表，含长上下文列），只属于官方参考价，手动定价没有。Flex 请求按 Flex 价预留；结算按上游回复中的 `service_tier`：`flex` 按 Flex 价，`default` 按标准价（扣款仍不超过预留），没有报告等级时用量视为未核实，客户不扣费、上游成本待核对。Flex 容量不足的 429 不产生费用，也不代表这把 Key 的限额，不暂停 Key 或模型，也不换通道。
 
-时段价格：DeepSeek 在空闲时段按高峰价的一半收费。模型的标准价是高峰价，空闲价随 DeepSeek 参考价另存为 `off_peak`；预留始终按高峰价，结算时只有请求前后各一分钟的整个区间都不在高峰时段（周一至周五 UTC 01:00–04:00、06:00–10:00，中国法定节假日除外；周末全天为空闲，调休放假的工作日按高峰）时才按空闲价。网关每 6 小时核对价格页，空闲价不再一致时全部按高峰价结算。手动定价没有空闲价。没有拿到用量的 DeepSeek 请求立即释放客户预留，上游成本在 24 小时后按预留记为上限值。
+时段价格：DeepSeek 在空闲时段按高峰价的一半收费。模型的标准价是高峰价，空闲价随 DeepSeek 参考价另存为 `off_peak`；预留始终按高峰价，结算时只有请求前后各一分钟的整个区间都不在高峰时段（周一至周五 UTC 01:00–04:00、06:00–10:00，中国法定节假日除外；周末全天为空闲，调休放假的工作日按高峰）时才按空闲价。网关每 6 小时核对价格页，空闲价不再一致时全部按高峰价结算。手动定价没有空闲价。没有拿到用量的 DeepSeek 请求立即释放客户预留，上游成本在 24 小时后按上游预留记为上限值（整个请求都在空闲时段且空闲价未暂停时记一半）。
 
 长上下文价格：部分模型在 prompt 超过阈值时整单按更高价格计费（OpenAI 新模型超过 272K 输入 Token，Claude Haiku 5.5 超过 100K Token）。参考价导入时一并写入；输入上界超过阈值时按两档中较高的金额预留，结算时按上游报告的 prompt 长度（含缓存读写）选档。没有加价档的模型在其上下文窗口内只有一个价格，不因长度被拒。
 
