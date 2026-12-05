@@ -1280,9 +1280,13 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 		settlement.Status = "failed"
 		settlement.ErrorCode = fmt.Sprintf("upstream_%d", status)
 		// A 400 that refuses the key's account, such as Anthropic's "credit
-		// balance is too low", says nothing about the request: it is handled
-		// like a 402.
+		// balance is too low", says nothing about the request: like a 402, it
+		// sends the request to another route. Its own code keeps it apart from
+		// the invalid requests that record upstream_400.
 		account := accountRefusal(c.endpoint.Provider, status, raw)
+		if account {
+			settlement.ErrorCode = accountRefusedCode
+		}
 		clientStatus := status
 		if status < 400 || status == 401 || status == 402 || status == 403 || account {
 			clientStatus = 502
@@ -1648,11 +1652,6 @@ func (h *Handler) coolRejected(c candidate, response *http.Response, body []byte
 	// reason is set for a refusal of the key or its account, which lasts until
 	// an operator fixes the key or the account, so it is logged.
 	var reason string
-	defer func() {
-		if reason != "" {
-			slog.Warn("Upstream key paused", "credential_id", c.credential.ID, "status", status, "reason", reason, "pause", d.String())
-		}
-	}()
 	switch {
 	case c.deepseek && status == 429:
 		// DeepSeek refuses with 429 when the account's concurrent requests for
@@ -1697,11 +1696,11 @@ func (h *Handler) coolRejected(c candidate, response *http.Response, body []byte
 		reason = "billing"
 	case accountRefusal(c.endpoint.Provider, status, body):
 		// Anthropic refuses an organization without credit, past its spend
-		// limit or disabled with HTTP 400. Discovery puts an organization's
-		// keys in one quota group, so the group pauses too, as for a 429
-		// spend refusal.
+		// limit or disabled with HTTP 400. A group discovery named after the
+		// organization pauses too. Any other group may hold keys of funded
+		// organizations, so then only the key pauses.
 		d = 5 * time.Minute
-		if c.credential.QuotaGroup != "" {
+		if strings.HasPrefix(c.credential.QuotaGroup, anthropicOrgGroup) {
 			scopes = append(scopes, limits{scope: "group:" + c.credential.QuotaGroup})
 		}
 		reason = "account"
@@ -1710,15 +1709,22 @@ func (h *Handler) coolRejected(c candidate, response *http.Response, body []byte
 	default:
 		return
 	}
-	h.cool(scopes, d)
+	err := h.cool(scopes, d)
+	switch {
+	case reason == "":
+	case err != nil:
+		slog.Warn("Upstream key refused; its pause was not stored", "credential_id", c.credential.ID, "status", status, "reason", reason, "error", err)
+	default:
+		slog.Warn("Upstream key paused", "credential_id", c.credential.ID, "status", status, "reason", reason, "pause", d.String())
+	}
 }
 
 // cool is independent of the client: a disconnected caller must not keep a
 // failing upstream in rotation.
-func (h *Handler) cool(scopes []limits, d time.Duration) {
+func (h *Handler) cool(scopes []limits, d time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_ = h.limiter.cool(ctx, scopes, d)
+	return h.limiter.cool(ctx, scopes, d)
 }
 
 // countsCacheReads reports a Claude model whose cache reads count toward

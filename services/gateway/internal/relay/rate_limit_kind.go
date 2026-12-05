@@ -3,6 +3,7 @@ package relay
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -62,14 +63,18 @@ func rateLimitKind(provider string, body []byte) limitKind {
 	return limitUnknown
 }
 
-// anthropicAccountRefusals are the messages of the HTTP 400
+// anthropicAccountRefusals are the whole messages of the HTTP 400
 // invalid_request_error replies with which Anthropic refuses a key's whole
 // organization rather than the request: no prepaid credit left, the
 // organization's own monthly spend limit reached, or a disabled organization.
-var anthropicAccountRefusals = []string{
-	"credit balance is too low",
-	"reached your specified api usage limits",
-	"organization has been disabled",
+// A message must match from start to end. Anthropic's validation errors
+// repeat request field names, such as "<field>: Extra inputs are not
+// permitted", and a client chooses those names, so a phrase found inside a
+// message would let any client pause every key.
+var anthropicAccountRefusals = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)^your credit balance is too low to access the anthropic api\. please go to plans & billing to upgrade or purchase credits\.$`),
+	regexp.MustCompile(`(?i)^you have reached your specified api usage limits\. you will regain access on \d{4}-\d{2}-\d{2} at \d{2}:\d{2} utc\.$`),
+	regexp.MustCompile(`(?i)^this organization has been disabled\.$`),
 }
 
 // accountRefusal reports an upstream 400 that says the key's account cannot
@@ -93,14 +98,24 @@ func accountRefusal(provider string, status int, body []byte) bool {
 	}
 	switch reply.Error.Type {
 	case "billing_error":
+		// The type is Anthropic's own; a client cannot set it.
 		return true
 	case "invalid_request_error":
-		message := strings.ToLower(reply.Error.Message)
+		message := strings.TrimSpace(reply.Error.Message)
 		for _, refusal := range anthropicAccountRefusals {
-			if strings.Contains(message, refusal) {
+			if refusal.MatchString(message) {
 				return true
 			}
 		}
 	}
 	return false
 }
+
+// accountRefusedCode records an attempt refused by accountRefusal.
+const accountRefusedCode = "upstream_account_refused"
+
+// anthropicOrgGroup starts the quota group that discovery gives the keys of
+// one Anthropic organization. Other groups, such as the default
+// "auto:<endpoint>" or a name an operator typed, may hold keys of several
+// organizations.
+const anthropicOrgGroup = "auto:anthropic:org:"

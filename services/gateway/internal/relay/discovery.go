@@ -219,7 +219,7 @@ func validOrganizationID(value string) string {
 func setDiscoveryGroup(result *DiscoveryResult) {
 	if result.OrganizationID != "" {
 		sum := sha256.Sum256([]byte(result.OrganizationID))
-		result.Defaults.QuotaGroup = "auto:anthropic:org:" + hex.EncodeToString(sum[:12])
+		result.Defaults.QuotaGroup = anthropicOrgGroup + hex.EncodeToString(sum[:12])
 	}
 }
 func workspaceMayResolve(err error) bool {
