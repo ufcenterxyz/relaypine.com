@@ -1054,7 +1054,11 @@ func (h *Handler) candidates(ctx context.Context, p plan, config domain.RouteCon
 		if c.QuotaGroup != "" {
 			buckets = append(buckets, groupLimits(c, credentials), limits{scope: modelScope("group:"+c.QuotaGroup, model)})
 		}
-		load, err := h.limiter.load(ctx, append(sharedLimits(p, config), buckets...))
+		// The ranking reads only the route's own buckets. The workspace and
+		// access key buckets are the same for every route, so their load would
+		// only raise every score to the same floor and leave the routes tied.
+		// They are checked on admission.
+		load, err := h.limiter.load(ctx, buckets)
 		if err != nil {
 			return nil, err
 		}
@@ -1275,8 +1279,12 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 		h.coolRejected(c, response, raw)
 		settlement.Status = "failed"
 		settlement.ErrorCode = fmt.Sprintf("upstream_%d", status)
+		// A 400 that refuses the key's account, such as Anthropic's "credit
+		// balance is too low", says nothing about the request: it is handled
+		// like a 402.
+		account := accountRefusal(c.endpoint.Provider, status, raw)
 		clientStatus := status
-		if status < 400 || status == 401 || status == 402 || status == 403 {
+		if status < 400 || status == 401 || status == 402 || status == 403 || account {
 			clientStatus = 502
 		}
 		if status == 429 {
@@ -1286,7 +1294,7 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 			}
 			result.retryAfter = strconv.Itoa(int(delay.Seconds()))
 		}
-		if unavailableStatus(status) {
+		if unavailableStatus(status) || account {
 			// The upstream refused the request outright, which runs no inference
 			// and has no upstream cost. Another route may still serve it.
 			settlement.Usage = domain.Usage{Known: true}
@@ -1637,6 +1645,14 @@ func (h *Handler) coolRejected(c candidate, response *http.Response, body []byte
 	status, retryAfter := response.StatusCode, response.Header.Get("Retry-After")
 	scopes := []limits{{scope: "credential:" + c.credential.ID}}
 	var d time.Duration
+	// reason is set for a refusal of the key or its account, which lasts until
+	// an operator fixes the key or the account, so it is logged.
+	var reason string
+	defer func() {
+		if reason != "" {
+			slog.Warn("Upstream key paused", "credential_id", c.credential.ID, "status", status, "reason", reason, "pause", d.String())
+		}
+	}()
 	switch {
 	case c.deepseek && status == 429:
 		// DeepSeek refuses with 429 when the account's concurrent requests for
@@ -1651,6 +1667,7 @@ func (h *Handler) coolRejected(c candidate, response *http.Response, body []byte
 		// The key's DeepSeek account cannot pay. Its group may hold keys of
 		// other, funded accounts, so only the key is paused.
 		d = max(deepseekBalancePause, retryDelay(retryAfter))
+		reason = "balance"
 	case status == 429:
 		d = retryDelay(retryAfter)
 		kind := rateLimitKind(c.endpoint.Provider, body)
@@ -1664,17 +1681,30 @@ func (h *Handler) coolRejected(c candidate, response *http.Response, body []byte
 		if kind == limitAccount {
 			// Billing, quota and spend refusals do not clear within a minute.
 			d = max(d, 5*time.Minute)
+			reason = "billing"
 		}
 		if c.credential.QuotaGroup != "" {
 			scopes = append(scopes, limits{scope: "group:" + c.credential.QuotaGroup})
 		}
 	case status == 401 || status == 403:
 		d = 5 * time.Minute
+		reason = "credentials"
 	case status == 402:
 		d = 5 * time.Minute
 		if retryAfter != "" {
 			d = retryDelay(retryAfter)
 		}
+		reason = "billing"
+	case accountRefusal(c.endpoint.Provider, status, body):
+		// Anthropic refuses an organization without credit, past its spend
+		// limit or disabled with HTTP 400. Discovery puts an organization's
+		// keys in one quota group, so the group pauses too, as for a 429
+		// spend refusal.
+		d = 5 * time.Minute
+		if c.credential.QuotaGroup != "" {
+			scopes = append(scopes, limits{scope: "group:" + c.credential.QuotaGroup})
+		}
+		reason = "account"
 	case status >= 500:
 		d = min(retryDelay(retryAfter), 5*time.Minute)
 	default:

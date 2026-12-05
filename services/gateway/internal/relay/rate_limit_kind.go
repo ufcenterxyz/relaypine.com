@@ -2,6 +2,7 @@ package relay
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 )
 
@@ -59,4 +60,47 @@ func rateLimitKind(provider string, body []byte) limitKind {
 		}
 	}
 	return limitUnknown
+}
+
+// anthropicAccountRefusals are the messages of the HTTP 400
+// invalid_request_error replies with which Anthropic refuses a key's whole
+// organization rather than the request: no prepaid credit left, the
+// organization's own monthly spend limit reached, or a disabled organization.
+var anthropicAccountRefusals = []string{
+	"credit balance is too low",
+	"reached your specified api usage limits",
+	"organization has been disabled",
+}
+
+// accountRefusal reports an upstream 400 that says the key's account cannot
+// be used, not that the request is invalid. It ran no inference, so another
+// route may serve the same request, and the key stays unusable until the
+// account is fixed. Anthropic sends these as HTTP 400 invalid_request_error,
+// not 402 or 429; billing_error is its type for billing problems.
+// https://platform.claude.com/docs/en/api/errors
+func accountRefusal(provider string, status int, body []byte) bool {
+	if provider != "anthropic" || status != http.StatusBadRequest {
+		return false
+	}
+	var reply struct {
+		Error struct {
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &reply) != nil {
+		return false
+	}
+	switch reply.Error.Type {
+	case "billing_error":
+		return true
+	case "invalid_request_error":
+		message := strings.ToLower(reply.Error.Message)
+		for _, refusal := range anthropicAccountRefusals {
+			if strings.Contains(message, refusal) {
+				return true
+			}
+		}
+	}
+	return false
 }
