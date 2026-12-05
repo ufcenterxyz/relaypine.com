@@ -263,10 +263,8 @@
 .rp-request-tool-head code.rp-request-muted { color: var(--rp-muted); }
 .rp-request-tool-error { font-weight: 550; color: hsl(var(--heroui-danger)); }
 .rp-request-tool pre {
-  max-height: 360px;
   margin: 0;
   padding: 12px;
-  overflow: auto;
   font-family: var(--font-geist-mono), monospace;
   font-size: 12px;
   line-height: 1.7;
@@ -289,10 +287,8 @@
 .rp-request-error .rp-request-label { margin-bottom: 4px; color: hsl(var(--heroui-danger)); }
 
 .rp-request-raw {
-  max-height: min(62vh, 640px);
   margin: 0;
   padding: 14px 16px;
-  overflow: auto;
   border: 1px solid var(--rp-line);
   border-radius: 3px;
   background: var(--rp-paper);

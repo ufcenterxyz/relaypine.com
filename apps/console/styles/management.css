@@ -196,7 +196,7 @@
 .rp-management-selection-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; padding-inline: 3px; }
 .rp-management-selection-tools [data-slot="label"] { font-size: 12px; }
 .rp-management-selection-tools > button { font-size: 11px; }
-.rp-management-model-options { max-height: 290px; flex-wrap: nowrap; gap: 0; overflow-x: hidden; overflow-y: auto; border-block: 1px solid var(--rp-line); border-radius: 0; }
+.rp-management-model-options { flex-wrap: nowrap; gap: 0; border-block: 1px solid var(--rp-line); border-radius: 0; }
 .rp-management-model-option { margin: 0; width: 100%; max-width: 100%; flex-shrink: 0; align-items: flex-start; padding: 15px 0; border-radius: 0; border-bottom: 1px solid var(--rp-line); }
 .rp-management-model-option:last-child { border-bottom: 0; }
 .rp-management-model-option[data-selected="true"] { background: transparent; }
@@ -246,7 +246,7 @@
 .rp-management-verified { padding: 18px 0 0; border: 0; border-top: 1px solid var(--rp-line); border-radius: 0; }
 .rp-management-discovery-count > strong { display: inline-block; margin-right: 8px; font-size: 30px; font-weight: 450; letter-spacing: -1px; }
 .rp-management-discovery-count > span { font-size: 12px; color: var(--rp-muted); }
-.rp-management-discovered-list { max-height: 145px; overflow-y: auto; border-block: 1px solid var(--rp-line); border-radius: 0; background: transparent; }
+.rp-management-discovered-list { border-block: 1px solid var(--rp-line); border-radius: 0; background: transparent; }
 .rp-management-discovered-list li { padding: 10px 0; }
 .rp-management-discovered-list li + li { border-top: 1px solid var(--rp-line); }
 .rp-management-discovered-limits { padding-top: 15px; border-top: 1px solid var(--rp-line); }

@@ -39,6 +39,9 @@
   --rp-shadow: none;
 }
 html { scrollbar-gutter: stable; scroll-behavior: smooth; scroll-padding-top: 90px; }
+/* The console shell is the viewport: its content area scrolls, never the
+   document, so no gutter is kept for a document scrollbar. */
+html:has(.rp-console-shell) { overflow: hidden; scrollbar-gutter: auto; }
 body { margin: 0; font-feature-settings: "ss01" on, "cv11" on; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button { font-weight: 500; letter-spacing: -.015em; }
@@ -63,7 +66,9 @@ pre { tab-size: 2; }
 .rp-empty h3 { font-size: 16px; letter-spacing: -.025em; }
 .rp-empty p { font-size: 13px; }
 .rp-data-table { overflow: hidden; border: 1px solid var(--rp-line); border-radius: 3px; background: var(--rp-surface); }
-.rp-table-scroll { overflow: auto; max-height: 66vh; scrollbar-width: thin; }
+/* A table scrolls sideways only; the page around it is the one vertical
+   scroller. A list page lets its one list scroll instead (console.css). */
+.rp-table-scroll { position: relative; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .route-table { border-collapse: separate; border-spacing: 0; }
 .route-table th { font-weight: 500; letter-spacing: .025em; font-size: 11px; color: var(--rp-muted); }
 .route-table th, .route-table td { padding: 15px 20px; white-space: nowrap; text-align: left; }

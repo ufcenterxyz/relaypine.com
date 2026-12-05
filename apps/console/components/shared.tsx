@@ -1,6 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Button,
   Chip,
@@ -217,12 +217,19 @@ export function PageHeader({
     </div>
   );
 }
+// A page whose main content is one list: the page itself does not scroll.
+// Its header and toolbar stay in place, only the list scrolls, and anything
+// after the list (such as a count) stays below it.
+export function ListPage({ children }: { children: ReactNode }) {
+  return <div className="rp-list-page">{children}</div>;
+}
 export function DataTable({
   columns,
   rows,
   empty,
   caption,
   dense = false,
+  resetKey,
 }: {
   columns: string[];
   rows: ReactNode[][];
@@ -230,11 +237,19 @@ export function DataTable({
   caption: string;
   // Narrower gutters between columns, for tables with many of them.
   dense?: boolean;
+  // A list that scrolls on its own returns to its top when this changes,
+  // such as when a filter or search changes its rows.
+  resetKey?: string;
 }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: 0 });
+  }, [resetKey]);
   return (
     <div className={dense ? "rp-data-table rp-data-table-dense" : "rp-data-table"}>
       {rows.length ? (
         <div
+          ref={scroller}
           className="rp-table-scroll"
           tabIndex={0}
           role="region"

@@ -68,6 +68,7 @@ import { ModelImport } from "./model-import";
 import {
   PageHeader,
   DataTable,
+  ListPage,
   Empty,
   IconButton,
   Status,
@@ -800,7 +801,7 @@ export function Proxies() {
     });
   }
   return (
-    <>
+    <ListPage>
       <PageHeader
         title={t.proxies}
         description={t.proxiesDescription}
@@ -883,7 +884,7 @@ export function Proxies() {
           }
         />
       )}
-    </>
+    </ListPage>
   );
 }
 const rateFields = [

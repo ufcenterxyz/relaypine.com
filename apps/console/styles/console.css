@@ -6,6 +6,11 @@
   --rp-console-surface: var(--rp-surface);
 }
 .rp-console-shell {
+  /* Positioned, like the content area, so absolutely positioned descendants
+     such as screen-reader captions are laid out inside the shell. Laid out
+     against the document instead, they stretched it past the shell and the
+     page scrolled into an empty area below the console. */
+  position: relative;
   display: flex;
   height: 100dvh;
   overflow: hidden;
@@ -292,9 +297,49 @@
   display: none;
 }
 .rp-console-content {
+  position: relative;
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 36px 36px 44px;
+}
+/* A list page (ListPage) fills the content area, which then does not scroll:
+   the header and toolbar stay in place, only the list scrolls under its
+   sticky column headers, and what follows the list stays below it. A short
+   window cannot hold that, so there the page scrolls as usual. */
+@media (min-height: 560px) {
+  .rp-console-content:has(> .rp-console-content-inner > .rp-list-page) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .rp-console-content-inner:has(> .rp-list-page) {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .rp-list-page {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .rp-list-page > * {
+    flex-shrink: 0;
+  }
+  .rp-list-page > .rp-data-table {
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .rp-list-page > .rp-data-table > .rp-table-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+  }
 }
 .rp-console-content-inner {
   max-width: 1440px;

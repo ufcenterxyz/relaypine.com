@@ -37,6 +37,7 @@ import { useConsole } from "./console-provider";
 import {
   PageHeader,
   DataTable,
+  ListPage,
   Empty,
   IconButton,
   Status,
@@ -59,9 +60,12 @@ import { totalTokens as requestTokens } from "@/lib/images";
 export function RequestTable({
   requests,
   short = false,
+  resetKey,
 }: {
   requests: RequestLog[];
   short?: boolean;
+  // Returns the list to its top when the filter or search changes.
+  resetKey?: string;
 }) {
   const [detail, setDetail] = useState<RequestLog | null>(null);
   const { state } = useConsole();
@@ -70,6 +74,7 @@ export function RequestTable({
     <>
       <DataTable
         caption={t.requests}
+        resetKey={resetKey}
         columns={[
           t.model,
           ...(isOperator && !short ? [t.tenant] : []),
@@ -718,7 +723,7 @@ export function Usage() {
     return matchesSearch && matchesStatus;
   });
   return (
-    <>
+    <ListPage>
       <PageHeader title={t.usage} description={t.usageDescription} />
       <div className="rp-console-usage-toolbar">
         <div className="rp-console-segmented" aria-label={t.status}>
@@ -767,7 +772,7 @@ export function Usage() {
           }
         />
       ) : (
-        <RequestTable requests={rows} />
+        <RequestTable requests={rows} resetKey={`${filter}|${search}`} />
       )}
       <div className="rp-console-table-meta">
         <span>
@@ -775,7 +780,7 @@ export function Usage() {
         </span>
         <span>{c.usageScopeNote}</span>
       </div>
-    </>
+    </ListPage>
   );
 }
 export function Billing() {
@@ -916,7 +921,7 @@ export function Customers() {
       .includes(search.toLowerCase()),
   );
   return (
-    <>
+    <ListPage>
       <PageHeader title={t.customers} description={t.customersDescription} />
       <Input
         aria-label={t.search}
@@ -928,6 +933,7 @@ export function Customers() {
       />
       <DataTable
         caption={t.customers}
+        resetKey={search}
         columns={[
           t.name,
           t.email,
@@ -1002,6 +1008,6 @@ export function Customers() {
           }}
         />
       )}
-    </>
+    </ListPage>
   );
 }
