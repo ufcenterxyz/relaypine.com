@@ -72,7 +72,7 @@ func rateLimitKind(provider string, body []byte) limitKind {
 // permitted", and a client chooses those names, so a phrase found inside a
 // message would let any client pause every key.
 var anthropicAccountRefusals = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)^your credit balance is too low to access the anthropic api\. please go to plans & billing to upgrade or purchase credits\.$`),
+	regexp.MustCompile(`(?i)^your credit balance is too low to access the (?:anthropic|claude) api\. please go to plans & billing to upgrade or purchase credits\.$`),
 	regexp.MustCompile(`(?i)^you have reached your specified api usage limits\. you will regain access on \d{4}-\d{2}-\d{2} at \d{2}:\d{2} utc\.$`),
 	regexp.MustCompile(`(?i)^this organization has been disabled\.$`),
 }

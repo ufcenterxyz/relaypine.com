@@ -31,6 +31,7 @@ func TestAccountRefusalReadsAnthropic400s(t *testing.T) {
 		{"anthropic", 400, anthropicNoCredit, true},
 		{"anthropic", 400, anthropicInvalid("You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."), true},
 		{"anthropic", 400, anthropicInvalid("This organization has been disabled."), true},
+		{"anthropic", 400, anthropicInvalid("Your credit balance is too low to access the Claude API. Please go to Plans & Billing to upgrade or purchase credits."), true},
 		{"anthropic", 400, anthropicInvalid(" YOUR CREDIT BALANCE IS TOO LOW TO ACCESS THE ANTHROPIC API. PLEASE GO TO PLANS & BILLING TO UPGRADE OR PURCHASE CREDITS.\n"), true},
 		{"anthropic", 400, `{"type":"error","error":{"type":"billing_error","message":"There is an issue with your billing."}}`, true},
 		// Requests the upstream finds invalid stay with the client.
@@ -255,7 +256,8 @@ func TestInvalidAnthropicRequestStaysWithTheClient(t *testing.T) {
 		_ = json.Unmarshal(raw, &fields)
 		for name := range fields {
 			switch name {
-			case "model", "max_tokens", "messages", "stream", "system", "metadata":
+			// The gateway adds service_tier to every Messages body.
+			case "model", "max_tokens", "messages", "stream", "system", "metadata", "service_tier":
 				continue
 			}
 			w.Header().Set("Content-Type", "application/json")
