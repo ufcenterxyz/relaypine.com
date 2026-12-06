@@ -203,14 +203,18 @@ export function ModelImport({
       .map((item) => item.id),
   );
 
-  useEffect(
-    () => () => {
+  // Strict Mode unmounts and remounts a component once in development, so the
+  // flag has to be set again by the effect itself; otherwise it stays false
+  // and a refused import reports only through a toast, with the primary
+  // button busy for good.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
       revision.current += 1;
       pending.current?.abort();
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     if (!error) return;
     errorBlock.current?.focus();

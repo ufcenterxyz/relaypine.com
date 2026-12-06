@@ -445,6 +445,17 @@
   display: none;
 }
 
+/* --- Model dialog ------------------------------------------------------ */
+/* A refused save re-opens the dialog with the server's message as its first
+   field: the warning note reads as the error it is. */
+.rp-management-fields > div:first-child > .rp-management-form-note[data-tone="warning"] {
+  border-left-color: var(--rp-danger);
+  background: var(--rp-danger-soft);
+}
+.rp-management-fields > div:first-child > .rp-management-form-note[data-tone="warning"] > p:first-child {
+  color: var(--rp-danger);
+}
+
 /* --- Phone cards ------------------------------------------------------- */
 .rp-card-head {
   display: flex;
@@ -928,9 +939,43 @@
   .rp-price-set-rates {
     min-height: 44px;
   }
+  /* A text action is as wide as its label: it needs the width as well. */
+  .rp-model-action {
+    min-width: 44px;
+    justify-content: center;
+  }
+  /* A short tab label ("All") is narrower than a finger. */
+  .rp-models-toolbar .rp-filter-tabs > button {
+    min-width: 44px;
+    justify-content: center;
+  }
+  /* A link inside a sentence keeps its line height and grows its hit area
+     to 44px. */
+  .rp-models-notes a,
+  .rp-tier-source a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-block: -14px;
+  }
   .rp-model-copy,
   .rp-col-actions .rp-icon-button,
   .rp-card-tier h3 > button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* The toolbar's own controls: the provider select, the search box and the
+     help tip beside the summary. */
+  .rp-models-provider,
+  .rp-models-provider button,
+  .rp-models-search,
+  .rp-models-search input {
+    min-height: 44px;
+  }
+  .rp-models-search > button,
+  .rp-models-summary button {
     width: 44px;
     height: 44px;
     min-width: 44px;

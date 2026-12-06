@@ -13,7 +13,7 @@ import { modelsAdminEn as ma } from "@/i18n/areas/modelsAdmin-en";
 import { isPriced } from "@/lib/images";
 import { isDeepSeekModel } from "@/lib/vendors";
 import { ScheduleInfo } from "./deepseek";
-import { count, dateShort, getFormatLocale, moneyExact } from "@/lib/format";
+import { count, dateTime, getFormatLocale, moneyExact } from "@/lib/format";
 import { safeReferenceURL, type PricePreview, type PricePreviewItem } from "@/lib/pricing";
 import type { FlexPrice, LongContext, Model, OffPeakPrice } from "@/lib/types";
 import { SearchInput } from "./shared";
@@ -50,6 +50,17 @@ type TierRates = Pick<LongContext, (typeof tierFields)[number] | (typeof tierCos
 const none = (note: string) => (
   <span className="rp-price-none" title={note}>{im.notApplicable}</span>
 );
+
+// A model imported without rates has nothing to compare the reference with:
+// its current figures read as a dash, not as "$0.00".
+const currentMissing = (
+  item: PricePreviewItem,
+  fields: readonly string[],
+  importMode = false,
+) =>
+  !importMode &&
+  item.before.billing_mode !== "usage_only" &&
+  fields.every((field) => rateOf(item.before, field) === 0);
 
 // A price that applies under a condition, such as a long context or Flex
 // price, after and before, under the standard grid. It shows only when
@@ -182,18 +193,25 @@ const rank = (item: PricePreviewItem) =>
 // rate and the difference, for the customer rates and the upstream costs,
 // then the tiers the reference adds or removes.
 function DiffList({ item, prices }: { item: PricePreviewItem; prices: Prices }) {
-  const diffs = (fields: readonly string[], labels: readonly string[]) =>
+  // A group with no current rates has no "before" figure: it reads as a dash,
+  // as it does in the expanded body, never as "$0.00".
+  const diffs = (
+    fields: readonly string[],
+    labels: readonly string[],
+    absent: boolean,
+  ) =>
     fields
       .map((field, index) => ({
         field,
         label: labels[index],
         before: rateOf(item.before, field),
         after: rateOf(item.after, field),
+        absent,
       }))
       .filter((diff) => diff.before !== diff.after);
   const rates = [
-    ...diffs(prices.rates, prices.labels),
-    ...diffs(prices.costs, prices.costLabels),
+    ...diffs(prices.rates, prices.labels, currentMissing(item, prices.rates)),
+    ...diffs(prices.costs, prices.costLabels, currentMissing(item, prices.costs)),
   ];
   const tiers = tierNames
     .map((name) => {
@@ -213,7 +231,9 @@ function DiffList({ item, prices }: { item: PricePreviewItem; prices: Prices }) 
       {rates.map((diff) => (
         <li key={diff.field}>
           <span className="rp-price-diff-label">{diff.label}</span>
-          <span className="rp-price-old">{moneyExact(diff.before)}</span>
+          <span className="rp-price-old">
+            {diff.absent ? none(ma.noRateSet) : moneyExact(diff.before)}
+          </span>
           <span aria-hidden="true">→</span>
           <strong className="rp-price-new">{moneyExact(diff.after)}</strong>
           <span className="rp-price-delta">{signedMoney(diff.after - diff.before)}</span>
@@ -261,14 +281,8 @@ function PriceRow({
   const name = item.name || item.id;
   const checked = selected.includes(item.id);
   const showBody = available && (importMode || expanded);
-  // A model imported without rates has nothing to compare the reference
-  // with: its current figures read as a dash, not as "$0.00".
-  const currentMissing = (fields: readonly string[]) =>
-    !importMode &&
-    item.before.billing_mode !== "usage_only" &&
-    fields.every((field) => rateOf(item.before, field) === 0);
-  const noCurrentSales = currentMissing(prices.rates);
-  const noCurrentCosts = currentMissing(prices.costs);
+  const noCurrentSales = currentMissing(item, prices.rates, importMode);
+  const noCurrentCosts = currentMissing(item, prices.costs, importMode);
   return (
     <section
       className="rp-management-price-item rp-price-row"
@@ -479,7 +493,9 @@ export function ModelPricePreview({
         ? [...new Set([...selected, ...visibleMatched])]
         : selected.filter((id) => !visibleMatched.includes(id)),
     );
-  const changedCount = preview.items.filter(changed).length;
+  // The summary counts what the list shows: a search or the "Changed only"
+  // switch narrows it, and the number must agree with the rows below it.
+  const changedCount = rows.filter(changed).length;
   // The unit note belongs to the price grid: an import of models without a
   // verified price has none.
   const hasGrid = preview.items.some((item) => item.status !== "unmatched");
@@ -490,7 +506,10 @@ export function ModelPricePreview({
         {hasGrid && <span>{p.perMillion}</span>}
         <span>
           <Clock3 size={12} aria-hidden="true" />
-          {p.checked}: {dateShort(preview.checked_at)}
+          {p.checked}:{" "}
+          <time dateTime={preview.checked_at}>
+            {dateTime(preview.checked_at)}
+          </time>
         </span>
         <span
           className="rp-price-expiry"
@@ -522,7 +541,7 @@ export function ModelPricePreview({
             <span className="rp-price-summary" role="status">
               {ma.changedSummary
                 .replace("{changed}", count(changedCount))
-                .replace("{total}", count(preview.items.length))}
+                .replace("{total}", count(rows.length))}
             </span>
           </div>
           <div className="rp-price-selection">

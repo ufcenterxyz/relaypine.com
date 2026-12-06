@@ -1,19 +1,22 @@
 "use client";
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Button } from "@heroui/react";
+import { Button, Tab, Tabs } from "@heroui/react";
 import { KeyRound } from "lucide-react";
 import { en as t } from "@/i18n/en";
 import { pricingEn as p } from "@/i18n/pricing-en";
 import { imageEn as im } from "@/i18n/image-en";
+import { marketing as mk } from "@/i18n/marketing-en";
 import { deepseek as ds } from "@/i18n/deepseek-en";
 import { modelsEn as m } from "@/i18n/areas/models-en";
 import { count } from "@/lib/format";
-import { offPeakPriced, vendorLabel, vendorOf } from "@/lib/vendors";
+import { offPeakPriced, protocolsOf, vendorLabel, vendorOf } from "@/lib/vendors";
 import type { Model } from "@/lib/types";
 import { useConsole } from "../console-provider";
 import {
+  CodeBlock,
   DataTable,
+  Dialog,
   Empty,
   FilterTabs,
   InfoLine,
@@ -24,7 +27,13 @@ import {
   SearchInput,
   type Column,
 } from "../shared";
-import { Integration } from "../marketing";
+import {
+  deepSeekAgentSnippets,
+  modelCount,
+  sdkCode,
+  sdkModels,
+  type SdkProvider,
+} from "../marketing";
 import { ScheduleInfo } from "../deepseek";
 import {
   ModelID,
@@ -77,7 +86,7 @@ function rateCells(model: Model, decimals: number[]) {
         <RateLine rate={model.image_output_rate ?? 0} label={im.image} decimals={decimals[1]} />
       </span>,
       <RateFigure key="cached" rate={model.cached_rate} decimals={decimals[2]} />,
-      <span key="write" className="rp-rate-none">{im.notApplicable}</span>,
+      <RateFigure key="write" rate={model.cache_write_rate} decimals={decimals[3]} />,
     ];
   }
   return rateCategories.map(({ sales }, index) => (
@@ -192,6 +201,129 @@ function ModelCard({
   );
 }
 
+// The integration snippet for one model, on the API that serves it. The
+// shared Integration dialog names the first model of the API it opens on and
+// keeps a tab for an API the workspace has no models on, so it can neither
+// open on a chosen model nor hide an empty tab: this one opens on the model's
+// own API with its ID in the example, and offers only the APIs that have
+// models.
+function CallModelDialog({
+  model,
+  models,
+  appURL,
+  onClose,
+}: {
+  model: Model;
+  models: Model[];
+  appURL: string;
+  onClose: () => void;
+}) {
+  const available = useMemo(() => sdkModels(models), [models]);
+  const own: SdkProvider =
+    protocolsOf(model)[0] === "anthropic" ? "anthropic" : "openai";
+  // The model's own API first, then the other APIs this workspace can call.
+  const order = useMemo(
+    () => [
+      own,
+      ...(["openai", "anthropic"] as const).filter(
+        (api) => api !== own && available[api].length > 0,
+      ),
+    ],
+    [available, own],
+  );
+  const [provider, setProvider] = useState<SdkProvider>(own);
+  const listed = useMemo(() => {
+    const items = available[provider];
+    // The dialog exists for this model, so its own API always lists it.
+    return provider === own && !items.some((item) => item.id === model.id)
+      ? [model, ...items]
+      : items;
+  }, [available, provider, own, model]);
+  // The example calls a text endpoint: on the model's own API it names that
+  // model, elsewhere the first text model of the API.
+  const example =
+    provider === own
+      ? model.id
+      : (listed.find((item) => item.kind !== "image") ?? listed[0])?.id;
+  // The agent settings belong to the model that was called, as before.
+  const agents = useMemo(
+    () => deepSeekAgentSnippets(appURL, [model]),
+    [appURL, model],
+  );
+  return (
+    <Dialog
+      isOpen
+      onClose={onClose}
+      size="2xl"
+      title={t.integrationTitle}
+      description={example ? t.integrationBodyModels : t.integrationBody}
+      className="rp-modal max-h-[85dvh]"
+      classNames={{
+        backdrop: "bg-black/40",
+        header: "pt-7",
+        body: "gap-4 pb-6",
+      }}
+    >
+      <Tabs
+        role="group"
+        aria-label={t.provider}
+        selectedKey={provider}
+        onSelectionChange={(key) => setProvider(key as SdkProvider)}
+        variant="underlined"
+        color="primary"
+      >
+        {order.map((api) => (
+          <Tab key={api} title={api === "openai" ? t.openai : t.anthropic} />
+        ))}
+      </Tabs>
+      <p className="text-sm text-default-500">
+        {listed.length
+          ? t.integrationModels.replace("{models}", modelCount(listed.length))
+          : t.integrationNoModels}
+      </p>
+      <CodeBlock
+        label={mk.codeFile}
+        code={sdkCode(provider, example, appURL)}
+        tone="ink"
+      />
+      {agents && (
+        <section
+          className="rp-integration-agents"
+          aria-labelledby="deepseek-agents-title"
+        >
+          <h3 id="deepseek-agents-title">{ds.agentsTitle}</h3>
+          <p className="text-sm leading-6 text-default-500">{ds.servedBy}</p>
+          <p className="text-sm leading-6 text-default-500">
+            {ds.agentBodyLimit}
+          </p>
+          <CodeBlock label={ds.claudeCodeTitle} code={agents.claudeCode} />
+          {agents.claudeCodeNote && (
+            <p className="text-sm leading-6 text-default-500">
+              {agents.claudeCodeNote}
+            </p>
+          )}
+          <p className="text-sm leading-6 text-default-500">
+            {ds.claudeCodeWebSearch}
+          </p>
+          <CodeBlock
+            label="settings.json"
+            code={agents.claudeCodeSettings}
+          />
+          <CodeBlock label={ds.codexTitle} code={agents.codex} />
+          <p className="text-sm leading-6 text-default-500">
+            {ds.codexWebSearch}
+          </p>
+          {agents.codexNote && (
+            <p className="text-sm leading-6 text-default-500">
+              {agents.codexNote}
+            </p>
+          )}
+        </section>
+      )}
+    </Dialog>
+  );
+}
+
 // A workspace with no API key gets the next step, not only the price list.
 function NoKeysBanner() {
   return (
@@ -291,40 +423,44 @@ export function Models() {
     <ListPage>
       <PageHeader title={t.models} description={m.description} />
       {state.keys.length === 0 && <NoKeysBanner />}
-      <ListToolbar
-        summary={
-          <span className="rp-models-summary">
-            <span>
-              {p.results
-                .replace("{visible}", count(visible.length))
-                .replace("{total}", count(models.length))}
+      {/* The area's toolbar rules key on this class: the tab labels stay on
+          one line, the band re-orders below 1100px and tightens on a phone. */}
+      <div className="rp-models-toolbar">
+        <ListToolbar
+          summary={
+            <span className="rp-models-summary">
+              <span>
+                {p.results
+                  .replace("{visible}", count(visible.length))
+                  .replace("{total}", count(models.length))}
+              </span>
+              <span>{t.perMillion}</span>
+              <InfoTip label={m.ratesHelpTitle} title={m.ratesHelpTitle}>
+                <p>{t.ratesHelp}</p>
+                <p>{m.maxOutputHelp}</p>
+                <p>{m.tiersNote}</p>
+              </InfoTip>
             </span>
-            <span>{t.perMillion}</span>
-            <InfoTip label={m.ratesHelpTitle} title={m.ratesHelpTitle}>
-              <p>{t.ratesHelp}</p>
-              <p>{m.maxOutputHelp}</p>
-              <p>{m.tiersNote}</p>
-            </InfoTip>
-          </span>
-        }
-      >
-        <FilterTabs
-          label={p.filterProvider}
-          value={provider}
-          onChange={setProvider}
-          options={[
-            { key: "all", label: t.all, count: models.length },
-            ...vendors,
-          ]}
-        />
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          placeholder={m.searchPlaceholder}
-          label={m.searchPlaceholder}
-          className="rp-models-search"
-        />
-      </ListToolbar>
+          }
+        >
+          <FilterTabs
+            label={p.filterProvider}
+            value={provider}
+            onChange={setProvider}
+            options={[
+              { key: "all", label: t.all, count: models.length },
+              ...vendors,
+            ]}
+          />
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder={m.searchPlaceholder}
+            label={m.searchPlaceholder}
+            className="rp-models-search"
+          />
+        </ListToolbar>
+      </div>
       <DataTable
         caption={t.models}
         dense
@@ -362,15 +498,27 @@ export function Models() {
                 >
                   {p.resetFilters}
                 </Button>
-              ) : undefined
+              ) : (
+                // An empty catalog still offers the next step: the key that
+                // calls the models once they are enabled, or the requests
+                // the workspace has made so far.
+                <Button
+                  as={Link}
+                  href={state.keys.length ? "/app/usage" : "/app/keys"}
+                  color="primary"
+                >
+                  {state.keys.length ? m.viewUsage : t.createKey}
+                </Button>
+              )
             }
           />
         }
         footer={<CatalogNotes models={models} />}
       />
       {call && (
-        <Integration
-          models={[call]}
+        <CallModelDialog
+          model={call}
+          models={models}
           appURL={state.app_url.replace(/\/$/, "")}
           onClose={() => setCall(null)}
         />

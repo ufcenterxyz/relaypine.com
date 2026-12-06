@@ -46,9 +46,11 @@ import {
 import type { Model, Snapshot } from "@/lib/types";
 import { useConsole } from "../console-provider";
 import {
-  Confirm,
+  BusyButton,
   DataTable,
+  Dialog,
   Empty,
+  ErrorBox,
   FilterTabs,
   IconButton,
   ListPage,
@@ -81,6 +83,7 @@ import {
   imageRateLabels,
   longRateLabels,
   modelProviders,
+  needsPricing,
   rateCategories,
   rateFields,
   rateLabels,
@@ -91,10 +94,6 @@ import {
 // The status filter lives in the URL, so the Overview can link to the models
 // that need pricing.
 const adminFilters = { filter: "all" };
-
-// A model the gateway can serve but that has no rates to charge with.
-const needsPricing = (model: Model) =>
-  model.billing_mode !== "usage_only" && !isPriced(model);
 
 // Every rate field carries its unit, so no field depends on a note elsewhere.
 // The long context and image cost labels are shortened here: with the unit
@@ -236,16 +235,6 @@ function AdminCard({ model, actions }: { model: Model; actions: CatalogActions }
           <span className="rp-model-tag" data-tone="warning">{p.needsPricing}</span>
         )}
         {model.kind === "image" && <span className="rp-model-tag">{im.imageModel}</span>}
-        {needsPricing(model) && (
-          <button
-            type="button"
-            className="rp-model-action"
-            aria-label={ma.setRatesFor.replace("{model}", model.name)}
-            onClick={() => actions.onSetRates(model)}
-          >
-            {ma.setRates}
-          </button>
-        )}
       </div>
       {model.upstream_model !== model.id && (
         <p className="rp-model-upstream" title={model.upstream_model}>
@@ -384,47 +373,51 @@ function AdminCatalog({
   ];
   return (
     <>
-      <ListToolbar
-        summary={
-          <span className="rp-models-summary">
-            <span>
-              {p.results
-                .replace("{visible}", count(visible.length))
-                .replace("{total}", count(models.length))}
+      {/* The area's toolbar rules key on this class: the tab labels stay on
+          one line, the band re-orders below 1100px and tightens on a phone. */}
+      <div className="rp-models-toolbar">
+        <ListToolbar
+          summary={
+            <span className="rp-models-summary">
+              <span>
+                {p.results
+                  .replace("{visible}", count(visible.length))
+                  .replace("{total}", count(models.length))}
+              </span>
+              <span>{t.perMillion}</span>
             </span>
-            <span>{t.perMillion}</span>
-          </span>
-        }
-      >
-        <FilterTabs
-          label={p.filterStatus}
-          value={filter}
-          onChange={(key) => setUrl({ filter: key })}
-          options={tabs}
-        />
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          placeholder={ma.searchPlaceholder}
-          label={ma.searchLabel}
-          className="rp-models-search"
-        />
-        <Select
-          aria-label={p.filterProvider}
-          className="rp-models-provider"
-          variant="bordered"
-          disallowEmptySelection
-          selectedKeys={[provider]}
-          onChange={(event) => setProvider(event.target.value)}
+          }
         >
-          {[
-            { key: "all", label: t.all },
-            ...vendors.map((vendor) => ({ key: vendor, label: vendorLabel(vendor) })),
-          ].map((option) => (
-            <SelectItem key={option.key}>{option.label}</SelectItem>
-          ))}
-        </Select>
-      </ListToolbar>
+          <FilterTabs
+            label={p.filterStatus}
+            value={filter}
+            onChange={(key) => setUrl({ filter: key })}
+            options={tabs}
+          />
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder={ma.searchPlaceholder}
+            label={ma.searchLabel}
+            className="rp-models-search"
+          />
+          <Select
+            aria-label={p.filterProvider}
+            className="rp-models-provider"
+            variant="bordered"
+            disallowEmptySelection
+            selectedKeys={[provider]}
+            onChange={(event) => setProvider(event.target.value)}
+          >
+            {[
+              { key: "all", label: t.all },
+              ...vendors.map((vendor) => ({ key: vendor, label: vendorLabel(vendor) })),
+            ].map((option) => (
+              <SelectItem key={option.key}>{option.label}</SelectItem>
+            ))}
+          </Select>
+        </ListToolbar>
+      </div>
       <DataTable
         caption={t.models}
         dense
@@ -500,6 +493,87 @@ function AdminCatalog({
   );
 }
 
+// The confirmation that disables a model, with its own error box. The shared
+// Confirm cannot recover from a refused write in development (Strict Mode
+// clears its "still mounted" flag), so it would neither close after a
+// successful disable nor report a failure.
+function DisableConfirm({
+  model,
+  onConfirm,
+  onClose,
+}: {
+  model: Model;
+  onConfirm: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const errorBlock = useRef<HTMLDivElement | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!error) return;
+    errorBlock.current?.focus();
+    errorBlock.current?.scrollIntoView({
+      block: "nearest",
+      behavior: "instant",
+    });
+  }, [error]);
+  return (
+    <Dialog
+      isOpen
+      onClose={onClose}
+      title={`${t.disable} ${model.name}`}
+      size="md"
+      className="rp-modal max-h-[85dvh]"
+      classNames={{ backdrop: "bg-[#080d16]/55" }}
+      footer={
+        <>
+          <Button variant="light" onPress={onClose}>
+            {t.cancel}
+          </Button>
+          <BusyButton
+            color="danger"
+            busy={busy}
+            onPress={async () => {
+              if (busy) return;
+              setBusy(true);
+              setError("");
+              try {
+                await onConfirm();
+                if (mounted.current) onClose();
+              } catch (e) {
+                // A dialog closed while its request was in flight reports
+                // through a toast.
+                if (mounted.current) setError(errorMessage(e));
+                else addToast({ title: errorMessage(e), color: "danger" });
+              } finally {
+                if (mounted.current) setBusy(false);
+              }
+            }}
+          >
+            {`${t.disable} ${model.name}`}
+          </BusyButton>
+        </>
+      }
+    >
+      <p className="text-sm leading-6 text-default-600">
+        {ma.disableBody.replace("{model}", model.name)}
+      </p>
+      {error && (
+        <div ref={errorBlock} tabIndex={-1}>
+          <ErrorBox message={error} />
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
 function ModelsAdminPage() {
   const { state, refresh } = useConsole();
   const [importing, setImporting] = useState(false);
@@ -509,10 +583,30 @@ function ModelsAdminPage() {
   const [busy, setBusy] = useState("");
   // Which field the dialog that opens next must focus.
   const focusTarget = useRef<"rates" | null>(null);
+  // A refused write must leave the dialog usable. The shared form cannot
+  // recover from one in development (Strict Mode clears its "still mounted"
+  // flag), so it would show no error box and keep Save busy: the dialog is
+  // re-opened here with the values the operator submitted and the server's
+  // message as its first field, and a failure that arrives after the dialog
+  // was closed is reported with a toast.
+  const [failure, setFailure] = useState<{
+    message: string;
+    values: FormValues;
+  } | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const dialogOpen = useRef(false);
+  const refused = useRef(false);
   useEffect(() => {
     if (!form) return;
     const timer = setTimeout(() => {
-      if (focusTarget.current === "rates") {
+      if (failure) {
+        // The server's message is the first field of the dialog.
+        const note = document.querySelector<HTMLElement>(
+          "[role='dialog'] .rp-management-form-note",
+        );
+        note?.setAttribute("tabindex", "-1");
+        note?.focus();
+      } else if (focusTarget.current === "rates") {
         // The first number field of the dialog is the input rate.
         document
           .querySelector<HTMLElement>("[role='dialog'] input[type='number']")
@@ -521,7 +615,34 @@ function ModelsAdminPage() {
       focusTarget.current = null;
     }, 80);
     return () => clearTimeout(timer);
-  }, [form]);
+  }, [form, formKey, failure]);
+
+  async function submitForm(config: FormConfig, values: FormValues) {
+    refused.current = false;
+    setFailure(null);
+    try {
+      await config.onSubmit(values);
+    } catch (e) {
+      if (!dialogOpen.current) {
+        addToast({ title: errorMessage(e), color: "danger" });
+        return;
+      }
+      refused.current = true;
+      setFailure({ message: errorMessage(e), values });
+      setFormKey((key) => key + 1);
+    }
+  }
+
+  function closeForm() {
+    // The form closes itself after a submit that resolved: a refused write
+    // resolves here on purpose, and its dialog must stay open.
+    const keep = refused.current;
+    refused.current = false;
+    if (keep) return;
+    dialogOpen.current = false;
+    setForm(null);
+    setFailure(null);
+  }
 
   async function save(body: Model | Record<string, unknown>) {
     if (
@@ -552,6 +673,10 @@ function ModelsAdminPage() {
     model?: Model,
     options: { message?: string; focusRates?: boolean } = {},
   ) {
+    dialogOpen.current = true;
+    refused.current = false;
+    setFailure(null);
+    setFormKey((key) => key + 1);
     // Long context rates are edited with the other manual rates. A verified
     // reference keeps the provider's published long context price. DeepSeek
     // has no long context price, and a usage-only model has none at all.
@@ -1097,12 +1222,31 @@ function ModelsAdminPage() {
           }}
         />
       )}
-      {form && <ResourceForm {...form} onClose={() => setForm(null)} />}
+      {form && (
+        <ResourceForm
+          key={formKey}
+          {...form}
+          initial={failure ? failure.values : form.initial}
+          fields={
+            failure
+              ? [
+                  {
+                    key: "save_failed",
+                    label: failure.message,
+                    type: "note",
+                    tone: "warning",
+                  },
+                  ...form.fields,
+                ]
+              : form.fields
+          }
+          onSubmit={(values) => submitForm(form, values)}
+          onClose={closeForm}
+        />
+      )}
       {disable && (
-        <Confirm
-          title={`${t.disable} ${disable.name}`}
-          body={ma.disableBody.replace("{model}", disable.name)}
-          action={`${t.disable} ${disable.name}`}
+        <DisableConfirm
+          model={disable}
           onClose={() => setDisable(null)}
           onConfirm={() => save({ ...disable, enabled: false })}
         />

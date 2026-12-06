@@ -12,7 +12,7 @@ import { deepseek as ds } from "@/i18n/deepseek-en";
 import { modelsEn as m } from "@/i18n/areas/models-en";
 import { modelsAdminEn as ma } from "@/i18n/areas/modelsAdmin-en";
 import { safeReferenceURL } from "@/lib/pricing";
-import { isImageUpstream } from "@/lib/images";
+import { isImageUpstream, isPriced } from "@/lib/images";
 import { count, dateTime, getFormatLocale, moneyExact } from "@/lib/format";
 import { protocolsOf, vendorGlyph, vendorLabel } from "@/lib/vendors";
 import type { Model } from "@/lib/types";
@@ -71,6 +71,14 @@ export const longRateLabels = [
 
 export const routesImages = (values: Record<string, unknown>) =>
   isImageUpstream(String(values.provider ?? ""), String(values.upstream_model ?? ""));
+
+// A model the gateway can serve but that has no rates to charge with. The
+// tab, the phone card, the row tag, the "Set rates" action and the enable
+// path all ask this one question, so a model with one rate but not the other
+// reads the same everywhere.
+export const needsPricing = (model: Model) =>
+  model.billing_mode !== "usage_only" && !isPriced(model);
+
 // The rates an enabled model needs. Image models publish no text output price.
 export const requiredRates = (values: Record<string, unknown>) =>
   routesImages(values)
@@ -394,7 +402,7 @@ const costOutputOf = (model: Model) =>
 export function AdminSalesRates({ model }: { model: Model }) {
   const usageOnly = model.billing_mode === "usage_only";
   const output = outputOf(model);
-  const unpriced = !usageOnly && !model.input_rate && !output;
+  const unpriced = needsPricing(model);
   return (
     <Popover placement="bottom-end" showArrow>
       <PopoverTrigger>
@@ -469,8 +477,7 @@ export function AdminModelCell({
 }) {
   const reference = model.pricing_reference;
   const url = safeReferenceURL(reference?.source_url);
-  const unpriced =
-    model.billing_mode !== "usage_only" && !model.input_rate && !model.output_rate;
+  const unpriced = needsPricing(model);
   return (
     <div className="rp-model-cell">
       <p className="rp-model-name">{model.name}</p>

@@ -39,12 +39,15 @@ export function ModelPriceUpdate({ onClose, onUpdated }: {
     errorBlock.current?.focus();
     errorBlock.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, [error]);
-  useEffect(
-    () => () => {
+  // Strict Mode unmounts and remounts a component once in development, so the
+  // flag has to be set again by the effect itself; otherwise it stays false
+  // and neither the error box, nor the receipt, nor the close ever happens.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   // The first check preselects the models the reference matched. A later
   // check keeps the operator's selection for the models it can still apply.
@@ -166,7 +169,6 @@ export function ModelPriceUpdate({ onClose, onUpdated }: {
       }}
       footer={
         <>
-          <Button variant="light" onPress={close}>{t.close}</Button>
           {receipt === null && (
             <BusyButton
               variant="bordered"
@@ -178,6 +180,7 @@ export function ModelPriceUpdate({ onClose, onUpdated }: {
               {p.retry}
             </BusyButton>
           )}
+          <Button variant="light" onPress={close}>{t.close}</Button>
           <BusyButton
             color="primary"
             busy={applying || loading || (receipt === null && !selected.length)}
