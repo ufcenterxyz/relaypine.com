@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Button,
   Input,
@@ -23,6 +23,7 @@ import { consoleEn as c } from "@/i18n/console-en";
 import { backupEn as b } from "@/i18n/backup-en";
 import { routingEn as r } from "@/i18n/areas/routing-en";
 import { api, errorMessage } from "@/lib/api";
+import { isBackup } from "@/lib/backups";
 import { useConsole } from "../console-provider";
 import { ErrorBox, PageHeader, Status } from "../shared";
 
@@ -80,12 +81,12 @@ export function Routing() {
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [wasDirty, setWasDirty] = useState(false);
   const form = useRef<HTMLFormElement | null>(null);
   const fields = useRef<HTMLDivElement | null>(null);
   const errorBlock = useRef<HTMLDivElement | null>(null);
   const save = useRef<HTMLButtonElement | null>(null);
   const bar = useRef<HTMLDivElement | null>(null);
-  const wasDirty = useRef(false);
   // A refresh that lands while the form is clean updates it; an edit in
   // progress is kept, so a second operator cannot wipe it.
   if (saved !== synced) {
@@ -108,15 +109,38 @@ export function Routing() {
   const concurrencyError = limitError(concurrency, CONCURRENCY_MAX, r.concurrencyError);
   const selected =
     STRATEGIES.find((option) => option.value === strategy) ?? STRATEGIES[0];
-  const hasBackup = (state.endpoints ?? []).some(
-    (endpoint) => endpoint.role === "backup",
-  );
+  const backups = (state.endpoints ?? []).filter(isBackup);
+  // A failed save's message belongs to a dirty form: once the form is clean
+  // again there is nothing left to save, so the message goes with it. A
+  // refresh that lands while dirty and makes the form clean ends here too.
+  if (dirty !== wasDirty) {
+    setWasDirty(dirty);
+    if (!dirty) setError("");
+  }
+
+  // The bar bleeds to the edges of the content area. The form column is capped
+  // at 1440px and centred inside it, so the distance to the edge is not a
+  // constant: above the cap a fixed gutter stops short of it. CSS cannot see
+  // the scroller's width from here, so the distance is measured.
+  useLayoutEffect(() => {
+    const element = form.current;
+    const scroller = element?.closest<HTMLElement>(".rp-console-content");
+    if (!element || !scroller) return;
+    const measure = () =>
+      element.style.setProperty(
+        "--rp-routing-bleed",
+        `${element.getBoundingClientRect().left - scroller.getBoundingClientRect().left}px`,
+      );
+    measure();
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(scroller);
+    return () => observer?.disconnect();
+  }, []);
 
   // The bar that arrives with the first edit must not cover the field being
   // edited: bring the whole field, with the message under it, above the bar.
   useEffect(() => {
-    if (dirty === wasDirty.current) return;
-    wasDirty.current = dirty;
     if (!dirty) return;
     const focused = document.activeElement;
     const scroller = form.current?.closest<HTMLElement>(".rp-console-content");
@@ -143,7 +167,6 @@ export function Routing() {
 
   function discard() {
     if (busy) return;
-    setError("");
     setStrategy(saved.strategy);
     setRPM(String(saved.tenant_rpm));
     setConcurrency(String(saved.tenant_concurrency));
@@ -208,10 +231,8 @@ export function Routing() {
                 aria-label={t.strategy}
                 value={strategy}
                 onValueChange={setStrategy}
-                description={r.tieNote}
                 classNames={{
                   wrapper: "rp-routing-strategies",
-                  description: "rp-routing-footnote",
                 }}
               >
                 {STRATEGIES.map((option) => (
@@ -239,6 +260,10 @@ export function Routing() {
                   </Radio>
                 ))}
               </RadioGroup>
+              {/* A footnote, not the group's description: HeroUI appends the
+                  group's description id to every radio's aria-describedby,
+                  so the note was announced once per option. */}
+              <p className="rp-routing-footnote">{r.tieNote}</p>
             </div>
           </section>
           <section className="rp-console-routing-section rp-console-limits-section">
@@ -249,6 +274,7 @@ export function Routing() {
               <div>
                 <h2>{t.tenantLimits}</h2>
                 <p>{c.limitsBody}</p>
+                <p>{r.limitsConsequence}</p>
               </div>
             </div>
             <div className="rp-routing-section-body rp-routing-limits" ref={fields}>
@@ -332,10 +358,17 @@ export function Routing() {
             <Network size={16} strokeWidth={1.6} />
             <p>{r.eligibilityNote}</p>
           </div>
-          {hasBackup && (
+          {backups.length > 0 && (
             <div className="rp-console-routing-note rp-routing-note-next">
               <LifeBuoy size={16} strokeWidth={1.6} />
-              <p>{b.routingBody}</p>
+              {/* The note names the providers that are configured: the shared
+                  sentence already names both supported ones, and the gateway
+                  keeps one route per supported provider. */}
+              <p>
+                {backups.length === 1
+                  ? r.backupNote.replace("{providers}", backups[0].name)
+                  : b.routingBody}
+              </p>
             </div>
           )}
         </aside>
@@ -371,7 +404,9 @@ export function Routing() {
             >
               {t.save}
             </Button>
-            <div className="rp-routing-status">
+            {/* The dirty state is announced here: the Chip has no role of its
+                own, so nothing else says that the form changed. */}
+            <div className="rp-routing-status" aria-live="polite">
               {dirty ? <Status tone="warning" label={r.unsaved} /> : r.allSaved}
             </div>
             {dirty && (

@@ -19,10 +19,16 @@ export const routingEn = {
     "Best when credentials differ in both size and budget.",
   tieNote:
     "Ties go to the credential with the higher Priority, then the lower credential ID. Backup routes are always tried after every primary route, in Priority order.",
-  rpmHelp:
-    "1 to 100,000. Over the limit the gateway answers HTTP 429 with Retry-After.",
-  concurrencyHelp:
-    "1 to 1,000 requests in flight. Over the limit the gateway answers HTTP 429 with Retry-After.",
+  // What happens over a limit is the same for both fields, so it is said once,
+  // under the heading; the fields carry their ranges only.
+  limitsConsequence:
+    "Over the limit the gateway answers HTTP 429 with Retry-After.",
+  rpmHelp: "1 to 100,000 per workspace.",
+  concurrencyHelp: "1 to 1,000 requests in flight.",
+  // The note under the explainer, when one backup provider is configured.
+  // Both supported providers are named by backupEn.routingBody.
+  backupNote:
+    "{providers} takes a request only after every official route has failed or is unavailable, in the order set under Upstreams.",
   rpmError: "Requests per minute must be a whole number from 1 to 100,000.",
   concurrencyError:
     "Concurrent requests must be a whole number from 1 to 1,000.",

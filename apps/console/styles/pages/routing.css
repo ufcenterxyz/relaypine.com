@@ -2,10 +2,6 @@
    live in globals.css and components.css. console.css lays out the form grid,
    the two section cards and the explainer; everything inside them, and the
    Save bar, is defined here. */
-.rp-console-routing-form {
-  /* The content area's side padding, so the Save bar can bleed to its edges. */
-  --rp-routing-gutter: 36px;
-}
 /* A stuck bar ends at the bottom of the scroller's content box, so the
    content area's bottom padding would show the form under it. This page ends
    with the bar instead. */
@@ -81,8 +77,11 @@
   margin-top: 4px;
   color: var(--rp-ink);
 }
+/* A paragraph after the radio group, not the group's description: 22px is the
+   14px this note always had plus the group's own 8px gap, which it no longer
+   sits inside. */
 .rp-routing-footnote {
-  margin-top: 14px;
+  margin-top: 22px;
   font-size: 12px;
   line-height: 18px;
   color: var(--rp-muted);
@@ -141,8 +140,13 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin-inline: calc(-1 * var(--rp-routing-gutter));
-  padding: 12px var(--rp-routing-gutter);
+  /* The distance from the form column to the edges of the content area,
+     measured in routing.tsx: the column is capped at 1440px and centred, so
+     above the cap a fixed gutter stops short of them. The padding keeps the
+     bar's own content on the form column. Unmeasured, the bar stays on the
+     column. */
+  margin-inline: calc(-1 * var(--rp-routing-bleed, 0px));
+  padding: 12px var(--rp-routing-bleed, 0px);
   border-top: 1px solid var(--rp-line);
   background: var(--rp-surface);
 }
@@ -182,15 +186,7 @@
   padding-left: 44px;
 }
 
-@media (max-width: 1279px) {
-  .rp-console-routing-form {
-    --rp-routing-gutter: 26px;
-  }
-}
 @media (max-width: 767px) {
-  .rp-console-routing-form {
-    --rp-routing-gutter: 17px;
-  }
   .rp-console-content:has(.rp-console-routing-form) {
     scroll-padding-bottom: 180px;
   }
