@@ -14,6 +14,7 @@ import { ArrowRight, Check, Database, RefreshCw } from "lucide-react";
 import { validPricePreview, type PricePreview } from "@/lib/pricing";
 import { ModelPricePreview } from "./model-price-preview";
 import { en as t } from "@/i18n/en";
+import { modelsAdminEn as ma } from "@/i18n/areas/modelsAdmin-en";
 import { api, errorMessage } from "@/lib/api";
 import { count } from "@/lib/format";
 import type { Credential, DiscoveredModel, Endpoint, Model } from "@/lib/types";
@@ -91,9 +92,33 @@ function validReceipt(value: unknown, ids: string[]): value is ImportReceipt {
     data.results.filter((item) => item.status === "skipped").length === data.skipped_count;
 }
 const byteLength = (value: string) => new TextEncoder().encode(value).length;
-const importSummary = (receipt: ImportReceipt) => t.modelImportSummary
-  .replace("{created}", count(receipt.created_count))
-  .replace("{skipped}", count(receipt.skipped_count));
+// What the import did, in words that agree in number: a model imported
+// without a verified price is disabled until its rates are set.
+function importSummary(receipt: ImportReceipt, disabledIDs: Set<string>) {
+  const created = receipt.created_count;
+  const skipped = receipt.skipped_count;
+  const disabled = receipt.results.filter(
+    (item) => item.status === "created" && disabledIDs.has(item.id),
+  ).length;
+  if (!created) return ma.importedNone.replace("{skipped}", count(skipped));
+  const parts = [
+    disabled === created
+      ? disabled === 1
+        ? ma.importedDisabledOne
+        : ma.importedDisabledMany.replace("{count}", count(disabled))
+      : disabled
+        ? ma.importedMixed
+            .replace("{enabled}", count(created - disabled))
+            .replace("{disabled}", count(disabled))
+        : created === 1
+          ? ma.importedOne
+          : ma.importedMany.replace("{count}", count(created)),
+  ];
+  if (skipped) parts.push(ma.importedSkipped.replace("{skipped}", count(skipped)));
+  return parts.join(" ");
+}
+
+const stepLabels = [p.discoverStep, p.selectStep, p.reviewStep];
 
 export function ModelImport({
   credentials,
@@ -102,6 +127,7 @@ export function ModelImport({
   onImported,
   onClose,
   onCredentialSaved,
+  onSetRates,
 }: {
   credentials: Credential[];
   endpoints: Endpoint[];
@@ -109,6 +135,8 @@ export function ModelImport({
   onImported: () => Promise<void>;
   onClose: () => void;
   onCredentialSaved: () => Promise<void>;
+  // Opens the model dialog for a model imported without rates.
+  onSetRates?: (model: Model) => void;
 }) {
   const eligible = credentials.filter(
     (credential) =>
@@ -121,6 +149,7 @@ export function ModelImport({
   const [credentialID, setCredentialID] = useState(eligible[0]?.id || "");
   const [result, setResult] = useState<Discovery | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [dropped, setDropped] = useState(0);
   const [pricePreview, setPricePreview] = useState<PricePreview | null>(null);
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
   const [importing, setImporting] = useState(false);
@@ -133,7 +162,9 @@ export function ModelImport({
   const pending = useRef<AbortController | null>(null);
   const revision = useRef(0);
   const busy = useRef(false);
+  const mounted = useRef(true);
   const errorBlock = useRef<HTMLDivElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   const credential = eligible.find((item) => item.id === credentialID);
   const endpoint = endpoints.find(
     (item) => item.id === credential?.endpoint_id,
@@ -152,59 +183,84 @@ export function ModelImport({
     (!endpoint?.models.length ||
       endpoint.models.includes("*") ||
       endpoint.models.includes(model.id));
-  const options: ModelImportOption[] = (result?.models || []).map((model) => ({
-    id: model.id,
-    name: model.name.trim() || model.id,
-    unavailable: existing.has(model.id) ? "configured" : !allowed(model) ? "restricted" :
-      byteLength(model.id) > 64 ||
-      byteLength(model.name.trim() || model.id) > 120 ? "alias_required" : undefined,
-  }));
+  const optionsFor = (discovery: Discovery | null): ModelImportOption[] =>
+    (discovery?.models || []).map((model) => ({
+      id: model.id,
+      name: model.name.trim() || model.id,
+      unavailable: existing.has(model.id) ? "configured" : !allowed(model) ? "restricted" :
+        byteLength(model.id) > 64 ||
+        byteLength(model.name.trim() || model.id) > 120 ? "alias_required" : undefined,
+    }));
+  const options = optionsFor(result);
   const selectedModels = (result?.models || []).filter((model) => selected.includes(model.id));
-
+  // 0 Connect, 1 Select models, 2 Review & import.
+  const step = pricePreview || receipt ? 2 : result?.status === "verified" && !scopeChanged ? 1 : 0;
+  const stepRef = useRef(step);
+  // The models the import created without a verified price: disabled drafts.
+  const disabledIDs = new Set(
+    (pricePreview?.items || [])
+      .filter((item) => item.status === "unmatched")
+      .map((item) => item.id),
+  );
 
   useEffect(
     () => () => {
+      mounted.current = false;
       revision.current += 1;
       pending.current?.abort();
     },
     [],
   );
   useEffect(() => {
-    if (error)
-      errorBlock.current?.scrollIntoView({
-        block: "nearest",
-        behavior: "instant",
-      });
+    if (!error) return;
+    errorBlock.current?.focus();
+    errorBlock.current?.scrollIntoView({
+      block: "nearest",
+      behavior: "instant",
+    });
   }, [error]);
+  // A step change moves focus to the new step's heading.
+  useEffect(() => {
+    if (stepRef.current === step) return;
+    stepRef.current = step;
+    headingRef.current?.focus();
+  }, [step]);
   useEffect(() => {
     if (!loading) return;
     const timer = setTimeout(() => setSlow(true), 10000);
     return () => clearTimeout(timer);
   }, [loading]);
+  function reset() {
+    revision.current += 1;
+    pending.current?.abort();
+    pending.current = null;
+    busy.current = false;
+    setResult(null);
+    setPricePreview(null);
+    setSelected([]);
+    setDropped(0);
+    setError("");
+    setLoading(false);
+    setSlow(false);
+  }
   function changeCredential(value: string) {
     if (
       !eligible.some((item) => item.id === value) ||
       (busy.current && !pending.current) || !!receipt
     )
       return;
-    revision.current += 1;
-    pending.current?.abort();
-    pending.current = null;
-    busy.current = false;
+    reset();
     setCredentialID(value);
-    setResult(null);
-    setPricePreview(null);
-    setSelected([]);
-    setError("");
-    setLoading(false);
-    setSlow(false);
     setWorkspace(
       eligible.find((item) => item.id === value)?.workspace_id || "",
     );
     setSavedWorkspace(null);
   }
+  // Escape, Close and Cancel stay available while a request is in flight: a
+  // read-only lookup is abandoned, and an import finishes in the background
+  // and reports through a toast.
   function close() {
-    if (!busy.current) onClose();
+    onClose();
   }
   async function discover() {
     if (busy.current) return;
@@ -223,9 +279,10 @@ export function ModelImport({
     setLoading(true);
     setSlow(false);
     setError("");
-    setResult(null);
-    setPricePreview(null);
-    setSelected([]);
+    setDropped(0);
+    // A re-check keeps the selection: only the models that are no longer
+    // available are dropped.
+    const previous = selected;
     try {
       const data = await api<unknown>(
         "/api/admin/credentials/discover",
@@ -241,9 +298,19 @@ export function ModelImport({
       );
       if (version !== revision.current) return;
       if (!validDiscovery(data)) throw new Error(t.modelImportDiscoveryInvalid);
+      const importable = new Set(
+        optionsFor(data)
+          .filter((option) => !option.unavailable)
+          .map((option) => option.id),
+      );
+      const kept = previous.filter((id) => importable.has(id));
       setResult(data);
+      setPricePreview(null);
+      setSelected(kept);
+      setDropped(previous.length - kept.length);
     } catch (failure) {
-      if (version === revision.current) setError(errorMessage(failure));
+      if (version === revision.current)
+        setError(controller.signal.aborted ? ma.requestInterrupted : errorMessage(failure));
     } finally {
       if (version === revision.current) {
         busy.current = false;
@@ -277,9 +344,10 @@ export function ModelImport({
       setSlow(false);
     }
   }
-  async function reloadImported(data: ImportReceipt) {
+  async function reloadImported(data: ImportReceipt, setRates?: Model) {
     await onImported();
-    addToast({ title: importSummary(data), color: "success" });
+    addToast({ title: importSummary(data, disabledIDs), color: "success" });
+    if (setRates && onSetRates) onSetRates(setRates);
     onClose();
   }
   async function retryRefresh() {
@@ -344,7 +412,7 @@ export function ModelImport({
       setSlow(false);
     }
   }
-  async function importModels() {
+  async function importModels(setRates?: Model) {
     if (busy.current) return;
     if (!selectedModels.length || !endpoint || !credential || result?.status !== "verified" || scopeChanged) {
       setError(t.modelImportChooseModels);
@@ -373,15 +441,20 @@ export function ModelImport({
       const data = await api<unknown>("/api/admin/models/import", { preview_id: pricePreview.preview_id, model_ids: selected });
       if (!validReceipt(data, selected)) throw new Error(t.modelImportResultInvalid);
       imported = data;
-      setReceipt(data);
-      await reloadImported(data);
+      if (mounted.current) setReceipt(data);
+      await reloadImported(data, setRates);
     } catch (failure) {
-      setError(`${imported ? t.modelImportRefreshFailed + " " : ""}${errorMessage(failure)}`);
+      const message = `${imported ? t.modelImportRefreshFailed + " " : ""}${errorMessage(failure)}`;
+      // A dialog closed while the import ran reports through a toast.
+      if (mounted.current) setError(message);
+      else addToast({ title: message, color: "danger" });
     } finally {
       busy.current = false;
-      setImporting(false);
-      setLoading(false);
-      setSlow(false);
+      if (mounted.current) {
+        setImporting(false);
+        setLoading(false);
+        setSlow(false);
+      }
     }
   }
 
@@ -399,12 +472,18 @@ export function ModelImport({
       }
       description={p.importIntro}
       headerExtra={
-        <ol className="rp-management-steps" aria-label={t.modelImportTitle}>
-          {[p.discoverStep, p.selectStep, p.reviewStep].map((label, index) => {
-            const current = pricePreview || receipt ? 2 : result?.status === "verified" && !scopeChanged ? 1 : 0;
-            return <li key={label} data-active={index === current} data-complete={index < current} aria-current={index === current ? "step" : undefined}><span>{index < current ? <Check size={13} /> : `0${index + 1}`}</span>{label}</li>;
-          })}
-        </ol>
+        <>
+          <p className="sr-only" role="status" aria-live="polite">
+            {ma.stepAnnouncement
+              .replace("{step}", String(step + 1))
+              .replace("{label}", stepLabels[step])}
+          </p>
+          <ol className="rp-management-steps rp-import-steps" aria-label={t.modelImportTitle}>
+            {stepLabels.map((label, index) => (
+              <li key={label} data-active={index === step} data-complete={index < step} aria-current={index === step ? "step" : undefined}><span>{index < step ? <Check size={13} /> : `0${index + 1}`}</span>{label}</li>
+            ))}
+          </ol>
+        </>
       }
       className="rp-management-modal rp-management-import-modal max-h-[88dvh]"
       classNames={{
@@ -436,7 +515,7 @@ export function ModelImport({
                 // busy is ignored.
               }}
             >
-              {receipt ? t.modelImportRefresh : pricePreview ? p.importAction.replace("{count}", count(selected.length)) : result?.status === "verified"
+              {receipt ? t.modelImportRefresh : pricePreview ? selected.length === 1 ? ma.importOne : ma.importMany.replace("{count}", count(selected.length)) : result?.status === "verified"
                 ? p.importReview : t.modelImportDiscover}
             </BusyButton>
           )}
@@ -444,7 +523,7 @@ export function ModelImport({
       }
     >
             {error && (
-              <div ref={errorBlock}>
+              <div ref={errorBlock} tabIndex={-1}>
                 <ErrorBox message={error} />
               </div>
             )}
@@ -459,31 +538,45 @@ export function ModelImport({
               </div>
             ) : (
               <>
-                <Select
-                  autoFocus
-                  label={t.credential}
-                  variant="bordered"
-                  selectedKeys={credentialID ? [credentialID] : []}
-                  onChange={(event) => changeCredential(event.target.value)}
-                  description={endpoint?.base_url}
-                  isDisabled={loading || savingWorkspace || importing || !!receipt || !!pricePreview}
-                >
-                  {eligible.map((item) => (
-                    <SelectItem
-                      key={item.id}
-                      textValue={item.name}
-                      description={
-                        endpoints.find((host) => host.id === item.endpoint_id)
-                          ?.name
-                      }
-                    >
-                      {item.name}
-                    </SelectItem>
-                  ))}
-                </Select>
+                {step === 0 ? (
+                  <Select
+                    autoFocus
+                    label={t.credential}
+                    variant="bordered"
+                    selectedKeys={credentialID ? [credentialID] : []}
+                    onChange={(event) => changeCredential(event.target.value)}
+                    description={endpoint?.base_url}
+                    isDisabled={loading || savingWorkspace || importing}
+                  >
+                    {eligible.map((item) => (
+                      <SelectItem
+                        key={item.id}
+                        textValue={item.name}
+                        description={
+                          endpoints.find((host) => host.id === item.endpoint_id)
+                            ?.name
+                        }
+                      >
+                        {item.name}
+                      </SelectItem>
+                    ))}
+                  </Select>
+                ) : (
+                  <p className="rp-import-credential">
+                    <span>
+                      {t.credential}: {credential?.name} · {endpoint?.name}
+                    </span>
+                    <code>{endpoint?.base_url}</code>
+                    {step === 1 && !receipt && (
+                      <Button size="sm" variant="light" onPress={reset}>
+                        {ma.changeCredential}
+                      </Button>
+                    )}
+                  </p>
+                )}
                 {receipt && (
                   <div role="status" className="rounded-[3px] border border-success-200 bg-success-50 p-4 text-sm leading-6">
-                    {importSummary(receipt)}
+                    {importSummary(receipt, disabledIDs)}
                   </div>
                 )}
                 {scopeChanged && !receipt && (
@@ -556,13 +649,34 @@ export function ModelImport({
                     ) : null}
                   </div>
                 )}
-                {pricePreview && !receipt && <ModelPricePreview preview={pricePreview} selected={selected} disabled={loading} />}
+                {pricePreview && !receipt && (
+                  <section className="rp-import-review space-y-3">
+                    <h2 ref={headingRef} tabIndex={-1} className="rp-import-heading">
+                      {selected.length === 1
+                        ? ma.reviewHeadingOne
+                        : ma.reviewHeading.replace("{count}", count(selected.length))}
+                    </h2>
+                    <ModelPricePreview
+                      preview={pricePreview}
+                      selected={selected}
+                      disabled={loading}
+                      onSetRates={(model) => void importModels(model)}
+                      onExpired={() => void reviewPrices()}
+                    />
+                  </section>
+                )}
                 {result?.status === "verified" && !scopeChanged && !receipt && !pricePreview && (
                   <section className="rp-management-import-list space-y-3">
                     <div className="rp-management-section-heading">
-                      <p className="text-sm font-medium">
-                        {count(result.models.length)} {t.credentialModelsFound}
-                      </p>
+                      <h2 ref={headingRef} tabIndex={-1} className="rp-import-heading">
+                        {ma.discovered.replace("{count}", count(result.models.length))}
+                        <span>
+                          {ma.alreadyConfigured.replace(
+                            "{count}",
+                            count(options.filter((option) => option.unavailable === "configured").length),
+                          )}
+                        </span>
+                      </h2>
                       <Button
                         size="sm"
                         variant="light"
@@ -573,6 +687,11 @@ export function ModelImport({
                         {t.credentialRecheck}
                       </Button>
                     </div>
+                    {dropped > 0 && (
+                      <p role="status" className="rp-import-dropped">
+                        {ma.droppedSelections.replace("{count}", count(dropped))}
+                      </p>
+                    )}
                     <ModelImportSelection
                       models={options}
                       value={selected}

@@ -1,2 +1,939 @@
 /* Styles that belong to the models area only. Tokens and shared primitives
    live in globals.css and components.css. */
+
+/* --- Model cell --------------------------------------------------------- */
+.rp-model-cell {
+  display: grid;
+  gap: 2px;
+  min-width: 190px;
+  max-width: 420px;
+  white-space: normal;
+}
+.route-table th.rp-col-model,
+.route-table td.rp-col-model {
+  padding-block: 12px;
+}
+.rp-model-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  color: var(--rp-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+/* The vendor and the status chip move into the model cell only where their
+   columns are dropped (below 1100px). */
+.rp-model-vendor,
+.rp-model-status {
+  display: none;
+}
+.rp-model-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+}
+.rp-model-name {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.15px;
+}
+.rp-model-head .rp-vendor {
+  color: var(--rp-muted);
+  font-size: 11px;
+}
+.rp-model-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--rp-muted);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.rp-model-id code {
+  font-family: inherit;
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+.rp-model-copy {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--rp-muted);
+  cursor: pointer;
+}
+.rp-model-copy:hover {
+  background: var(--rp-wash);
+  color: var(--rp-accent);
+}
+.rp-model-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  color: var(--rp-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.rp-model-upstream {
+  color: var(--rp-muted);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.rp-model-upstream-text {
+  max-width: 230px;
+}
+.rp-model-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--rp-line);
+  border-radius: 3px;
+  background: var(--rp-paper);
+  color: var(--rp-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+.rp-model-tag[data-tone="warning"] {
+  border-color: transparent;
+  background: var(--rp-warning-soft);
+  color: var(--rp-warning);
+}
+
+/* One vendor mark: the same family, size and weight for every provider. */
+.rp-management-provider.rp-vendor i,
+.rp-management-provider.rp-vendor i[data-provider] {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--rp-line);
+  border-radius: 3px;
+  background: var(--rp-paper);
+  color: var(--rp-muted);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  font-weight: 600;
+}
+/* The APIs a vendor serves may wrap, so one model never widens the column. */
+.rp-management-provider.rp-vendor small {
+  white-space: normal;
+}
+
+/* --- Rates -------------------------------------------------------------- */
+.rp-rate-figure {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.rp-rate-none {
+  color: var(--rp-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.rp-rate-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.rp-rate-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.rp-rate-line small {
+  color: var(--rp-muted);
+  font-size: 10.5px;
+}
+.rp-rate-pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.rp-rate-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.rp-rate-trigger:hover {
+  background: var(--rp-wash);
+}
+.rp-rate-trigger > svg {
+  color: var(--rp-muted);
+}
+.rp-margin {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.rp-margin[data-tone="warning"] {
+  color: var(--rp-warning);
+  font-weight: 550;
+}
+
+/* --- Pricing tiers and all-rates popovers ------------------------------- */
+.rp-tier-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 24px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--rp-accent);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.rp-tier-trigger:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rp-tier-popover,
+.rp-rates-popover {
+  display: flex;
+  flex-direction: column;
+  /* The library centres its content, which puts the top of a long popover
+     out of reach once it scrolls. */
+  justify-content: flex-start;
+  gap: 12px;
+  width: min(24rem, calc(100vw - 2rem));
+  max-width: none;
+  /* A model with several tiers is taller than the window: the popover
+     scrolls inside itself instead of being cut off. Half the window always
+     fits above or below the trigger. */
+  max-height: min(calc(50vh - 2rem), 32rem);
+  overflow-y: auto;
+  padding: 16px 18px;
+  text-align: left;
+}
+.rp-rates-popover {
+  width: min(27rem, calc(100vw - 2rem));
+}
+.rp-tier-heading {
+  color: var(--rp-muted);
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+}
+.rp-tier,
+.rp-rate-matrix {
+  display: grid;
+  gap: 6px;
+}
+.rp-tier,
+.rp-rate-matrix + .rp-rate-matrix,
+.rp-tier + .rp-tier {
+  padding-top: 10px;
+  border-top: 1px solid var(--rp-line);
+}
+.rp-tier h3,
+.rp-rate-matrix h3 {
+  font-size: 13px;
+  font-weight: 550;
+}
+.rp-tier-help {
+  display: grid;
+  gap: 6px;
+  color: var(--rp-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rp-tier-help code {
+  color: var(--rp-ink);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+}
+.rp-tier-rates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 18px;
+  margin: 0;
+}
+.rp-tier-rates > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.rp-tier-rates dt {
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-tier-rates dd {
+  margin: 0;
+}
+.rp-tier-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rp-line);
+  color: var(--rp-muted);
+  font-size: 11px;
+}
+.rp-tier-source a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--rp-accent);
+}
+.rp-rate-matrix table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.rp-rate-matrix th,
+.rp-rate-matrix td {
+  padding: 3px 0 3px 18px;
+  text-align: right;
+  font-weight: 400;
+}
+.rp-rate-matrix th:first-child {
+  color: var(--rp-muted);
+  text-align: left;
+}
+.rp-rate-matrix thead th {
+  color: var(--rp-muted);
+  font-size: 11px;
+}
+.rp-rate-matrix td {
+  font-family: var(--font-geist-mono), monospace;
+  font-variant-numeric: tabular-nums;
+}
+.rp-rates-note {
+  color: var(--rp-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* --- Row actions -------------------------------------------------------- */
+.rp-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+}
+.rp-model-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--rp-accent);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rp-model-action:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rp-model-action[aria-disabled="true"] {
+  color: var(--rp-muted);
+  cursor: default;
+  text-decoration: none;
+}
+.rp-admin-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+/* --- Toolbar, banner, notes --------------------------------------------- */
+.rp-models-toolbar .rp-filter-tabs {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.rp-models-toolbar .rp-filter-tabs > button {
+  white-space: nowrap;
+}
+.rp-models-summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px 12px;
+}
+.rp-models-search {
+  flex: 1 1 220px;
+  max-width: 320px;
+}
+.rp-models-provider {
+  flex: none;
+  width: 150px;
+}
+.rp-models-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--rp-line);
+  border-radius: 3px;
+  background: var(--rp-surface);
+}
+.rp-models-banner > svg {
+  flex: none;
+  color: var(--rp-accent);
+}
+.rp-models-banner > div {
+  flex: 1;
+  min-width: 0;
+}
+.rp-models-banner h2 {
+  font-size: 13px;
+  font-weight: 550;
+}
+.rp-models-banner p {
+  margin-top: 2px;
+  color: var(--rp-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+/* The action is a link when it navigates, a button when it does not. */
+.rp-models-banner > :is(button, a) {
+  flex: none;
+  font-size: 12px;
+}
+.rp-models-notes {
+  display: grid;
+  gap: 8px;
+}
+.rp-models-notes a {
+  color: var(--rp-accent);
+}
+.rp-models-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rp-models-actions > button {
+  font-size: 12px;
+}
+.rp-models-more {
+  display: none;
+}
+
+/* --- Phone cards ------------------------------------------------------- */
+.rp-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rp-card-name {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.rp-card-rates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 18px;
+  margin: 0;
+}
+.rp-card-rates > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.rp-card-rates dt {
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-card-rates dd {
+  margin: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+.rp-card-unit {
+  color: var(--rp-muted);
+  font-size: 11px;
+}
+.rp-card-none {
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-card-tier {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rp-line);
+}
+.rp-card-tier h3 {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.rp-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rp-line);
+}
+
+/* --- Import from upstream ----------------------------------------------- */
+.rp-import-credential {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-import-credential code {
+  color: var(--rp-ink);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.rp-import-credential > button {
+  margin-left: auto;
+  font-size: 12px;
+}
+/* The step heading and its count stay whole on a narrow window: the count
+   moves to the next line instead of breaking across two. */
+.rp-import-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.rp-import-heading > span {
+  white-space: nowrap;
+}
+.rp-import-heading:focus-visible {
+  outline: 2px solid var(--rp-accent);
+  outline-offset: 3px;
+}
+.rp-import-dropped {
+  color: var(--rp-warning);
+  font-size: 12px;
+}
+.rp-import-empty {
+  padding: 14px 0;
+  color: var(--rp-muted);
+  font-size: 13px;
+}
+.rp-import-disclosure {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--rp-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.rp-import-disclosure:hover {
+  color: var(--rp-ink);
+}
+.rp-import-disclosure[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.rp-import-unavailable {
+  border-top: 0;
+}
+.rp-import-option-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rp-import-option-name > span:first-child {
+  overflow-wrap: anywhere;
+}
+.rp-import-option-id {
+  display: block;
+  margin-top: 2px;
+  color: var(--rp-muted);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.rp-management-model-option [data-slot="label"] .rp-import-option-only {
+  margin-top: 0;
+  color: var(--rp-ink);
+  font-size: 12px;
+}
+/* An unavailable row is content, not a disabled control: only its checkbox
+   dims, so the model and the reason stay readable. */
+.rp-management-model-option[data-disabled="true"] {
+  opacity: 1;
+}
+.rp-management-model-option[data-disabled="true"] [data-slot="wrapper"] {
+  opacity: 0.55;
+}
+.rp-management-model-option[data-disabled="true"] .rp-import-option-name {
+  color: var(--rp-muted);
+}
+
+/* --- Reference price dialog --------------------------------------------- */
+.rp-price-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  gap: 10px;
+  margin-inline: -28px;
+  padding: 12px 28px 10px;
+  border-bottom: 1px solid var(--rp-line);
+  background: var(--rp-surface);
+}
+.rp-price-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.rp-price-search {
+  flex: 1 1 200px;
+  max-width: 300px;
+}
+.rp-price-summary {
+  margin-left: auto;
+  color: var(--rp-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.rp-price-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.rp-price-selection > strong {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+}
+.rp-price-expiry[data-tone="warning"] {
+  color: var(--rp-warning);
+  font-weight: 550;
+}
+.rp-price-row {
+  padding: 14px 0 12px;
+}
+.rp-price-row-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rp-price-row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.rp-price-row-title h3 {
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.rp-price-row-title code {
+  display: block;
+  color: var(--rp-muted);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.rp-price-details {
+  flex: none;
+  font-size: 12px;
+}
+.rp-price-details[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.rp-price-row-diff,
+.rp-price-reason {
+  margin-top: 6px;
+  color: var(--rp-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+/* A row with a checkbox lines its second line up under the model name. */
+.rp-price-row[data-checkable] .rp-price-row-diff,
+.rp-price-row[data-checkable] .rp-price-reason {
+  padding-left: 38px;
+}
+.rp-price-diffs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rp-price-diffs li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+}
+.rp-price-diff-label {
+  color: var(--rp-muted);
+}
+.rp-price-old {
+  color: var(--rp-muted);
+  font-family: var(--font-geist-mono), monospace;
+  text-decoration: line-through;
+}
+.rp-price-new {
+  color: var(--rp-accent);
+  font-family: var(--font-geist-mono), monospace;
+  font-weight: 550;
+}
+.rp-price-delta {
+  color: var(--rp-muted);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+}
+.rp-price-set-rates {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.rp-price-row-body {
+  margin-top: 10px;
+}
+.rp-price-row-body .rp-management-price-grid {
+  padding-block: 12px 10px;
+}
+.rp-price-tier {
+  margin-top: 12px;
+}
+.rp-price-tier-title {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.rp-price-tier-note {
+  margin-bottom: 6px;
+  color: var(--rp-muted);
+  font-size: 11px;
+}
+.rp-price-none {
+  color: var(--rp-muted);
+}
+.rp-price-deepseek {
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-price-row-reason {
+  margin-top: 8px;
+  color: var(--rp-warning);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rp-price-empty {
+  padding: 18px 0;
+  color: var(--rp-muted);
+  font-size: 13px;
+}
+
+/* --- Narrow windows ----------------------------------------------------- */
+/* Between a phone and a wide desktop the rate headers wrap and the two row
+   actions stack, so the table still fits without scrolling sideways. */
+@media (max-width: 1100px) {
+  .rp-data-table-dense .route-table th.rp-col-rate,
+  .rp-data-table-dense .route-table td.rp-col-rate {
+    padding-inline: 10px;
+    white-space: normal;
+  }
+  .rp-data-table-dense .route-table th.rp-col-actions,
+  .rp-data-table-dense .route-table td.rp-col-actions {
+    padding-inline: 10px;
+  }
+  /* The operator table drops the Provider, Billing mode and Status columns;
+     the vendor, the status chip and a usage-only or unpriced tag stay in the
+     model cell, so the table still fits without scrolling sideways. */
+  .route-table th.rp-col-provider,
+  .route-table td.rp-col-provider,
+  .route-table th.rp-col-billing,
+  .route-table td.rp-col-billing,
+  .route-table th.rp-col-status,
+  .route-table td.rp-col-status {
+    display: none;
+  }
+  .rp-model-vendor,
+  .rp-model-status {
+    display: inline-flex;
+  }
+  /* Two rows of filters: the tabs with the count on the first, the search
+     and the provider on the second. */
+  .rp-models-toolbar .rp-list-toolbar-filters {
+    display: contents;
+  }
+  .rp-models-toolbar .rp-filter-tabs {
+    order: 1;
+  }
+  .rp-models-toolbar .rp-list-toolbar-summary {
+    order: 2;
+  }
+  .rp-models-toolbar .rp-models-search {
+    order: 3;
+  }
+  .rp-models-toolbar .rp-models-provider {
+    order: 4;
+  }
+  .route-table .rp-model-actions {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+}
+@media (max-width: 900px) {
+  .rp-data-table-dense .route-table th.rp-col-rate,
+  .rp-data-table-dense .route-table td.rp-col-rate,
+  .rp-data-table-dense .route-table th.rp-col-actions,
+  .rp-data-table-dense .route-table td.rp-col-actions {
+    padding-inline: 8px;
+  }
+  .rp-model-upstream-text {
+    max-width: 150px;
+  }
+}
+/* Below 720px a table is a card list; inside a list page the table itself
+   scrolls, so the cards and the notes under them share one scroller. */
+@media (max-width: 719.98px) and (min-height: 560px) {
+  .rp-list-page > .rp-data-table {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+@media (max-width: 767px) {
+  .rp-models-toolbar .rp-list-toolbar {
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .rp-models-toolbar .rp-list-toolbar-filters {
+    display: flex;
+  }
+  .rp-models-toolbar .rp-filter-tabs {
+    gap: 4px 14px;
+  }
+  .rp-models-toolbar .rp-list-toolbar-summary {
+    white-space: normal;
+  }
+  .rp-models-summary {
+    justify-content: flex-start;
+  }
+  .rp-models-search {
+    flex: 1 1 150px;
+    max-width: none;
+  }
+  .rp-models-provider {
+    flex: 0 0 125px;
+    width: 125px;
+  }
+  .rp-models-banner {
+    flex-wrap: wrap;
+  }
+  .rp-models-banner > :is(button, a) {
+    width: 100%;
+  }
+  /* Three header actions become one full-width primary and a More menu. */
+  .rp-models-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+    width: 100%;
+  }
+  .rp-models-secondary {
+    display: none;
+  }
+  .rp-models-more {
+    display: inline-flex;
+  }
+  .rp-price-toolbar {
+    margin-inline: -20px;
+    padding: 10px 20px;
+  }
+  .rp-price-search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .rp-price-row[data-checkable] .rp-price-row-diff,
+  .rp-price-row[data-checkable] .rp-price-reason {
+    padding-left: 0;
+  }
+  /* The row head takes two lines: the model name keeps the width it needs,
+     the badge and the details button sit under it. */
+  .rp-price-row-head {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .rp-price-row-title {
+    flex: 1 1 calc(100% - 3rem);
+  }
+  /* The stepper allows two lines, so a wrapped label keeps the three steps
+     on one baseline. */
+  .rp-import-steps li {
+    align-items: flex-start;
+    min-height: 32px;
+    line-height: 1.35;
+  }
+  .rp-import-steps li > span {
+    font-size: 11px;
+  }
+}
+/* Touch targets are at least 44px on coarse pointers. */
+@media (pointer: coarse) {
+  .rp-model-action,
+  .rp-tier-trigger,
+  .rp-import-disclosure,
+  .rp-models-actions > button,
+  .rp-models-toolbar .rp-filter-tabs > button,
+  .rp-price-details,
+  .rp-price-set-rates {
+    min-height: 44px;
+  }
+  .rp-model-copy,
+  .rp-col-actions .rp-icon-button,
+  .rp-card-tier h3 > button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
