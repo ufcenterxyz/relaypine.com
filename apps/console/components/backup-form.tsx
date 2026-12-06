@@ -92,7 +92,11 @@ export function BackupForm({
   const saving = phase === "save";
 
   useEffect(() => {
-    if (error) errorElement.current?.scrollIntoView({ block: "nearest" });
+    if (error) {
+      errorElement.current?.scrollIntoView({ block: "nearest" });
+      // A failed write says what failed and takes the focus (plan 6.2).
+      errorElement.current?.focus({ preventScroll: true });
+    }
   }, [error]);
   // A check started from the footer finishes above the fold when the
   // advanced settings are open; bring its result into view.
@@ -109,14 +113,17 @@ export function BackupForm({
     invalid?.focus({ preventScroll: true });
     invalid?.scrollIntoView({ block: "center", behavior: "instant" });
   }, [errors]);
-  useEffect(
-    () => () => {
+  // Strict Mode unmounts and remounts every component once in development, so
+  // the flag has to be set again by the effect itself; otherwise it stays
+  // false and neither the close nor the error ever happens.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
       revision.current += 1;
       pending.current?.abort();
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     if (phase === "idle") return;
     const timer = setTimeout(() => setSlow(true), 10000);
@@ -286,9 +293,6 @@ export function BackupForm({
               {b.saveUnchecked}
             </BusyButton>
           )}
-          <Button variant="light" onPress={close}>
-            {t.cancel}
-          </Button>
           {backup && (
             <BusyButton
               type="button"
@@ -300,6 +304,9 @@ export function BackupForm({
               {checked ? b.recheck : b.check}
             </BusyButton>
           )}
+          <Button variant="light" onPress={close}>
+            {t.cancel}
+          </Button>
           <BusyButton
             type="submit"
             color="primary"
@@ -316,7 +323,7 @@ export function BackupForm({
         {status}
       </p>
       {error && (
-        <div ref={errorElement}>
+        <div ref={errorElement} tabIndex={-1} className="rp-upstream-error">
           <ErrorBox message={error} />
         </div>
       )}

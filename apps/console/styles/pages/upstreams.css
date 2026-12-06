@@ -68,17 +68,23 @@
 }
 
 /* --- Sections ----------------------------------------------------------- */
+/* The height of a section heading, which the column header sticks under. */
 .rp-upstream-section {
+  --rp-upstream-heading-height: 53px;
   scroll-margin-top: 64px;
 }
 .rp-upstream-section + .rp-upstream-section {
   margin-top: 35px;
 }
-/* The heading of a section stays in view while its table scrolls under it. */
+/* The heading of a section stays in view while its table scrolls under it.
+   Its z-index sits above the column header's, which sits above the z-index a
+   row's popover trigger button carries, so nothing a row holds paints over
+   either of them. */
 .rp-upstream-section-heading {
   position: sticky;
   top: 0;
-  z-index: 4;
+  z-index: 21;
+  min-height: var(--rp-upstream-heading-height);
   margin-bottom: 13px;
   padding: 10px 0;
   border-bottom: 1px solid var(--rp-line);
@@ -88,6 +94,19 @@
   display: flex;
   align-items: center;
   gap: 2px;
+}
+/* The column header sticks under the heading above it, so a scrolled table
+   keeps its column names. Its own scrollers must not clip it: this page never
+   scrolls a table sideways (below 1320px it is the card list), so the table
+   and its scroll wrapper clip instead of scrolling, which leaves the page's
+   own scroller as the one a sticky element answers to. */
+.rp-upstream-table > .rp-data-table,
+.rp-upstream-table .rp-table-scroll {
+  overflow: clip;
+}
+.rp-upstream-section .route-table thead {
+  top: var(--rp-upstream-heading-height);
+  z-index: 20;
 }
 
 /* --- Tables that cannot fit ---------------------------------------------- */
@@ -105,6 +124,27 @@
     padding: 12px;
   }
   .rp-upstream-table .rp-data-card {
+    display: grid;
+    gap: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--rp-line);
+    border-radius: 3px;
+    background: var(--rp-surface);
+  }
+}
+/* A DeepSeek key adds a ninth column, which needs the width of the widest
+   screen; below that the same list is the card list. */
+@media (max-width: 1439.98px) {
+  .rp-upstream-table-balance > .rp-data-table > .rp-data-table-scroll {
+    display: none;
+  }
+  .rp-upstream-table-balance > .rp-data-table > .rp-data-table-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 12px;
+    padding: 12px;
+  }
+  .rp-upstream-table-balance .rp-data-card {
     display: grid;
     gap: 10px;
     padding: 14px 16px;
@@ -390,6 +430,17 @@ button.rp-upstream-health:hover .rp-upstream-health-detail {
 }
 
 /* --- Phone cards -------------------------------------------------------- */
+/* A long name or secret must never push a card's actions out of the card:
+   every level of the card can shrink below its content, and the text itself
+   wraps between words and, as a last resort, inside a word. */
+.rp-upstream-table .rp-data-card,
+.rp-upstream-card,
+.rp-upstream-card-head,
+.rp-upstream-card-title,
+.rp-upstream-card-meta,
+.rp-upstream-card-foot {
+  min-width: 0;
+}
 .rp-upstream-card {
   display: flex;
   flex-direction: column;
@@ -401,7 +452,12 @@ button.rp-upstream-health:hover .rp-upstream-health-detail {
   justify-content: space-between;
   gap: 8px;
 }
+.rp-upstream-card-head > .rp-upstream-actions {
+  flex: 0 0 auto;
+}
 .rp-upstream-card-title {
+  flex: 1 1 auto;
+  overflow: hidden;
   font-size: 14px;
   font-weight: 500;
   line-height: 1.45;
@@ -423,8 +479,11 @@ button.rp-upstream-health:hover .rp-upstream-health-detail {
   justify-content: space-between;
   gap: 10px 16px;
 }
+/* A " · " segment wraps between its words and only breaks inside a word when
+   the word alone cannot fit. */
 .rp-upstream-segment {
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .rp-upstream-separator {
   white-space: nowrap;
@@ -472,6 +531,12 @@ button.rp-upstream-health:hover .rp-upstream-health-detail {
 /* A long body keeps its scrollbar space, so the fields do not shift. */
 .rp-upstream-dialog .rp-dialog-body {
   scrollbar-gutter: stable;
+}
+/* A failed write keeps the dialog open and takes the focus: the error box
+   shows that it has it. */
+.rp-upstream-error:focus {
+  outline: 2px solid var(--rp-accent);
+  outline-offset: 2px;
 }
 /* The group heading of the numeric fields stays while they scroll past. */
 .rp-upstream-limits-group {
@@ -628,6 +693,29 @@ button.rp-upstream-health:hover .rp-upstream-health-detail {
 }
 .rp-upstream-reveal:hover {
   color: var(--rp-ink);
+}
+
+/* --- Touch targets ------------------------------------------------------ */
+/* A coarse pointer needs a target of at least 44px: the explanation buttons of
+   the section headings and of the reported limits, and the reveal toggle,
+   whose hit area grows without moving the field it sits in. */
+@media (pointer: coarse) {
+  .rp-upstream-section {
+    --rp-upstream-heading-height: 65px;
+  }
+  .rp-upstream-heading-tools > button,
+  .rp-upstream-reported > button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .rp-upstream-reveal {
+    position: relative;
+  }
+  .rp-upstream-reveal::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
 }
 
 /* A DeepSeek key adds the provider balance column: the text columns give up

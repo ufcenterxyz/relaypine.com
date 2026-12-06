@@ -225,7 +225,11 @@ export function CredentialForm({
     !credential || credential.endpoint_id !== values.endpoint_id;
 
   useEffect(() => {
-    if (error) errorElement.current?.scrollIntoView({ block: "nearest" });
+    if (error) {
+      errorElement.current?.scrollIntoView({ block: "nearest" });
+      // A failed write says what failed and takes the focus (plan 6.2).
+      errorElement.current?.focus({ preventScroll: true });
+    }
   }, [error]);
 
   // A field that fails validation takes the focus, and a field inside a
@@ -239,14 +243,17 @@ export function CredentialForm({
     invalid?.scrollIntoView({ block: "center", behavior: "instant" });
   }, [errors]);
 
-  useEffect(
-    () => () => {
+  // Strict Mode unmounts and remounts every component once in development, so
+  // the flag has to be set again by the effect itself; otherwise it stays
+  // false and neither the close nor the error ever happens.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
       revision.current += 1;
       pending.current?.abort();
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     if (phase === "idle") return;
     const timer = setTimeout(() => setSlow(true), 10000);
@@ -574,7 +581,7 @@ export function CredentialForm({
         {status}
       </p>
       {error && (
-        <div ref={errorElement}>
+        <div ref={errorElement} tabIndex={-1} className="rp-upstream-error">
           <ErrorBox message={error} />
         </div>
       )}

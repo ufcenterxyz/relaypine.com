@@ -13,20 +13,15 @@ import { ApiError, api, errorMessage } from "@/lib/api";
 import {
   count,
   dateShort,
+  dateTime,
   money,
   moneyExact,
   relativeTime,
   timeShort,
 } from "@/lib/format";
 import { compactTokens } from "@/lib/long-context";
-import { requestStatus, resourceStatus } from "@/lib/status";
+import { requestStatus, resourceStatus, type StatusTone } from "@/lib/status";
 import { backupRoutes, isBackup, type BackupRoute } from "@/lib/backups";
-import {
-  credentialHealth,
-  credentialRequestsById,
-  localBudgetLeft,
-  type CredentialHealth,
-} from "@/lib/credential-health";
 import {
   deepSeekAddresses,
   deepSeekHost,
@@ -92,6 +87,159 @@ export function hostError(error: unknown) {
   return error;
 }
 
+// --- Credential health ----------------------------------------------------
+// A credential's health, derived from the requests the snapshot carries. The
+// snapshot holds the latest 100 requests, so this is a statement about that
+// window and never a live health check: the UI says so wherever it shows one.
+
+// The five states the console prints for a key, in the order they win.
+type CredentialHealthKind =
+  | "disabled"
+  | "budget"
+  | "failing"
+  | "healthy"
+  | "idle";
+
+// Why a key cannot serve: its own switch, its host, or its egress.
+type CredentialBlocker = "key" | "host" | "proxy";
+
+interface CredentialRequest {
+  id: string;
+  model: string;
+  created_at: string;
+  /** The request's own status, as the gateway recorded it. */
+  status: string;
+  /** The error this key met in this request, when it met one. */
+  error_code?: string;
+  /** "served" the request, "failed" while serving it, or was "rerouted" from. */
+  outcome: "served" | "failed" | "rerouted";
+}
+
+interface CredentialHealth {
+  kind: CredentialHealthKind;
+  tone: StatusTone;
+  blocker?: CredentialBlocker;
+  /** Every loaded request this key took part in, newest first. */
+  requests: CredentialRequest[];
+  /** How many loaded requests used this key, served or tried. */
+  touched: number;
+  /** How many of those met an error on this key. */
+  failures: number;
+  /** The newest failure on this key; its code is empty when the gateway
+      recorded the attempt without one. */
+  lastError?: { code: string; at: string };
+  lastUsed?: string;
+  /** A key an operator has to act on: it cannot serve, or its last use failed. */
+  needsAttention: boolean;
+}
+
+// An attempt status that means the key refused the request, whatever error
+// code the gateway recorded with it.
+const refused = new Set(["failed_over", "failed", "error", "rejected"]);
+
+/** The part each credential played in every loaded request, newest first. */
+function credentialRequestsById(
+  requests: RequestLog[],
+): Map<string, CredentialRequest[]> {
+  const index = new Map<string, CredentialRequest[]>();
+  const ordered = [...requests].sort(
+    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+  );
+  for (const request of ordered) {
+    const entries = [...(request.attempts ?? [])];
+    // A request that was not rerouted lists no attempts: the key that served
+    // it is the one on the request, with the request's own error, if any.
+    if (
+      request.credential_id &&
+      !entries.some((entry) => entry.credential_id === request.credential_id)
+    )
+      entries.push({
+        credential_id: request.credential_id,
+        status: "served",
+        error_code: request.error_code,
+      });
+    for (const entry of entries) {
+      if (!entry.credential_id) continue;
+      const failed = !!entry.error_code || refused.has(entry.status);
+      const list = index.get(entry.credential_id) ?? [];
+      list.push({
+        id: request.id,
+        model: request.model,
+        created_at: request.created_at,
+        status: request.status,
+        error_code: entry.error_code,
+        outcome: !failed
+          ? "served"
+          : entry.credential_id === request.credential_id
+            ? "failed"
+            : "rerouted",
+      });
+      index.set(entry.credential_id, list);
+    }
+  }
+  return index;
+}
+
+/** How much of a key's local cap is left; 0 when it is used up. */
+function localBudgetLeft(credential: Credential) {
+  if (!credential.budget_micros) return Infinity;
+  return Math.max(
+    0,
+    credential.budget_micros - credential.spent_micros - credential.held_micros,
+  );
+}
+
+/**
+ * The state of one key. `requests` is what `credentialRequestsById` collected
+ * for it, newest first.
+ */
+function credentialHealth({
+  credential,
+  host,
+  proxy,
+  requests,
+}: {
+  credential: Credential;
+  host?: Endpoint;
+  proxy?: Proxy;
+  requests: CredentialRequest[];
+}): CredentialHealth {
+  const failures = requests.filter((request) => request.outcome !== "served");
+  const base = {
+    requests,
+    touched: requests.length,
+    failures: failures.length,
+    lastError: failures[0]
+      ? { code: failures[0].error_code ?? "", at: failures[0].created_at }
+      : undefined,
+    lastUsed: requests[0]?.created_at,
+  };
+  const blocker: CredentialBlocker | undefined = !credential.enabled
+    ? "key"
+    : host && !host.enabled
+      ? "host"
+      : proxy && !proxy.enabled
+        ? "proxy"
+        : undefined;
+  if (blocker)
+    return {
+      ...base,
+      kind: "disabled",
+      tone: "neutral",
+      blocker,
+      // A key switched off on purpose is not an outage; one stranded by its
+      // host or its egress is.
+      needsAttention: blocker !== "key",
+    };
+  if (localBudgetLeft(credential) <= 0)
+    return { ...base, kind: "budget", tone: "warning", needsAttention: true };
+  if (!requests.length)
+    return { ...base, kind: "idle", tone: "neutral", needsAttention: false };
+  if (requests[0].outcome !== "served")
+    return { ...base, kind: "failing", tone: "danger", needsAttention: true };
+  return { ...base, kind: "healthy", tone: "positive", needsAttention: false };
+}
+
 // The filters of this page, which also live in the address bar: the admin
 // Overview links to ?filter=budget-used and ?filter=disabled-hosts.
 const urlDefaults = { filter: "all", q: "" };
@@ -114,6 +262,15 @@ const healthLabels = {
 
 const plural = (one: string, many: string, n: number) =>
   n === 1 ? one : many.replace("{count}", count(n));
+
+// What the ?filter=budget-used deep link means. The admin Overview links here
+// from a tile that counts every key whose spent amount has reached its local
+// cap, so this page has to show that same set: a key a disabled host or proxy
+// strands, or one a held reservation pushed over the cap, is counted there and
+// must not disappear here.
+const budgetUsedUp = (credential: Credential) =>
+  credential.budget_micros > 0 &&
+  credential.spent_micros >= credential.budget_micros;
 
 // An identifier in a cell: enough of it to match the raw value a request
 // detail prints, with the whole value in the tooltip.
@@ -156,15 +313,17 @@ function HealthCell({
   onOpen: (row: CredentialRow) => void;
 }) {
   const { health, credential } = row;
-  const counts = health.touched
-    ? (health.failures ? u.healthFailed : u.healthSucceeded)
-        .replace("{ok}", count(health.touched - health.failures))
-        .replace("{failed}", count(health.failures))
-        .replace("{total}", count(health.touched))
-    : "";
+  const succeeded = u.healthSucceeded
+    .replace("{ok}", count(health.touched - health.failures))
+    .replace("{total}", count(health.touched));
+  const failed = u.healthFailed
+    .replace("{failed}", count(health.failures))
+    .replace("{total}", count(health.touched));
   const last = health.lastUsed
     ? u.healthLastUsed.replace("{when}", relativeTime(health.lastUsed))
     : "";
+  // A Healthy key always says what share of its requests succeeded; the
+  // failures it did meet are a second line, never a swap of the sentence.
   const detail =
     health.kind === "disabled"
       ? health.blocker === "host"
@@ -177,29 +336,57 @@ function HealthCell({
         : health.kind === "idle"
           ? u.healthNoTraffic
           : health.kind === "failing"
-            ? u.healthLastError
-                .replace("{code}", health.lastError?.code ?? "")
-                .replace("{when}", relativeTime(health.lastError?.at ?? ""))
-            : counts;
+            ? health.lastError?.code
+              ? u.healthLastError
+                  .replace("{code}", health.lastError.code)
+                  .replace("{when}", relativeTime(health.lastError.at))
+              : u.healthLastErrorNoCode.replace(
+                  "{when}",
+                  relativeTime(health.lastError?.at ?? health.lastUsed ?? ""),
+                )
+            : succeeded;
   const second =
     health.kind === "failing"
-      ? counts
+      ? failed
       : health.kind === "healthy"
-        ? last
-        : counts || last;
+        ? health.failures > 0
+          ? failed
+          : last
+        : health.touched
+          ? succeeded
+          : last;
+  // A key that met an error keeps its failure share beside the success
+  // sentence, so the two sentences never replace one another.
+  const third =
+    health.kind === "failing"
+      ? ""
+      : health.kind === "healthy"
+        ? health.failures > 0
+          ? last
+          : ""
+        : health.failures > 0
+          ? failed
+          : "";
   const body = (
     <>
       <Status tone={health.tone} label={healthLabels[health.kind]} />
       <p className="rp-upstream-health-detail">{detail}</p>
       {second && <p className="rp-upstream-health-count">{second}</p>}
+      {third && <p className="rp-upstream-health-count">{third}</p>}
     </>
   );
+  // The visible label has to be part of the accessible name (WCAG 2.5.3), so
+  // the state, its detail and the key's name are all named here.
+  const name = [healthLabels[health.kind], detail, second, third]
+    .filter(Boolean)
+    .concat(u.requestsTitle.replace("{name}", credential.name))
+    .join(". ");
   return health.requests.length ? (
     <button
       type="button"
       className="rp-upstream-health"
       onClick={() => onOpen(row)}
-      aria-label={u.requestsTitle.replace("{name}", credential.name)}
+      aria-label={name}
     >
       {body}
     </button>
@@ -252,8 +439,67 @@ function BudgetCell({ credential }: { credential: Credential }) {
   );
 }
 
+// The limits a key's provider last reported for the models it served. Empty
+// reported limits add nothing.
+function ReportedLimitsTip({ reported }: { reported: ReportedLimit[] }) {
+  const shown = [...reported].sort(
+    (a, b) =>
+      (b.tokens ?? b.input_tokens ?? 0) - (a.tokens ?? a.input_tokens ?? 0),
+  );
+  if (shown.length === 0) return null;
+  return (
+    <span className="rp-upstream-reported">
+      <InfoTip
+        label={u.reportedLimitsLabel.replace("{count}", count(shown.length))}
+        title={u.reportedLimitsTitle}
+      >
+        <ul className="rp-upstream-reported-list">
+          {shown.map((limit) => (
+            <li key={limit.model}>
+              <span className="rp-upstream-limit-model">{limit.model}</span>
+              <span>
+                <b>{limit.requests ? count(limit.requests) : "—"}</b>{" "}
+                {u.rpmShort}
+              </span>
+              {limit.input_tokens || limit.output_tokens ? (
+                <>
+                  <span>
+                    <b>
+                      {limit.input_tokens
+                        ? compactTokens(limit.input_tokens)
+                        : "—"}
+                    </b>{" "}
+                    {u.inputTpm}
+                  </span>
+                  <span>
+                    <b>
+                      {limit.output_tokens
+                        ? compactTokens(limit.output_tokens)
+                        : "—"}
+                    </b>{" "}
+                    {u.outputTpm}
+                  </span>
+                </>
+              ) : (
+                <span>
+                  <b>{limit.tokens ? compactTokens(limit.tokens) : "—"}</b>{" "}
+                  {u.tpmShort}
+                </span>
+              )}
+              <span className="rp-upstream-limit-observed">
+                {dateShort(limit.observed_at)}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p>{lm.reportedTitle.replace("{date}", dateShort(shown[0].observed_at))}</p>
+      </InfoTip>
+    </span>
+  );
+}
+
 // A key's local limits, and one button that opens the limits its provider
-// last reported for the models it served. Empty reported limits add nothing.
+// last reported for the models it served.
 function LimitsCell({
   credential,
   reported,
@@ -261,68 +507,20 @@ function LimitsCell({
   credential: Credential;
   reported: ReportedLimit[];
 }) {
-  const shown = [...reported].sort(
-    (a, b) =>
-      (b.tokens ?? b.input_tokens ?? 0) - (a.tokens ?? a.input_tokens ?? 0),
-  );
   return (
     <div className="rp-upstream-limits">
       <div className="rp-upstream-limit-line">
         <span>
-          <b>{count(credential.rpm)}</b> RPM
+          <b>{count(credential.rpm)}</b> {u.rpmShort}
         </span>
         <span>
-          <b>{compactTokens(credential.tpm)}</b> TPM
+          <b>{compactTokens(credential.tpm)}</b> {u.tpmShort}
         </span>
         <span>
           <b>{count(credential.max_concurrency)}</b> {u.concurrencyShort}
         </span>
       </div>
-      {shown.length > 0 && (
-        <InfoTip
-          label={u.reportedLimitsLabel.replace("{count}", count(shown.length))}
-          title={u.reportedLimitsTitle}
-        >
-          <ul className="rp-upstream-reported-list">
-            {shown.map((limit) => (
-              <li key={limit.model}>
-                <span className="rp-upstream-limit-model">{limit.model}</span>
-                <span>
-                  <b>{limit.requests ? count(limit.requests) : "—"}</b> RPM
-                </span>
-                {limit.input_tokens || limit.output_tokens ? (
-                  <>
-                    <span>
-                      <b>
-                        {limit.input_tokens
-                          ? compactTokens(limit.input_tokens)
-                          : "—"}
-                      </b>{" "}
-                      in TPM
-                    </span>
-                    <span>
-                      <b>
-                        {limit.output_tokens
-                          ? compactTokens(limit.output_tokens)
-                          : "—"}
-                      </b>{" "}
-                      out TPM
-                    </span>
-                  </>
-                ) : (
-                  <span>
-                    <b>{limit.tokens ? compactTokens(limit.tokens) : "—"}</b> TPM
-                  </span>
-                )}
-                <span className="rp-upstream-limit-observed">
-                  {dateShort(limit.observed_at)}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p>{lm.reportedTitle.replace("{date}", dateShort(shown[0].observed_at))}</p>
-        </InfoTip>
-      )}
+      <ReportedLimitsTip reported={reported} />
     </div>
   );
 }
@@ -375,7 +573,9 @@ function CredentialRequestsDialog({
                 {request.error_code || t.emptyValue}
               </span>
               <span className="rp-upstream-request-time">
-                {dateShort(request.created_at)}
+                <time dateTime={request.created_at}>
+                  {dateTime(request.created_at)}
+                </time>
               </span>
             </div>
           ))}
@@ -408,16 +608,24 @@ function DisableDialog({
   const [error, setError] = useState("");
   const mounted = useRef(true);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
+  const errorRef = useRef<HTMLDivElement | null>(null);
   // A destructive confirmation opens on its safe action, not on the dialog.
   useEffect(() => {
     cancelRef.current?.focus();
   }, []);
-  useEffect(
-    () => () => {
+  // Strict Mode unmounts and remounts every component once in development, so
+  // the flag has to be set again by the effect itself; otherwise it stays
+  // false and neither the close nor the error ever happens.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
+  // A failed write keeps the dialog open and moves the focus to its error.
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
   return (
     <Dialog
       isOpen
@@ -454,9 +662,13 @@ function DisableDialog({
         </>
       }
     >
+      {error && (
+        <div ref={errorRef} tabIndex={-1} className="rp-upstream-error">
+          <ErrorBox message={error} />
+        </div>
+      )}
       <p className="text-sm leading-6 text-default-600">{body}</p>
       {impact}
-      {error && <ErrorBox message={error} />}
     </Dialog>
   );
 }
@@ -619,7 +831,7 @@ export function Upstreams() {
   const matchesFilter = useCallback(
     (row: CredentialRow) => {
       if (filter === "attention") return row.health.needsAttention;
-      if (filter === "budget-used") return row.health.kind === "budget";
+      if (filter === "budget-used") return budgetUsedUp(row.credential);
       if (filter === "disabled-hosts") return !!row.host && !row.host.enabled;
       return true;
     },
@@ -641,7 +853,7 @@ export function Upstreams() {
       if (filter === "attention")
         return !endpoint.enabled || own.some((row) => row.health.needsAttention);
       if (filter === "budget-used")
-        return own.some((row) => row.health.kind === "budget");
+        return own.some((row) => budgetUsedUp(row.credential));
       if (filter === "disabled-hosts") return !endpoint.enabled;
       return true;
     },
@@ -1125,7 +1337,7 @@ export function Upstreams() {
                 : key === "attention"
                   ? searched.filter((row) => row.health.needsAttention).length
                   : key === "budget-used"
-                    ? searched.filter((row) => row.health.kind === "budget").length
+                    ? searched.filter((row) => budgetUsedUp(row.credential)).length
                     : searchedHosts.filter((endpoint) => !endpoint.enabled).length,
           }))}
         />
@@ -1209,6 +1421,11 @@ export function Upstreams() {
                   {" · "}
                   <code>{credential.masked_key}</code>
                 </p>
+                {/* The id is the only way to match the raw credential_id a
+                    request detail prints. */}
+                <p className="rp-upstream-id" title={credential.id}>
+                  {shortId(credential.id)}
+                </p>
                 <div className="rp-upstream-chips">
                   {credential.quota_group ? (
                     <span className="rp-upstream-chip" title={credential.quota_group}>
@@ -1237,10 +1454,10 @@ export function Upstreams() {
                 </div>
                 <div className="rp-upstream-limit-line">
                   <span>
-                    <b>{count(credential.rpm)}</b> RPM
+                    <b>{count(credential.rpm)}</b> {u.rpmShort}
                   </span>
                   <span>
-                    <b>{compactTokens(credential.tpm)}</b> TPM
+                    <b>{compactTokens(credential.tpm)}</b> {u.tpmShort}
                   </span>
                   <span>
                     <b>{count(credential.max_concurrency)}</b> {u.concurrencyShort}
@@ -1248,6 +1465,9 @@ export function Upstreams() {
                   <span>
                     {t.priority} <b>{count(credential.priority)}</b>
                   </span>
+                  <ReportedLimitsTip
+                    reported={state.reported_limits?.[credential.id] ?? []}
+                  />
                 </div>
                 <div className="rp-upstream-card-foot">
                   <HealthCell row={row} onOpen={setRequestsDialog} />
@@ -1381,13 +1601,22 @@ export function Upstreams() {
                   {" · "}
                   {endpoint.auth_mode === "x-api-key" ? t.apiKeyHeader : t.bearer}
                 </p>
-                <p className="rp-upstream-card-meta">
-                  <code>
-                    {isDeepSeekEndpoint(endpoint)
-                      ? deepSeekAddresses.openai
-                      : endpoint.base_url}
-                  </code>
-                </p>
+                <div className="rp-upstream-card-meta">
+                  {isDeepSeekEndpoint(endpoint) ? (
+                    <div className="rp-upstream-urls">
+                      <p>
+                        <span>{u.urlOpenAIFormat}</span>
+                        <code>{deepSeekAddresses.openai}</code>
+                      </p>
+                      <p>
+                        <span>{u.urlAnthropicFormat}</span>
+                        <code>{deepSeekAddresses.anthropic}</code>
+                      </p>
+                    </div>
+                  ) : (
+                    <code>{endpoint.base_url}</code>
+                  )}
+                </div>
                 <div className="rp-upstream-card-foot">
                   <Status {...resourceStatus(endpoint.enabled)} />
                   <span className="rp-upstream-count tabular-nums">

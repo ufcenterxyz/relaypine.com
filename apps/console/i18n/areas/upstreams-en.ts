@@ -54,6 +54,8 @@ export const upstreamsEn = {
   healthSucceeded: "{ok} of {total} loaded requests succeeded",
   healthFailed: "{failed} of {total} loaded requests failed",
   healthLastError: "Last error {code} · {when}",
+  // A refused attempt the gateway recorded without an error code.
+  healthLastErrorNoCode: "Last attempt failed · {when}",
   healthLastUsed: "Last used {when}",
   healthNoTraffic: "No requests in the loaded history",
   healthBudgetDetail: "Its local budget is used up",
@@ -84,6 +86,11 @@ export const upstreamsEn = {
   upstreamSecret: "Upstream API secret",
   auth: "Auth",
   concurrencyShort: "concurrent",
+  // The abbreviated units of a limits line and of the reported limits.
+  rpmShort: "RPM",
+  tpmShort: "TPM",
+  inputTpm: "in TPM",
+  outputTpm: "out TPM",
   credentialsColumn: "Credentials",
   credentialsScope:
     "Health, spent and last used are computed from the 100 most recent requests in this snapshot.",
