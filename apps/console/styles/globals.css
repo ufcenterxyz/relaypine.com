@@ -203,3 +203,45 @@ label:has(> input[type="radio"]:checked) > span {
 [data-input-otp-container]:has([data-input-otp][aria-invalid="true"]) [data-slot="segment2"] {
   border-color: hsl(var(--heroui-danger));
 }
+
+/* Chinese is set solid: the negative tracking the English design uses on
+   headings and buttons would pull the characters into each other. */
+html[lang^="zh"] :is(h1, h2, h3, h4, h5, h6, button) {
+  letter-spacing: 0;
+}
+
+/* The language switch shows a word, not an icon, so it keeps a width of its
+   own beside the icon-only controls of the topbar and the landing header. */
+.rp-language-toggle {
+  width: auto;
+  min-width: 34px;
+  padding-inline: 9px;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.rp-console-topbar-actions .rp-language-toggle {
+  width: auto;
+  min-width: 34px;
+  height: 34px;
+}
+.rp-header-actions .rp-language-toggle {
+  height: 38px;
+  min-height: 38px;
+  padding-inline: 11px;
+}
+@media (max-width: 640px) {
+  .rp-header-actions > .rp-language-toggle {
+    width: auto;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 520px) {
+  .rp-console-topbar-actions .rp-language-toggle {
+    width: auto;
+    min-width: 44px;
+    height: 44px;
+  }
+}

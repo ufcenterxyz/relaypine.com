@@ -1,5 +1,4 @@
 export const longContextEn = {
-  longContextRates: "Long context rates",
   longContextEnabled: "Charge more for long prompts",
   longContextHelp:
     "Use this when the provider charges more for prompts above a length, as OpenAI does above 272K tokens. A longer prompt moves the whole request, output included, to these rates. The prompt counts cached input and cache writes too.",
@@ -15,9 +14,7 @@ export const longContextEn = {
   thresholdRange: "Enter a whole number of tokens from 1 to 100,000,000.",
   positiveRate: "Enter a rate above $0.",
   belowStandard: "Must be at least the standard rate.",
-  over: "Over {tokens}",
   promptsOver: "Prompts over {tokens} tokens",
-  noLongContext: "None",
   priceTier: "Price",
   longContextApplied: "Long context rates",
 } as const;

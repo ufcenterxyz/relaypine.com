@@ -4,9 +4,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Button, Select, SelectItem } from "@heroui/react";
 import { FileSearch, Plus, X } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { consoleEn as c } from "@/i18n/console-en";
-import { usageEn as u } from "@/i18n/areas/usage-en";
+import { t, c, u } from "@/i18n";
+
 import { count } from "@/lib/format";
 import { isErrorRequest, requestStatus } from "@/lib/status";
 import type { RequestLog } from "@/lib/types";
@@ -28,17 +27,12 @@ import { ResourceForm } from "../resource-form";
 // (/app/usage?model=<id>) opens the page with that filter, and a filter the
 // user changes is written to the address bar without a navigation.
 const urlFilters = { status: "all", key: "", model: "", workspace: "", q: "" };
-type StatusFilter = keyof typeof statusLabels;
+type StatusFilter = "all" | "completed" | "errors";
 interface FilterChip {
   key: keyof typeof urlFilters;
   label: string;
   value: string;
 }
-const statusLabels = {
-  all: t.all,
-  completed: c.successfulFilter,
-  errors: c.errorsFilter,
-} as const;
 // A request that finished without an error, the same set the Overview counts.
 const isCompleted = (row: RequestLog) =>
   !isErrorRequest(row) &&
@@ -62,6 +56,13 @@ export function Usage() {
   const openByIdButton = useRef<HTMLButtonElement>(null);
   const openedFromDialog = useRef(false);
   const chipButtons = useRef<Record<string, HTMLButtonElement | null>>({});
+  // Built here, not at module scope: a constant would keep the language it
+  // was imported with.
+  const statusLabels: Record<StatusFilter, string> = {
+    all: t.all,
+    completed: c.successfulFilter,
+    errors: c.errorsFilter,
+  };
   const status: StatusFilter =
     filters.status in statusLabels ? (filters.status as StatusFilter) : "all";
   const { key, model, workspace, q } = filters;

@@ -1,14 +1,13 @@
 import type { ApiProtocol, Endpoint, Model, OfficialVendor, RequestLog } from "./types";
-import { en as t } from "@/i18n/en";
-import { deepseek as ds } from "@/i18n/deepseek-en";
+import { t, ds } from "@/i18n";
 
 // The vendors whose official APIs RelayPine routes to. OpenAI and Anthropic
 // are also the two client protocols; DeepSeek serves both with one key.
-export const vendorLabels: Record<OfficialVendor, string> = {
+export const vendorLabels = (): Record<OfficialVendor, string> => ({
   openai: t.openai,
   anthropic: t.anthropic,
   deepseek: ds.vendor,
-};
+});
 const vendorGlyphs: Record<OfficialVendor, string> = { openai: "O", anthropic: "A", deepseek: "D" };
 
 const isVendor = (value: string): value is OfficialVendor => value === "openai" || value === "anthropic" || value === "deepseek";
@@ -17,7 +16,7 @@ const isProtocol = (value: string): value is ApiProtocol => value === "openai" |
 // A provider value as a vendor; anything unknown reads as OpenAI, as the
 // console did before DeepSeek.
 export const vendorOf = (provider: string): OfficialVendor => (isVendor(provider) ? provider : "openai");
-export const vendorLabel = (provider: string) => vendorLabels[vendorOf(provider)];
+export const vendorLabel = (provider: string) => vendorLabels()[vendorOf(provider)];
 export const vendorGlyph = (provider: string) => vendorGlyphs[vendorOf(provider)];
 
 // DeepSeek's official API: one key reaches both formats at fixed addresses,
@@ -90,7 +89,7 @@ export const offPeakPriced = (models: Model[]) => models.some((model) => isDeepS
 
 // The name a new host's form starts with for each provider choice: only the
 // DeepSeek official preset has one.
-const presetNames: Partial<Record<string, string>> = { deepseek: ds.hostPreset };
+const presetNames = (): Partial<Record<string, string>> => ({ deepseek: ds.hostPreset });
 
 // A new host's name after its provider changes to another preset. No name,
 // or any preset's own default name, becomes the new preset's default name
@@ -99,7 +98,8 @@ const presetNames: Partial<Record<string, string>> = { deepseek: ds.hostPreset }
 // be cleared between two choices.
 export function hostNameAfterPreset(name: string, to: string) {
   const typed = name.trim();
-  return !typed || Object.values(presetNames).includes(typed) ? (presetNames[to] ?? "") : name;
+  const presets = presetNames();
+  return !typed || Object.values(presets).includes(typed) ? (presets[to] ?? "") : name;
 }
 
 // The client protocols that serve a model: both for a DeepSeek model, its

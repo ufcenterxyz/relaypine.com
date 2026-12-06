@@ -15,9 +15,8 @@ import {
   addToast,
 } from "@heroui/react";
 import { Check, Eye, EyeOff, LifeBuoy, RefreshCw } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { backupEn as b } from "@/i18n/backup-en";
-import { upstreamsEn as u } from "@/i18n/areas/upstreams-en";
+import { t, b, up } from "@/i18n";
+
 import { api, errorMessage } from "@/lib/api";
 import { count, money } from "@/lib/format";
 import { backupVendors, type BackupRoute } from "@/lib/backups";
@@ -37,7 +36,9 @@ interface Values {
   enabled: boolean;
 }
 type NumericField = "priority" | "rpm" | "tpm" | "max_concurrency";
-const numericFields: { key: NumericField; label: string; min: number; max: number }[] = [
+// A function, not a constant: its labels are read in the active locale when
+// the form is built.
+const numericFields = (): { key: NumericField; label: string; min: number; max: number }[] => [
   { key: "priority", label: b.order, min: 0, max: 1000 },
   { key: "rpm", label: t.rpm, min: 1, max: 100000 },
   { key: "tpm", label: t.tpm, min: 1, max: 100000000 },
@@ -165,7 +166,7 @@ export function BackupForm({
     const next: Partial<Record<keyof Values, string>> = {};
     if (!backup && !values.secret.trim()) next.secret = b.keyRequired;
     if (full) {
-      for (const field of numericFields) {
+      for (const field of numericFields()) {
         const value = Number(values[field.key]);
         if (
           !values[field.key].trim() ||
@@ -177,7 +178,7 @@ export function BackupForm({
       }
     }
     setErrors(next);
-    if (numericFields.some((field) => next[field.key])) setAdvanced(true);
+    if (numericFields().some((field) => next[field.key])) setAdvanced(true);
     return !Object.keys(next).length;
   }
   async function check() {
@@ -374,7 +375,7 @@ export function BackupForm({
             <button
               type="button"
               className="rp-upstream-reveal"
-              aria-label={revealKey ? u.hideSecret : u.revealSecret}
+              aria-label={revealKey ? up.hideSecret : up.revealSecret}
               aria-pressed={revealKey}
               onClick={() => setRevealKey((current) => !current)}
             >
@@ -477,7 +478,7 @@ export function BackupForm({
           <AccordionItem key="advanced" aria-label={b.advanced} title={b.advanced}>
             <div className="space-y-4">
               <div className="rp-upstream-numeric-grid">
-                {numericFields.map((field) => (
+                {numericFields().map((field) => (
                   <Input
                     key={field.key}
                     type="number"
@@ -532,7 +533,7 @@ export function BackupForm({
                     type="button"
                     className="rp-upstream-reveal"
                     aria-label={
-                      revealManagement ? u.hideManagementKey : u.revealManagementKey
+                      revealManagement ? up.hideManagementKey : up.revealManagementKey
                     }
                     aria-pressed={revealManagement}
                     onClick={() => setRevealManagement((current) => !current)}
@@ -566,7 +567,7 @@ export function BackupForm({
                 className="rp-upstream-summary-attention"
                 onClick={cancelRequest}
               >
-                {u.cancelRequest}
+                {up.cancelRequest}
               </button>
             )}
           </p>

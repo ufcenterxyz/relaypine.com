@@ -11,9 +11,8 @@ import {
   addToast,
 } from "@heroui/react";
 import { Edit3, Eye, EyeOff, Network, Plus, Power, Unlink, Waypoints } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { consoleEn as c } from "@/i18n/console-en";
-import { proxiesEn as p } from "@/i18n/areas/proxies-en";
+import { t, c, px } from "@/i18n";
+
 import { api, errorMessage } from "@/lib/api";
 import { count } from "@/lib/format";
 import { resourceStatus } from "@/lib/status";
@@ -44,10 +43,11 @@ import {
 // links here with a filter, so ?filter=disabled is reached by typing it.
 const FILTERS = { filter: "all", q: "" };
 
-const COLUMNS: Column[] = [
+// A function, not a constant: the column headers follow the active locale.
+const columns = (): Column[] => [
   { key: "name", label: t.name },
   { key: "connection", label: t.connection, className: "rp-proxies-connection-cell" },
-  { key: "usedBy", label: p.usedBy },
+  { key: "usedBy", label: px.usedBy },
   { key: "status", label: t.status },
   { key: "actions", label: t.actions },
 ];
@@ -84,7 +84,7 @@ function Connection({ value }: { value: string }) {
 }
 
 const nameOf = (credential: Credential) =>
-  credential.enabled ? credential.name : `${credential.name} (${p.alreadyDisabled})`;
+  credential.enabled ? credential.name : `${credential.name} (${px.alreadyDisabled})`;
 
 // The credentials that route through a proxy, by proxy id.
 function credentialsByProxy(credentials: Credential[]) {
@@ -116,42 +116,42 @@ function disableProxyBody(proxy: Proxy, credentials: Credential[]) {
   const assigned = credentials.filter(
     (credential) => credential.proxy_id === proxy.id,
   );
-  if (!assigned.length) return p.disableBodyNone;
+  if (!assigned.length) return px.disableBodyNone;
   const live = assigned.filter((credential) => credential.enabled).length;
   const body =
     live === 0
       ? assigned.length === 1
-        ? p.disableBodyAllOffOne
-        : p.disableBodyAllOffMany.replace("{count}", count(assigned.length))
+        ? px.disableBodyAllOffOne
+        : px.disableBodyAllOffMany.replace("{count}", count(assigned.length))
       : live === 1
-        ? p.disableBodyOne
-        : p.disableBodyMany.replace("{count}", count(live));
+        ? px.disableBodyOne
+        : px.disableBodyMany.replace("{count}", count(live));
   // Two names keep the dialog short; the rest is counted.
   const names = assigned.slice(0, 2).map(nameOf);
   const rest = assigned.length - names.length;
   const list =
     rest > 0
-      ? `${names.join(", ")} ${p.andMore.replace("{count}", count(rest))}`
+      ? `${names.join(", ")} ${px.andMore.replace("{count}", count(rest))}`
       : names.join(", ");
-  return `${body} ${p.affectedLabel} ${list}.`;
+  return `${body} ${px.affectedLabel} ${list}.`;
 }
 
 // An empty result says which filter emptied it: the sentence about clearing a
 // search is only true when there is a search to clear.
 function emptyBody(filter: string, query: string) {
   if (query) return t.resetSearch;
-  if (filter === "disabled") return `${p.noDisabledProxies} ${p.clearFiltersBody}`;
-  if (filter === "enabled") return `${p.noEnabledProxies} ${p.clearFiltersBody}`;
-  return p.clearFiltersBody;
+  if (filter === "disabled") return `${px.noDisabledProxies} ${px.clearFiltersBody}`;
+  if (filter === "enabled") return `${px.noEnabledProxies} ${px.clearFiltersBody}`;
+  return px.clearFiltersBody;
 }
 
 function UsedBy({ proxy, credentials }: { proxy: Proxy; credentials: Credential[] }) {
   if (!credentials.length)
-    return <span className="rp-proxies-unassigned">{p.notAssigned}</span>;
+    return <span className="rp-proxies-unassigned">{px.notAssigned}</span>;
   const label =
     credentials.length === 1
-      ? p.usedByOne
-      : p.usedByMany.replace("{count}", count(credentials.length));
+      ? px.usedByOne
+      : px.usedByMany.replace("{count}", count(credentials.length));
   return (
     <Popover placement="bottom" showArrow>
       <PopoverTrigger>
@@ -165,7 +165,7 @@ function UsedBy({ proxy, credentials }: { proxy: Proxy; credentials: Credential[
         </Button>
       </PopoverTrigger>
       <PopoverContent className="rp-proxies-usedby-popover">
-        <p className="rp-proxies-usedby-title">{p.usedByTitle}</p>
+        <p className="rp-proxies-usedby-title">{px.usedByTitle}</p>
         <ul className="rp-proxies-usedby-list">
           {credentials.map((credential) => (
             <li key={credential.id}>
@@ -177,7 +177,7 @@ function UsedBy({ proxy, credentials }: { proxy: Proxy; credentials: Credential[
           ))}
         </ul>
         <p className="rp-proxies-usedby-note">
-          {p.usedByNote} <Link href="/app/upstreams">{p.usedByLink}</Link>
+          {px.usedByNote} <Link href="/app/upstreams">{px.usedByLink}</Link>
         </p>
       </PopoverContent>
     </Popover>
@@ -282,7 +282,7 @@ function ProxyForm({
           <Network size={18} />
         </span>
       }
-      description={proxy ? p.editProxyDescription : p.addProxyDescription}
+      description={proxy ? px.editProxyDescription : px.addProxyDescription}
       size="md"
       className="rp-management-modal max-h-[88dvh]"
       classNames={{
@@ -335,7 +335,7 @@ function ProxyForm({
             <Input
               variant="bordered"
               isReadOnly
-              label={p.currentConnection}
+              label={px.currentConnection}
               value={decodeMaskedURL(proxy.masked_url)}
               classNames={{
                 inputWrapper: "rp-proxy-current",
@@ -354,11 +354,11 @@ function ProxyForm({
             autoComplete="new-password"
             value={url}
             onValueChange={setUrl}
-            placeholder={p.urlPlaceholder}
+            placeholder={px.urlPlaceholder}
             description={
               proxy
-                ? `${t.preserveProxy} ${p.proxyDNSNote}`
-                : `${t.proxyHelp} ${p.proxyDNSNote}`
+                ? `${t.preserveProxy} ${px.proxyDNSNote}`
+                : `${t.proxyHelp} ${px.proxyDNSNote}`
             }
             isInvalid={!!errors.url}
             errorMessage={errors.url}
@@ -366,7 +366,7 @@ function ProxyForm({
               <button
                 type="button"
                 className="rp-proxy-reveal"
-                aria-label={reveal ? p.hideURL : p.showURL}
+                aria-label={reveal ? px.hideURL : px.showURL}
                 aria-pressed={reveal}
                 onClick={() => setReveal((shown) => !shown)}
               >
@@ -379,7 +379,7 @@ function ProxyForm({
           <Switch isSelected={enabled} onValueChange={setEnabled}>
             {t.enabled}
           </Switch>
-          <p className="mt-2 text-xs leading-5 text-default-500">{p.enabledHelp}</p>
+          <p className="mt-2 text-xs leading-5 text-default-500">{px.enabledHelp}</p>
         </div>
       </div>
     </Dialog>
@@ -419,12 +419,12 @@ function DisableConfirm({
     errorBlock.current?.focus({ preventScroll: true });
     errorBlock.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, [error]);
-  const fullAction = p.disableAction.replace("{name}", proxy.name);
+  const fullAction = px.disableAction.replace("{name}", proxy.name);
   return (
     <Dialog
       isOpen
       onClose={onClose}
-      title={p.disableTitle.replace("{name}", proxy.name)}
+      title={px.disableTitle.replace("{name}", proxy.name)}
       size="md"
       className="rp-modal max-h-[85dvh]"
       classNames={{ backdrop: "bg-[#080d16]/55" }}
@@ -452,7 +452,7 @@ function DisableConfirm({
               }
             }}
           >
-            {p.disableAction.replace("{name}", actionName(proxy.name))}
+            {px.disableAction.replace("{name}", actionName(proxy.name))}
           </BusyButton>
         </>
       }
@@ -529,15 +529,15 @@ export function Proxies() {
             icon={Network}
           />
           <Metric
-            label={p.assignedProxies}
+            label={px.assignedProxies}
             value={count(inUse)}
-            caption={p.assignedCaption}
+            caption={px.assignedCaption}
             icon={Waypoints}
           />
           <Metric
-            label={p.unassignedProxies}
+            label={px.unassignedProxies}
             value={count(proxies.length - inUse)}
-            caption={p.unassignedCaption}
+            caption={px.unassignedCaption}
             icon={Unlink}
           />
         </MetricStrip>
@@ -548,7 +548,7 @@ export function Proxies() {
           .replace("{total}", count(proxies.length))}
       >
         <FilterTabs
-          label={p.filterLabel}
+          label={px.filterLabel}
           value={filter}
           onChange={(key) => setFilters({ filter: key })}
           options={[
@@ -569,16 +569,16 @@ export function Proxies() {
           className="rp-proxies-search"
           value={filters.q}
           onChange={(value) => setFilters({ q: value })}
-          label={p.searchLabel}
-          placeholder={p.searchPlaceholder}
+          label={px.searchLabel}
+          placeholder={px.searchPlaceholder}
         />
       </ListToolbar>
       <div className="rp-proxies-policy">
-        <InfoLine>{p.policyNote}</InfoLine>
+        <InfoLine>{px.policyNote}</InfoLine>
       </div>
       <DataTable
         caption={t.proxies}
-        columns={COLUMNS}
+        columns={columns()}
         resetKey={`${filter} ${query}`}
         rowKeys={rows.map((proxy) => proxy.id)}
         rows={rows.map((proxy) => [
@@ -647,7 +647,7 @@ export function Proxies() {
                   variant="bordered"
                   onPress={() => setFilters({ filter: "all", q: "" })}
                 >
-                  {p.clearFilters}
+                  {px.clearFilters}
                 </Button>
               }
             />
@@ -665,7 +665,7 @@ export function Proxies() {
                     {t.addProxy}
                   </Button>
                   <Link className="rp-proxies-empty-link" href="/app/upstreams">
-                    {p.assignInUpstreams}
+                    {px.assignInUpstreams}
                   </Link>
                 </div>
               }

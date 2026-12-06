@@ -3,12 +3,8 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Button, Tab, Tabs } from "@heroui/react";
 import { KeyRound, Plus } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { pricingEn as p } from "@/i18n/pricing-en";
-import { imageEn as im } from "@/i18n/image-en";
-import { marketing as mk } from "@/i18n/marketing-en";
-import { deepseek as ds } from "@/i18n/deepseek-en";
-import { modelsEn as m } from "@/i18n/areas/models-en";
+import { t, p, im, m, ds, mdl } from "@/i18n";
+
 import { count } from "@/lib/format";
 import { offPeakPriced, protocolsOf, vendorLabel, vendorOf } from "@/lib/vendors";
 import type { Model } from "@/lib/types";
@@ -89,7 +85,7 @@ function rateCells(model: Model, decimals: number[]) {
       <RateFigure key="write" rate={model.cache_write_rate} decimals={decimals[3]} />,
     ];
   }
-  return rateCategories.map(({ sales }, index) => (
+  return rateCategories().map(({ sales }, index) => (
     <RateFigure key={sales} rate={model[sales]} decimals={decimals[index]} />
   ));
 }
@@ -102,7 +98,7 @@ function ModelMeta({ model }: { model: Model }) {
       {model.context_window ? (
         <span>{ds.discoveredContext.replace("{tokens}", count(model.context_window))}</span>
       ) : null}
-      <span>{m.maxOutput.replace("{tokens}", count(model.max_output_tokens))}</span>
+      <span>{mdl.maxOutput.replace("{tokens}", count(model.max_output_tokens))}</span>
       {model.kind === "image" && <span className="rp-model-tag">{im.imageModel}</span>}
     </>
   );
@@ -131,17 +127,17 @@ function RowActions({ model, onCall }: { model: Model; onCall: (model: Model) =>
       <Link
         className="rp-model-action"
         href={`/app/usage?model=${encodeURIComponent(model.id)}`}
-        aria-label={m.viewUsageFor.replace("{model}", model.name)}
+        aria-label={mdl.viewUsageFor.replace("{model}", model.name)}
       >
-        {m.viewUsage}
+        {mdl.viewUsage}
       </Link>
       <button
         type="button"
         className="rp-model-action"
-        aria-label={m.callModelFor.replace("{model}", model.name)}
+        aria-label={mdl.callModelFor.replace("{model}", model.name)}
         onClick={() => onCall(model)}
       >
-        {m.callModel}
+        {mdl.callModel}
       </button>
     </div>
   );
@@ -171,7 +167,7 @@ function ModelCard({
         <ModelMeta model={model} />
       </div>
       <dl className="rp-card-rates">
-        {rateCategories.map(({ sales, label }, index) => (
+        {rateCategories().map(({ sales, label }, index) => (
           <div key={sales}>
             <dt>{label}</dt>
             <dd>{cells[index]}</dd>
@@ -184,7 +180,7 @@ function ModelCard({
           <h3>
             {tier.title}
             <InfoTip
-              label={m.tierHelp
+              label={mdl.tierHelp
                 .replace("{tier}", tier.title)
                 .replace("{model}", model.name)}
               title={tier.title}
@@ -282,7 +278,7 @@ function CallModelDialog({
           : t.integrationNoModels}
       </p>
       <CodeBlock
-        label={mk.codeFile}
+        label={m.codeFile}
         code={sdkCode(provider, example, appURL)}
         tone="ink"
       />
@@ -330,8 +326,8 @@ function NoKeysBanner() {
     <div className="rp-models-banner">
       <KeyRound size={18} aria-hidden="true" />
       <div>
-        <h2>{m.noKeysTitle}</h2>
-        <p>{m.noKeysBody}</p>
+        <h2>{mdl.noKeysTitle}</h2>
+        <p>{mdl.noKeysBody}</p>
       </div>
       <Button
         as={Link}
@@ -351,7 +347,7 @@ function CatalogNotes({ models }: { models: Model[] }) {
   return (
     <div className="rp-models-notes">
       <InfoLine>
-        {m.footer} <Link href="/app/billing">{t.billing}</Link>
+        {mdl.footer} <Link href="/app/billing">{t.billing}</Link>
       </InfoLine>
       {hasDeepSeek && (
         <InfoLine>
@@ -404,7 +400,7 @@ export function Models() {
     sort,
   );
   // Each rate column is padded to its own decimals, so its figures line up.
-  const decimals = rateCategories.map(({ sales }) =>
+  const decimals = rateCategories().map(({ sales }) =>
     rateDecimals(
       visible.flatMap((model) =>
         model.kind === "image" && sales === "input_rate"
@@ -426,7 +422,7 @@ export function Models() {
   ];
   return (
     <ListPage>
-      <PageHeader title={t.models} description={m.description} />
+      <PageHeader title={t.models} description={mdl.description} />
       {state.keys.length === 0 && <NoKeysBanner />}
       {/* The area's toolbar rules key on this class: the tab labels stay on
           one line, the band re-orders below 1100px and tightens on a phone. */}
@@ -440,10 +436,10 @@ export function Models() {
                   .replace("{total}", count(models.length))}
               </span>
               <span>{t.perMillion}</span>
-              <InfoTip label={m.ratesHelpTitle} title={m.ratesHelpTitle}>
+              <InfoTip label={mdl.ratesHelpTitle} title={mdl.ratesHelpTitle}>
                 <p>{t.ratesHelp}</p>
-                <p>{m.maxOutputHelp}</p>
-                <p>{m.tiersNote}</p>
+                <p>{mdl.maxOutputHelp}</p>
+                <p>{mdl.tiersNote}</p>
               </InfoTip>
             </span>
           }
@@ -460,8 +456,8 @@ export function Models() {
           <SearchInput
             value={search}
             onChange={setSearch}
-            placeholder={m.searchPlaceholder}
-            label={m.searchPlaceholder}
+            placeholder={mdl.searchPlaceholder}
+            label={mdl.searchPlaceholder}
             className="rp-models-search"
           />
         </ListToolbar>
@@ -491,7 +487,7 @@ export function Models() {
         empty={
           <Empty
             title={hasFilters ? p.catalogEmpty : t.noModels}
-            body={hasFilters ? m.filteredBody : m.emptyBody}
+            body={hasFilters ? mdl.filteredBody : mdl.emptyBody}
             action={
               hasFilters ? (
                 <Button
@@ -515,7 +511,7 @@ export function Models() {
                     state.keys.length ? undefined : <Plus size={16} />
                   }
                 >
-                  {state.keys.length ? m.viewUsage : t.createKey}
+                  {state.keys.length ? mdl.viewUsage : t.createKey}
                 </Button>
               )
             }

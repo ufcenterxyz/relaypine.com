@@ -10,7 +10,7 @@ import {
   Route,
 } from "lucide-react";
 import { useInView, useReducedMotion } from "framer-motion";
-import type { LandingCopy } from "./marketing";
+import { rd, l } from "@/i18n";
 
 type Provider = "openai" | "claude";
 type Strategy = "load" | "budget";
@@ -19,14 +19,10 @@ function RoutingScene({
   provider,
   strategy,
   limited,
-  d,
-  l,
 }: {
   provider: Provider;
   strategy: Strategy;
   limited: boolean;
-  d: LandingCopy["d"];
-  l: LandingCopy["l"];
 }) {
   const root = useRef<HTMLDivElement>(null);
   const visible = useInView(root, { once: true, amount: 0.25 });
@@ -35,9 +31,9 @@ function RoutingScene({
   const stage = reducedMotion ? 4 : phase;
   // Fixed teaching data. The demo never calls an upstream or reads account data.
   const candidates = [
-    { id: "01", rpm: 72, budget: 240, proxy: d.proxyA },
-    { id: "02", rpm: 24, budget: 90, proxy: d.proxyB },
-    { id: "03", rpm: 100, budget: 400, proxy: d.direct },
+    { id: "01", rpm: 72, budget: 240, proxy: rd.proxyA },
+    { id: "02", rpm: 24, budget: 90, proxy: rd.proxyB },
+    { id: "03", rpm: 100, budget: 400, proxy: rd.direct },
   ];
   const pool = candidates.map((key) => ({
     ...key,
@@ -53,10 +49,10 @@ function RoutingScene({
   const host = provider === "openai" ? "api.openai.com" : "api.anthropic.com";
   const result =
     limited && strategy === "load"
-      ? d.limitResult
+      ? rd.limitResult
       : strategy === "budget"
-        ? d.budgetResult
-        : d.loadResult;
+        ? rd.budgetResult
+        : rd.loadResult;
 
   useEffect(() => {
     if (!visible || reducedMotion) return;
@@ -71,10 +67,10 @@ function RoutingScene({
       <div className="rp-route-canvas">
         <div className="rp-route-topology" aria-hidden="true">
           <div className="rp-route-inlet">
-            <span className="rp-route-micro">{d.request}</span>
+            <span className="rp-route-micro">{rd.request}</span>
             <span className="rp-route-application">
               <Code2 size={17} />
-              {d.application}
+              {rd.application}
             </span>
             <code>
               {provider === "openai"
@@ -88,16 +84,16 @@ function RoutingScene({
           </div>
           <div className={`rp-route-gateway ${stage >= 1 ? "is-active" : ""}`}>
             <Route size={25} strokeWidth={1.5} />
-            <span>{d.gateway}</span>
+            <span>{rd.gateway}</span>
           </div>
           <div className="rp-route-checks">
             <span className={stage >= 2 ? "is-checked" : ""}>
               <Check size={12} />
-              {d.checkCapacity}
+              {rd.checkCapacity}
             </span>
             <span className={stage >= 2 ? "is-checked" : ""}>
               <Check size={12} />
-              {d.checkBudget}
+              {rd.checkBudget}
             </span>
           </div>
         </div>
@@ -144,11 +140,11 @@ function RoutingScene({
               >
                 <div className="rp-route-key-heading">
                   <span>
-                    {d.key} {key.id}
+                    {rd.key} {key.id}
                   </span>
                   <span className="rp-route-key-state">
                     {selected ? (
-                      <Check size={13} aria-label={d.selected} />
+                      <Check size={13} aria-label={rd.selected} />
                     ) : (
                       <span />
                     )}
@@ -159,17 +155,17 @@ function RoutingScene({
                     {key.rpm}
                     <small>/100</small>
                   </strong>
-                  <span>{d.rpm}</span>
+                  <span>{rd.rpm}</span>
                 </div>
                 <div className="rp-route-meter" aria-hidden="true">
                   <span style={{ width: `${key.rpm}%` }} />
                 </div>
                 <div className="rp-route-budget">
-                  <span>{d.remaining}</span>
+                  <span>{rd.remaining}</span>
                   <strong>${key.budget}</strong>
                 </div>
                 <div className="rp-route-key-status">
-                  {selected ? d.selected : full ? d.full : d.eligible}
+                  {selected ? rd.selected : full ? rd.full : rd.eligible}
                 </div>
               </div>
             );
@@ -177,13 +173,13 @@ function RoutingScene({
         </div>
       </div>
       <aside className="rp-route-decision">
-        <p className="rp-route-micro">{d.decision}</p>
+        <p className="rp-route-micro">{rd.decision}</p>
         <ol className="rp-route-events">
           {[
-            d.receiving,
-            d.checking,
-            strategy === "load" ? d.selecting : d.selectingBudget,
-            d.dispatch,
+            rd.receiving,
+            rd.checking,
+            strategy === "load" ? rd.selecting : rd.selectingBudget,
+            rd.dispatch,
           ].map((label, index) => (
             <li key={label} className={stage > index ? "is-done" : ""}>
               <span className="rp-route-event-mark">
@@ -194,19 +190,19 @@ function RoutingScene({
           ))}
         </ol>
         <div className={`rp-route-result ${complete ? "is-complete" : ""}`}>
-          <span className="rp-route-micro">{d.credential}</span>
+          <span className="rp-route-micro">{rd.credential}</span>
           <strong>
-            {chosen ? `${d.key} ${winner.id}` : "—"}
+            {chosen ? `${rd.key} ${winner.id}` : "—"}
             <CornerDownRight size={22} />
           </strong>
           <p role="status" aria-live="polite">
             {/* The key is named from stage 3, so the line under it has to say
                 what is happening at stage 3 rather than repeat the wait. */}
-            {complete ? result : chosen ? l.decisionSelected : d.decisionPending}
+            {complete ? result : chosen ? l.decisionSelected : rd.decisionPending}
           </p>
         </div>
         <div className="rp-route-egress">
-          <span className="rp-route-micro">{d.egress}</span>
+          <span className="rp-route-micro">{rd.egress}</span>
           <span>
             {chosen ? winner.proxy : "—"}
             <ArrowRight size={12} />
@@ -218,29 +214,27 @@ function RoutingScene({
   );
 }
 
-export function RoutingDemo({ copy }: { copy: LandingCopy }) {
-  const d = copy.d;
-  const l = copy.l;
+export function RoutingDemo() {
   const [provider, setProvider] = useState<Provider>("openai");
   const [strategy, setStrategy] = useState<Strategy>("load");
   const [limited, setLimited] = useState(false);
   const [run, setRun] = useState(0);
   return (
-    <section className="rp-route-demo" aria-label={d.label}>
+    <section className="rp-route-demo" aria-label={rd.label}>
       <div className="rp-route-heading">
         <div>
           <span className="rp-route-indicator" aria-hidden="true" />
-          <h2>{d.title}</h2>
+          <h2>{rd.title}</h2>
         </div>
-        <span className="rp-route-simulation">{d.simulation}</span>
+        <span className="rp-route-simulation">{rd.simulation}</span>
       </div>
       <div className="rp-route-controls">
         <div className="rp-route-control-group">
-          <span>{d.provider}</span>
+          <span>{rd.provider}</span>
           <div
             className="rp-route-segmented"
             role="group"
-            aria-label={d.provider}
+            aria-label={rd.provider}
           >
             {(["openai", "claude"] as const).map((item) => (
               <button
@@ -249,17 +243,17 @@ export function RoutingDemo({ copy }: { copy: LandingCopy }) {
                 aria-pressed={provider === item}
                 onClick={() => setProvider(item)}
               >
-                {item === "openai" ? d.openai : d.claude}
+                {item === "openai" ? rd.openai : rd.claude}
               </button>
             ))}
           </div>
         </div>
         <div className="rp-route-control-group">
-          <span>{d.strategy}</span>
+          <span>{rd.strategy}</span>
           <div
             className="rp-route-segmented"
             role="group"
-            aria-label={d.strategy}
+            aria-label={rd.strategy}
           >
             {(["load", "budget"] as const).map((item) => (
               <button
@@ -268,7 +262,7 @@ export function RoutingDemo({ copy }: { copy: LandingCopy }) {
                 aria-pressed={strategy === item}
                 onClick={() => setStrategy(item)}
               >
-                {item === "load" ? d.load : d.budget}
+                {item === "load" ? rd.load : rd.budget}
               </button>
             ))}
           </div>
@@ -279,7 +273,7 @@ export function RoutingDemo({ copy }: { copy: LandingCopy }) {
           onClick={() => setRun((value) => value + 1)}
         >
           <RotateCcw size={13} />
-          {d.replay}
+          {rd.replay}
         </button>
       </div>
       <RoutingScene
@@ -287,8 +281,6 @@ export function RoutingDemo({ copy }: { copy: LandingCopy }) {
         provider={provider}
         strategy={strategy}
         limited={limited}
-        d={d}
-        l={l}
       />
       <div className="rp-route-demo-actions">
         <label className="rp-route-saturation">
@@ -298,11 +290,11 @@ export function RoutingDemo({ copy }: { copy: LandingCopy }) {
             onChange={(event) => setLimited(event.target.checked)}
           />
           <span className="rp-route-toggle" aria-hidden="true" />
-          <span>{d.limit}</span>
+          <span>{rd.limit}</span>
         </label>
-        <span className="rp-route-limit-help">{d.limitHelp}</span>
+        <span className="rp-route-limit-help">{rd.limitHelp}</span>
       </div>
-      <p className="rp-route-demo-note">{d.note}</p>
+      <p className="rp-route-demo-note">{rd.note}</p>
     </section>
   );
 }

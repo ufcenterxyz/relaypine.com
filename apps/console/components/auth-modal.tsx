@@ -4,7 +4,7 @@ import { Button, Input, InputOtp } from "@heroui/react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { BrandMark, BusyButton, Dialog, ErrorBox } from "./shared";
-import type { LandingCopy } from "./marketing";
+import { t, w, l } from "@/i18n";
 import { ArrowRight, Mail } from "lucide-react";
 
 type Step = "email" | "code";
@@ -20,7 +20,7 @@ function clock(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function requestError(error: unknown, w: LandingCopy["w"]) {
+function requestError(error: unknown) {
   if (!(error instanceof ApiError)) return w.requestFailed;
   switch (error.code) {
     case "rate_limited":
@@ -44,12 +44,9 @@ function requestError(error: unknown, w: LandingCopy["w"]) {
 
 export function AuthModal({
   onClose,
-  copy,
 }: {
   onClose: () => void;
-  copy: LandingCopy;
 }) {
-  const { t, w, l } = copy;
   const router = useRouter();
   const [values, setValues] = useState({ name: "", email: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -170,7 +167,7 @@ export function AuthModal({
       if (error instanceof ApiError && error.code === "invalid_email") {
         setErrors({ email: t.invalidEmail });
       } else {
-        setError(requestError(error, w));
+        setError(requestError(error));
       }
       if (
         error instanceof ApiError &&
@@ -219,11 +216,11 @@ export function AuthModal({
         error instanceof ApiError &&
         ["invalid_code", "expired_code"].includes(error.code)
       ) {
-        setErrors({ code: requestError(error, w) });
+        setErrors({ code: requestError(error) });
         if (error.code === "expired_code") setExpiresAt(0);
         codeInput.current?.focus();
       } else {
-        setError(requestError(error, w));
+        setError(requestError(error));
       }
     } finally {
       if (!navigating) finish(controller);

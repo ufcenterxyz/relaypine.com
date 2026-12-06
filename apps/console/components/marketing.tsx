@@ -15,23 +15,16 @@ import {
   Braces,
   Check,
 } from "lucide-react";
-import type { Copy } from "@/i18n/en";
-import { en } from "@/i18n/en";
-import type { AuthCopy } from "@/i18n/auth-en";
-import { authEn } from "@/i18n/auth-en";
-import type { DeepSeekCopy } from "@/i18n/deepseek-en";
-import { deepseek as deepseekEn } from "@/i18n/deepseek-en";
-import { marketing } from "@/i18n/marketing-en";
-import { routingDemo } from "@/i18n/routing-demo-en";
-import { landingEn } from "@/i18n/areas/landing-en";
+import { t, m, w, ds, l } from "@/i18n";
 import { GITHUB_REPOSITORY_URL } from "@/config/links";
 import { api } from "@/lib/api";
 import { count } from "@/lib/format";
 import type { Model } from "@/lib/types";
 import { isDeepSeekModel, protocolsOf } from "@/lib/vendors";
+import { useLocale } from "@/app/providers";
 import { RoutingDemo } from "./routing-demo";
 import { AuthModal } from "./auth-modal";
-import { Brand, CodeBlock, Dialog, ThemeToggle } from "./shared";
+import { Brand, CodeBlock, Dialog, LanguageToggle, ThemeToggle } from "./shared";
 
 // The quickstart for one SDK at a deployment's base URLs: the hosted service
 // on the landing page, and the workspace's own app URL once signed in.
@@ -48,7 +41,7 @@ export type SdkProvider = (typeof sdkProviders)[number];
 // The SDK each base URL serves and the APIs it carries. DeepSeek models are
 // listed under both.
 export function sdkLabel(provider: SdkProvider) {
-  return provider === "openai" ? deepseekEn.sdkOpenAI : deepseekEn.sdkAnthropic;
+  return provider === "openai" ? ds.sdkOpenAI : ds.sdkAnthropic;
 }
 
 export function sdkBaseURL(appURL: string, provider: SdkProvider) {
@@ -73,7 +66,7 @@ export function deepSeekAgentSnippets(appURL: string, models: Model[]) {
   const ids = deepseek.map((model) => model.id);
   const readsImages = (id: string) => !!deepseek.find((model) => model.id === id)?.input_modalities?.includes("image");
   // A model that reads text only receives images as "[Unsupported Image]".
-  const textOnly = (id: string) => (readsImages(id) ? "" : deepseekEn.textOnly.replace("{model}", id));
+  const textOnly = (id: string) => (readsImages(id) ? "" : ds.textOnly.replace("{model}", id));
   // Claude Code sends pasted screenshots to whichever model it runs and
   // cannot tell which models read text only, so every model it is given, the
   // small one for background tasks included, is one that accepts images:
@@ -97,13 +90,13 @@ export function deepSeekAgentSnippets(appURL: string, models: Model[]) {
       "export CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000",
       ...(optIn
         ? [
-            `# ${deepseekEn.claudeCodeOptIn.replace("{model}", optIn)}`,
+            `# ${ds.claudeCodeOptIn.replace("{model}", optIn)}`,
             ...(textOnly(optIn) ? [`# ${textOnly(optIn)}`] : []),
             `# export ANTHROPIC_MODEL=${optIn}`,
           ]
         : []),
     ].join("\n"),
-    claudeCodeNote: readsImages(claude) ? deepseekEn.claudeCodeImages.replace("{model}", claude) : textOnly(claude),
+    claudeCodeNote: readsImages(claude) ? ds.claudeCodeImages.replace("{model}", claude) : textOnly(claude),
     claudeCodeSettings: `{\n  "permissions": {\n    "deny": ["WebSearch"]\n  }\n}`,
     codex: [
       `model = "${codex}"`,
@@ -134,51 +127,25 @@ export function sdkOrder(
 }
 
 export function modelCount(n: number) {
-  return n === 1 ? en.modelCountOne : en.modelCount.replace("{count}", count(n));
+  return n === 1 ? t.modelCountOne : t.modelCount.replace("{count}", count(n));
 }
-
-// The dictionaries the landing page and its two dialogs read. One object,
-// passed down, so Phase 2's LocaleProvider has a single place to swap it: this
-// page owns no locale state of its own, and nothing it does may change the
-// console's language. The console pages that import Integration, sdkLabel and
-// the rest keep the English module constants.
-export interface LandingCopy {
-  t: Copy;
-  m: Record<keyof typeof marketing, string>;
-  w: AuthCopy;
-  d: Record<keyof typeof routingDemo, string>;
-  ds: DeepSeekCopy;
-  l: Record<keyof typeof landingEn, string>;
-}
-
-export const landingCopy: LandingCopy = {
-  t: en,
-  m: marketing,
-  w: authEn,
-  d: routingDemo,
-  ds: deepseekEn,
-  l: landingEn,
-};
 
 // Signed-in pages pass the workspace's models so the example runs as shown.
 export function Integration({
   onClose,
   models,
   appURL = "https://relaypine.com",
-  copy = landingCopy,
   footer,
   description,
 }: {
   onClose: () => void;
   models?: Model[];
   appURL?: string;
-  copy?: LandingCopy;
   // The page that opens the dialog gives it a footer, and may describe it
   // in its own words.
   footer?: ReactNode;
   description?: ReactNode;
 }) {
-  const { t, m, ds } = copy;
   const available = models && sdkModels(models);
   const order = sdkOrder(available);
   const [provider, setProvider] = useState<SdkProvider>(order[0]);
@@ -253,6 +220,9 @@ type AuthConfig = { app_url?: string };
 
 export function Marketing() {
   const router = useRouter();
+  // A root of the product: it has to re-render when the locale changes, or
+  // nothing below it would read the new dictionary. See LocaleProvider.
+  useLocale();
   const [auth, setAuth] = useState(false);
   const [docs, setDocs] = useState(false);
   const [provider, setProvider] = useState("openai");
@@ -261,8 +231,6 @@ export function Marketing() {
   // names the hosted service and the effect replaces it. That keeps the first
   // client render identical to the server's.
   const [appURL, setAppURL] = useState("https://relaypine.com");
-  const copy = landingCopy;
-  const { t, m, w, ds, l } = copy;
   const signedIn = session === "in";
   const year = new Date().getFullYear();
 
@@ -352,6 +320,7 @@ export function Marketing() {
             </a>
           </nav>
           <div className="rp-header-actions">
+            <LanguageToggle />
             <ThemeToggle />
             {signedIn ? (
               <Link href="/app" className="rp-header-signin">
@@ -449,7 +418,7 @@ export function Marketing() {
             <span>{m.workbenchLabel}</span>
             <span>{m.workbenchHint}</span>
           </div>
-          <RoutingDemo copy={copy} />
+          <RoutingDemo />
         </section>
 
         <section
@@ -631,13 +600,12 @@ export function Marketing() {
         </div>
       </footer>
       {auth && !signedIn && (
-        <AuthModal onClose={() => setAuth(false)} copy={copy} />
+        <AuthModal onClose={() => setAuth(false)} />
       )}
       {docs && (
         <Integration
           onClose={() => setDocs(false)}
           appURL={appURL}
-          copy={copy}
         />
       )}
     </div>

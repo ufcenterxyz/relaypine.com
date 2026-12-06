@@ -20,12 +20,8 @@ import {
   Power,
   RefreshCw,
 } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { pricingEn as p } from "@/i18n/pricing-en";
-import { imageEn as im } from "@/i18n/image-en";
-import { longContextEn as lc } from "@/i18n/long-context-en";
-import { deepseek as ds } from "@/i18n/deepseek-en";
-import { modelsAdminEn as ma } from "@/i18n/areas/modelsAdmin-en";
+import { t, p, im, lc, ds, ma } from "@/i18n";
+
 import { api, dollars, errorMessage, knownTime } from "@/lib/api";
 import { count, dateShort, moneyExact, percent } from "@/lib/format";
 import { isPriced } from "@/lib/images";
@@ -100,24 +96,24 @@ const adminFilters = { filter: "all" };
 // The long context and image cost labels are shortened here: with the unit
 // the full ones wrap out of a half-width field.
 const unitLabel = (label: string) => `${label} (${ma.rateUnit})`;
-const shortLabels: Record<string, string> = {
+const shortLabels = (): Record<string, string> => ({
   cost_long_input_rate: ma.longInputCost,
   cost_long_output_rate: ma.longOutputCost,
   cost_long_cached_rate: ma.longCachedCost,
   cost_long_cache_write_rate: ma.longCacheWriteCost,
   cost_image_input_rate: ma.imageInputCost,
   cost_image_output_rate: ma.imageOutputCost,
-};
+});
 const rateLabel = (key: string) =>
-  unitLabel(shortLabels[key] ?? rateLabels[rateFields.indexOf(key)] ?? key);
+  unitLabel(shortLabels()[key] ?? rateLabels()[rateFields.indexOf(key)] ?? key);
 const imageRateLabel = (key: string) =>
   unitLabel(
-    shortLabels[key] ?? imageRateLabels[imageRateFields.indexOf(key)] ?? key,
+    shortLabels()[key] ?? imageRateLabels()[imageRateFields.indexOf(key)] ?? key,
   );
 const longRateLabel = (key: string) =>
   unitLabel(
-    shortLabels[key] ??
-      longRateLabels[longContextRates.findIndex((rate) => rate.field === key)] ??
+    shortLabels()[key] ??
+      longRateLabels()[longContextRates.findIndex((rate) => rate.field === key)] ??
       key,
   );
 
@@ -730,7 +726,7 @@ function ModelsAdminPage() {
           key: "provider",
           label: t.provider,
           type: "select",
-          options: modelProviders,
+          options: modelProviders(),
           required: true,
           validate: (value, values) =>
             model?.pricing_reference && !values.manual_pricing && value !== model.provider

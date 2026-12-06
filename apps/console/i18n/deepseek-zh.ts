@@ -29,8 +29,6 @@ export const deepseekZh: DeepSeekCopy = {
   discoveredImages: "图片",
   discoveredOutput: "最大输出 {tokens}",
   discoveredContext: "上下文 {tokens}",
-  peakPrice: "高峰",
-  offPeakPrice: "空闲",
   peakBasis: "美元 / 百万 Token · 高峰价格；空闲时段为一半",
   offPeakRates: "空闲时段价格",
   scheduleTitle: "DeepSeek 计价时段",
@@ -77,8 +75,6 @@ export const deepseekZh: DeepSeekCopy = {
   outputLimit: "上游输出上限",
   limitsSection: "DeepSeek 限制",
   defaultThinking: "默认关闭思考",
-  defaultThinkingHelp:
-    "请求未指定推理模式时关闭思考，与 DeepSeek 原 deepseek-chat 一致。Token 计数（count_tokens）也按同样方式发送，计数与它所计量的请求一致。客户端仍可开启思考。",
   upstreamHint: "DeepSeek 模型 ID 以 deepseek- 开头，例如 deepseek-flash 或 deepseek-v4-pro。",
   vendorNamed: "模型 ID 不能使用其他厂商的模型名称。",
   upstreamInvalid: "DeepSeek 模型的上游模型 ID 须以 deepseek- 开头。",

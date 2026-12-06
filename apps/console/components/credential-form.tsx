@@ -20,10 +20,8 @@ import {
   RefreshCw,
   KeyRound,
 } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { limitsEn as lm } from "@/i18n/limits-en";
-import { deepseek as ds } from "@/i18n/deepseek-en";
-import { upstreamsEn as u } from "@/i18n/areas/upstreams-en";
+import { t, lm, ds, up } from "@/i18n";
+
 import { api, dollars, errorMessage } from "@/lib/api";
 import { count } from "@/lib/format";
 import type {
@@ -94,8 +92,9 @@ const advancedFields: AdvancedField[] = [
   "enabled",
 ];
 // The ranges the admin API accepts (services/gateway/internal/api/server.go),
-// which are narrower than the ones the store stores.
-const numericFields = [
+// which are narrower than the ones the store stores. A function, not a
+// constant: its labels are read in the active locale when the form is built.
+const numericFields = () => [
   { key: "rpm", label: t.rpm, min: 1, max: 100000 },
   { key: "tpm", label: t.tpm, min: 1, max: 100000000 },
   { key: "max_concurrency", label: t.concurrency, min: 1, max: 1000 },
@@ -144,7 +143,7 @@ function fromDefaults(
 // the host cannot serve.
 const hostLabel = (endpoint: Endpoint) =>
   `${vendorLabel(endpoint.provider)} · ${endpoint.name}${
-    endpoint.enabled ? "" : ` · ${u.hostDisabledSuffix}`
+    endpoint.enabled ? "" : ` · ${up.hostDisabledSuffix}`
   }`;
 
 export function CredentialForm({
@@ -346,7 +345,7 @@ export function CredentialForm({
     if (manual) {
       if (!values.name.trim()) next.name = t.required;
       if (!deepSeek && !values.quota_group.trim()) next.quota_group = t.required;
-      for (const field of numericFields) {
+      for (const field of numericFields()) {
         const value = Number(values[field.key]);
         if (
           !values[field.key].trim() ||
@@ -402,8 +401,8 @@ export function CredentialForm({
       setResult(data);
       setStatus(
         data.status === "verified"
-          ? u.verifiedStatus.replace("{count}", count(data.models.length))
-          : u.verifiedStatusWorkspace,
+          ? up.verifiedStatus.replace("{count}", count(data.models.length))
+          : up.verifiedStatusWorkspace,
       );
       if (data.status === "verified") {
         autoWorkspace.current = Boolean(
@@ -520,14 +519,14 @@ export function CredentialForm({
       isOpen
       onClose={close}
       size="2xl"
-      title={credential ? credential.name : u.credentialAddTitle}
+      title={credential ? credential.name : up.credentialAddTitle}
       eyebrow={
         <>
           <KeyRound size={14} />
-          {u.credentialEyebrow}
+          {up.credentialEyebrow}
         </>
       }
-      description={credential ? t.credentialEditIntro : u.credentialAddIntro}
+      description={credential ? t.credentialEditIntro : up.credentialAddIntro}
       className="rp-upstream-dialog"
       classNames={{ body: "gap-4" }}
       onSubmit={(event) => {
@@ -597,13 +596,13 @@ export function CredentialForm({
           <>
             {credential && (
               <dl className="rp-upstream-summary-list">
-                <dt>{u.credentialSummaryHost}</dt>
+                <dt>{up.credentialSummaryHost}</dt>
                 <dd>{savedHost ? hostLabel(savedHost) : credential.endpoint_id}</dd>
-                <dt>{u.credentialSummarySecret}</dt>
+                <dt>{up.credentialSummarySecret}</dt>
                 <dd>
                   <code className="text-xs">{credential.masked_key}</code>
                 </dd>
-                <dt>{u.credentialSummaryID}</dt>
+                <dt>{up.credentialSummaryID}</dt>
                 <dd>
                   <code className="text-xs">{credential.id}</code>
                 </dd>
@@ -645,7 +644,7 @@ export function CredentialForm({
             {endpoint && !endpoint.enabled && (
               <p className="rp-upstream-warning">
                 <AlertTriangle size={14} strokeWidth={1.7} aria-hidden="true" />
-                <span>{u.hostDisabledWarning}</span>
+                <span>{up.hostDisabledWarning}</span>
               </p>
             )}
             <Input
@@ -667,7 +666,7 @@ export function CredentialForm({
                 <button
                   type="button"
                   className="rp-upstream-reveal"
-                  aria-label={reveal ? u.hideSecret : u.revealSecret}
+                  aria-label={reveal ? up.hideSecret : up.revealSecret}
                   aria-pressed={reveal}
                   onClick={() => setReveal((current) => !current)}
                 >
@@ -856,12 +855,12 @@ export function CredentialForm({
                       </p>
                     )}
                     {/* The group heading stays while its fields scroll past. */}
-                    <h3 className="rp-upstream-limits-group">{u.limitsGroup}</h3>
+                    <h3 className="rp-upstream-limits-group">{up.limitsGroup}</h3>
                     <div className="rp-upstream-numeric-grid">
                       {/* The three fields without a description share a row, so
                           no cell leaves a gap under a taller neighbour. */}
                       {(["rpm", "max_concurrency"] as const).map((key) => {
-                        const field = numericFields.find((item) => item.key === key)!;
+                        const field = numericFields().find((item) => item.key === key)!;
                         return (
                           <Input
                             key={field.key}
@@ -898,7 +897,7 @@ export function CredentialForm({
                         )}
                       </Select>
                       {(["tpm", "budget", "priority"] as const).map((key) => {
-                        const field = numericFields.find((item) => item.key === key)!;
+                        const field = numericFields().find((item) => item.key === key)!;
                         return (
                           <Input
                             key={field.key}
@@ -914,7 +913,7 @@ export function CredentialForm({
                               field.key === "budget"
                                 ? t.budgetHelp
                                 : field.key === "priority"
-                                  ? u.priorityHelp
+                                  ? up.priorityHelp
                                   : anthropic
                                     ? lm.anthropicTPM
                                     : undefined
@@ -929,7 +928,7 @@ export function CredentialForm({
                     {proxy && !proxy.enabled && (
                       <p className="rp-upstream-warning">
                         <AlertTriangle size={14} strokeWidth={1.7} aria-hidden="true" />
-                        <span>{u.proxyDisabledWarning}</span>
+                        <span>{up.proxyDisabledWarning}</span>
                       </p>
                     )}
                     <Switch
@@ -941,7 +940,7 @@ export function CredentialForm({
                   </div>
                 </AccordionItem>
               </Accordion>
-              <InfoTip label={u.limitsCaveatLabel} title={u.limitsCaveatTitle}>
+              <InfoTip label={up.limitsCaveatLabel} title={up.limitsCaveatTitle}>
                 <p>{deepSeek ? ds.limitsHelp : t.credentialLimitsCaveat}</p>
                 <p>{t.credentialManualHelp}</p>
               </InfoTip>
@@ -957,7 +956,7 @@ export function CredentialForm({
                 className="rp-upstream-summary-attention"
                 onClick={cancelRequest}
               >
-                {u.cancelRequest}
+                {up.cancelRequest}
               </button>
             )}
           </p>

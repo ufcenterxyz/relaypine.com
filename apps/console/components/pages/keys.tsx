@@ -3,8 +3,8 @@ import { useId, useMemo, useRef, useState, useEffect } from "react";
 import { Button, Popover, PopoverContent, PopoverTrigger, addToast } from "@heroui/react";
 import { AlertTriangle, Check, Copy, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { en as t } from "@/i18n/en";
-import { keysEn as k } from "@/i18n/areas/keys-en";
+import { t, k } from "@/i18n";
+
 import { api, errorMessage } from "@/lib/api";
 import { count, dateTime } from "@/lib/format";
 import { resourceStatus } from "@/lib/status";

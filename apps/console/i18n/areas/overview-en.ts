@@ -22,6 +22,10 @@ export const overviewEn = {
   chartSummary:
     "The latest {count} requests, from {from} to {to}: {completed} completed, {errors} with errors{other}. {tokens} confirmed tokens{peak}{unknown}. Bars run from oldest to newest; red bars are errors and outlined marks are requests without usage.",
   chartRow: "{time} · {model} · {tokens} · {status}",
+  // The fragments chartSummary is composed with.
+  chartOther: ", {count} {label}",
+  chartPeak: "; the scale maximum is {peak} tokens",
+  chartUnknown: "; {count} requests have no usage",
   // The recent requests table.
   tableScope: "Showing the latest {shown} of {total} requests in this snapshot.",
   tableScopeAll:

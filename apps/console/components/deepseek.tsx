@@ -1,9 +1,8 @@
 "use client";
 import { Chip, Skeleton } from "@heroui/react";
-import { en as t } from "@/i18n/en";
-import { deepseek as ds } from "@/i18n/deepseek-en";
-import { currencyAmount } from "@/lib/api";
-import { timeShort } from "@/lib/format";
+import { t, ds } from "@/i18n";
+
+import { currencyAmount, timeShort } from "@/lib/format";
 import type { UpstreamBalance } from "@/lib/types";
 import { InfoTip } from "./shared";
 

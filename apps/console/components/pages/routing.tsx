@@ -18,38 +18,37 @@ import {
   Network,
   SlidersHorizontal,
 } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { consoleEn as c } from "@/i18n/console-en";
-import { backupEn as b } from "@/i18n/backup-en";
-import { routingEn as r } from "@/i18n/areas/routing-en";
+import { t, c, b, rt } from "@/i18n";
+
 import { api, errorMessage } from "@/lib/api";
 import { isBackup } from "@/lib/backups";
 import { useConsole } from "../console-provider";
 import { ErrorBox, PageHeader, Status } from "../shared";
 
 // The three strategies the gateway accepts, each with the rule it sorts by,
-// the situation it suits, and the one line the explainer shows for it.
-const STRATEGIES = [
+// the situation it suits, and the one line the explainer shows for it. A
+// function, not a constant: the copy follows the active locale.
+const strategies = () => [
   {
     value: "least_load",
     title: t.leastLoad,
-    rule: r.leastLoadRule,
-    when: r.leastLoadWhen,
-    select: r.leastLoadSelect,
+    rule: rt.leastLoadRule,
+    when: rt.leastLoadWhen,
+    select: rt.leastLoadSelect,
   },
   {
     value: "highest_balance",
     title: t.highestBalance,
-    rule: r.highestBalanceRule,
-    when: r.highestBalanceWhen,
-    select: r.highestBalanceSelect,
+    rule: rt.highestBalanceRule,
+    when: rt.highestBalanceWhen,
+    select: rt.highestBalanceSelect,
   },
   {
     value: "balanced",
     title: t.balanced,
-    rule: r.balancedRule,
-    when: r.balancedWhen,
-    select: r.balancedSelect,
+    rule: rt.balancedRule,
+    when: rt.balancedWhen,
+    select: rt.balancedSelect,
   },
 ] as const;
 
@@ -105,10 +104,10 @@ export function Routing() {
     strategy !== saved.strategy ||
     rpm !== String(saved.tenant_rpm) ||
     concurrency !== String(saved.tenant_concurrency);
-  const rpmError = limitError(rpm, RPM_MAX, r.rpmError);
-  const concurrencyError = limitError(concurrency, CONCURRENCY_MAX, r.concurrencyError);
+  const rpmError = limitError(rpm, RPM_MAX, rt.rpmError);
+  const concurrencyError = limitError(concurrency, CONCURRENCY_MAX, rt.concurrencyError);
   const selected =
-    STRATEGIES.find((option) => option.value === strategy) ?? STRATEGIES[0];
+    strategies().find((option) => option.value === strategy) ?? strategies()[0];
   const backups = (state.endpoints ?? []).filter(isBackup);
   // A failed save's message belongs to a dirty form: once the form is clean
   // again there is nothing left to save, so the message goes with it. A
@@ -208,7 +207,7 @@ export function Routing() {
 
   return (
     <>
-      <PageHeader title={t.routing} description={r.pageDescription} />
+      <PageHeader title={t.routing} description={rt.pageDescription} />
       <form
         ref={form}
         noValidate
@@ -223,7 +222,7 @@ export function Routing() {
               </span>
               <div>
                 <h2>{t.strategy}</h2>
-                <p>{r.strategyBody}</p>
+                <p>{rt.strategyBody}</p>
               </div>
             </div>
             <div className="rp-routing-section-body">
@@ -235,7 +234,7 @@ export function Routing() {
                   wrapper: "rp-routing-strategies",
                 }}
               >
-                {STRATEGIES.map((option) => (
+                {strategies().map((option) => (
                   <Radio
                     key={option.value}
                     value={option.value}
@@ -263,7 +262,7 @@ export function Routing() {
               {/* A footnote, not the group's description: HeroUI appends the
                   group's description id to every radio's aria-describedby,
                   so the note was announced once per option. */}
-              <p className="rp-routing-footnote">{r.tieNote}</p>
+              <p className="rp-routing-footnote">{rt.tieNote}</p>
             </div>
           </section>
           <section className="rp-console-routing-section rp-console-limits-section">
@@ -274,7 +273,7 @@ export function Routing() {
               <div>
                 <h2>{t.tenantLimits}</h2>
                 <p>{c.limitsBody}</p>
-                <p>{r.limitsConsequence}</p>
+                <p>{rt.limitsConsequence}</p>
               </div>
             </div>
             <div className="rp-routing-section-body rp-routing-limits" ref={fields}>
@@ -287,7 +286,7 @@ export function Routing() {
                 step={1}
                 value={rpm}
                 onValueChange={setRPM}
-                description={r.rpmHelp}
+                description={rt.rpmHelp}
                 isInvalid={!!rpmError}
                 errorMessage={rpmError || undefined}
                 validationBehavior="aria"
@@ -301,7 +300,7 @@ export function Routing() {
                 step={1}
                 value={concurrency}
                 onValueChange={setConcurrency}
-                description={r.concurrencyHelp}
+                description={rt.concurrencyHelp}
                 isInvalid={!!concurrencyError}
                 errorMessage={concurrencyError || undefined}
                 validationBehavior="aria"
@@ -312,16 +311,16 @@ export function Routing() {
         <aside className="rp-console-routing-explainer">
           <p className="rp-console-eyebrow">{c.routingEyebrow}</p>
           <h2>{c.routingPipeline}</h2>
-          <p className="rp-console-panel-description">{r.pipelineBody}</p>
+          <p className="rp-console-panel-description">{rt.pipelineBody}</p>
           <p className="rp-routing-selected">
-            <span>{r.selectedStrategy}</span>
+            <span>{rt.selectedStrategy}</span>
             <strong>{selected.title}</strong>
           </p>
           <div className="rp-console-routing-flow">
             {[
               {
                 title: c.routingEligibility,
-                body: r.eligibilityBody,
+                body: rt.eligibilityBody,
                 icon: Check,
               },
               {
@@ -356,7 +355,7 @@ export function Routing() {
           </div>
           <div className="rp-console-routing-note">
             <Network size={16} strokeWidth={1.6} />
-            <p>{r.eligibilityNote}</p>
+            <p>{rt.eligibilityNote}</p>
           </div>
           {backups.length > 0 && (
             <div className="rp-console-routing-note rp-routing-note-next">
@@ -366,7 +365,7 @@ export function Routing() {
                   keeps one route per supported provider. */}
               <p>
                 {backups.length === 1
-                  ? r.backupNote.replace("{providers}", backups[0].name)
+                  ? rt.backupNote.replace("{providers}", backups[0].name)
                   : b.routingBody}
               </p>
             </div>
@@ -407,7 +406,7 @@ export function Routing() {
             {/* The dirty state is announced here: the Chip has no role of its
                 own, so nothing else says that the form changed. */}
             <div className="rp-routing-status" aria-live="polite">
-              {dirty ? <Status tone="warning" label={r.unsaved} /> : r.allSaved}
+              {dirty ? <Status tone="warning" label={rt.unsaved} /> : rt.allSaved}
             </div>
             {dirty && (
               <Button
@@ -415,7 +414,7 @@ export function Routing() {
                 aria-disabled={busy || undefined}
                 onPress={discard}
               >
-                {r.discard}
+                {rt.discard}
               </Button>
             )}
           </div>

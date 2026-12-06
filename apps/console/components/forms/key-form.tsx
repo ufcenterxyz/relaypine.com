@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, Input, Switch, addToast } from "@heroui/react";
-import { en as t } from "@/i18n/en";
-import { keysEn as k } from "@/i18n/areas/keys-en";
+import { t, k } from "@/i18n";
+
 import { errorMessage } from "@/lib/api";
 import { count } from "@/lib/format";
 import type { Model } from "@/lib/types";

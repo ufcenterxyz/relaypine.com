@@ -4,10 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { Button } from "@heroui/react";
 import { Eye, Plus } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { requestDetailEn as rd } from "@/i18n/request-detail-en";
-import { usageEn as u } from "@/i18n/areas/usage-en";
-import { statusEn } from "@/i18n/status-en";
+import { t, d, u, s } from "@/i18n";
+
 import { count } from "@/lib/format";
 import { chipExplainsUsage } from "@/lib/status";
 import type { RequestLog } from "@/lib/types";
@@ -49,8 +47,8 @@ function Hints({ row }: { row: RequestLog }) {  return (
       {!!row.usage.web_search_calls && (
         <span className="rp-usage-hint">
           {row.usage.web_search_calls === 1
-            ? rd.webSearchOne
-            : rd.webSearchCount.replace(
+            ? d.webSearchOne
+            : d.webSearchCount.replace(
                 "{count}",
                 count(row.usage.web_search_calls),
               )}
@@ -174,7 +172,7 @@ export function RequestTable({
               ? count(requestTokens(row.usage))
               : chipExplainsUsage(row)
                 ? "—"
-                : statusEn.usageUnknown}
+                : s.usageUnknown}
           </span>,
           ...(!short
             ? [
@@ -232,7 +230,7 @@ export function RequestTable({
                       )
                     : chipExplainsUsage(row)
                       ? u.usageNotReported
-                      : statusEn.usageUnknown}
+                      : s.usageUnknown}
                 </span>
                 <span title={requestChargeTitle(row)}>
                   {requestChargeShort(row)}

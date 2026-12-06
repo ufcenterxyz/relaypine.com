@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { Button, Tooltip } from "@heroui/react";
 import { AlertTriangle, Download } from "lucide-react";
-import { billingEn as b } from "@/i18n/areas/billing-en";
-import { en as t } from "@/i18n/en";
+import { bl, t } from "@/i18n";
+
 import { count, money, moneyExact } from "@/lib/format";
 import type { LedgerEntry } from "@/lib/types";
 import { useConsole } from "../console-provider";
@@ -67,8 +67,8 @@ function entryKind(entry: LedgerEntry): "charge" | "credit" | "adjustment" {
 function kindLabel(entry: LedgerEntry) {
   const kind = entryKind(entry);
   if (kind === "charge")
-    return entry.amount_micros === 0 ? b.noCharge : t.charge;
-  return kind === "credit" ? b.credit : b.adjustment;
+    return entry.amount_micros === 0 ? bl.noCharge : t.charge;
+  return kind === "credit" ? bl.credit : bl.adjustment;
 }
 
 // One precision per strip: a tile prints cents, so the three figures of the
@@ -204,7 +204,7 @@ export function Billing() {
         </span>
         {reason.operator && (
           <span className="rp-billing-reason-by">
-            {b.creditedBy.replace("{operator}", shortId(reason.operator))}
+            {bl.creditedBy.replace("{operator}", shortId(reason.operator))}
           </span>
         )}
       </span>,
@@ -226,16 +226,16 @@ export function Billing() {
   });
 
   const scope = capped
-    ? b.ledgerScopeCapped.replace("{count}", count(LEDGER_CAP))
+    ? bl.ledgerScopeCapped.replace("{count}", count(LEDGER_CAP))
     : loaded.length === 1
-      ? b.ledgerScopeOne
-      : b.ledgerScopeAll.replace("{count}", count(loaded.length));
+      ? bl.ledgerScopeOne
+      : bl.ledgerScopeAll.replace("{count}", count(loaded.length));
 
   const exportHelp = capped
-    ? b.exportCsvHelpCapped
+    ? bl.exportCsvHelpCapped
         .replace("{shown}", count(matching.length))
         .replace("{loaded}", count(loaded.length))
-    : b.exportCsvHelp.replace("{shown}", count(matching.length));
+    : bl.exportCsvHelp.replace("{shown}", count(matching.length));
 
   // The export covers what the page holds, and its name says so. The type
   // column carries the kind, not the chip's label: a label changes with the
@@ -261,7 +261,7 @@ export function Billing() {
     ]);
   }
 
-  const [zeroBefore, zeroAfter = ""] = b.zeroBalanceAdmin.split("{workspaces}");
+  const [zeroBefore, zeroAfter = ""] = bl.zeroBalanceAdmin.split("{workspaces}");
 
   return (
     <ListPage>
@@ -270,7 +270,7 @@ export function Billing() {
         <div className="rp-billing-balance">
           <MetricStrip>
             <Metric
-              label={b.available}
+              label={bl.available}
               value={
                 <StripValue
                   micros={available}
@@ -281,12 +281,12 @@ export function Billing() {
               }
               caption={
                 <>
-                  {b.availableCaption}
-                  <InfoTip label={b.balanceHelpLabel} title={b.balanceHelpTitle}>
+                  {bl.availableCaption}
+                  <InfoTip label={bl.balanceHelpLabel} title={bl.balanceHelpTitle}>
                     <p>{t.walletBalanceHelp}</p>
                     <p>{t.billingHold}</p>
-                    <p>{b.balanceHelpLedger}</p>
-                    <p>{isAdmin ? b.fundingAdmin : b.fundingCustomer}</p>
+                    <p>{bl.balanceHelpLedger}</p>
+                    <p>{isAdmin ? bl.fundingAdmin : bl.fundingCustomer}</p>
                   </InfoTip>
                 </>
               }
@@ -294,12 +294,12 @@ export function Billing() {
             <Metric
               label={t.held}
               value={<StripValue micros={state.wallet.held_micros} />}
-              caption={b.reservedCaption}
+              caption={bl.reservedCaption}
             />
             <Metric
-              label={b.total}
+              label={bl.total}
               value={<StripValue micros={state.wallet.balance_micros} />}
-              caption={b.totalCaption}
+              caption={bl.totalCaption}
             />
           </MetricStrip>
         </div>
@@ -314,7 +314,7 @@ export function Billing() {
                   {zeroAfter}
                 </>
               ) : (
-                b.zeroBalance
+                bl.zeroBalance
               )}
             </p>
           </div>
@@ -326,19 +326,19 @@ export function Billing() {
               .replace("{total}", count(loaded.length))}
           >
             <FilterTabs
-              label={b.entryType}
+              label={bl.entryType}
               value={kind}
               onChange={(next) => setFilters({ kind: next })}
               options={[
                 { key: "all", label: t.all, count: tabCount(counts.all) },
-                { key: "charge", label: b.charges, count: tabCount(counts.charge) },
-                { key: "credit", label: b.credits, count: tabCount(counts.credit) },
+                { key: "charge", label: bl.charges, count: tabCount(counts.charge) },
+                { key: "credit", label: bl.credits, count: tabCount(counts.credit) },
               ]}
             />
             <SearchInput
               value={filters.q}
               onChange={(q) => setFilters({ q })}
-              label={b.searchLedger}
+              label={bl.searchLedger}
               className="rp-billing-search"
             />
             {matching.length > 0 && (
@@ -349,7 +349,7 @@ export function Billing() {
                   startContent={<Download size={15} strokeWidth={1.7} />}
                   onPress={exportCsv}
                 >
-                  {b.exportCsv}
+                  {bl.exportCsv}
                 </Button>
               </Tooltip>
             )}
@@ -357,7 +357,7 @@ export function Billing() {
         )}
       </div>
       <DataTable
-        caption={b.ledger}
+        caption={bl.ledger}
         dense
         // The ledger pages outside the table, so the page is part of the key
         // that sends the rows back to the top.
@@ -368,11 +368,11 @@ export function Billing() {
         empty={
           loaded.length === 0 ? (
             <Empty
-              title={b.noLedger}
-              body={b.noLedgerBody}
+              title={bl.noLedger}
+              body={bl.noLedgerBody}
               action={
                 <Button as={Link} href="/app/usage" color="primary">
-                  {b.viewUsage}
+                  {bl.viewUsage}
                 </Button>
               }
             />
@@ -381,15 +381,15 @@ export function Billing() {
               title={t.noResults}
               body={
                 capped
-                  ? b.noLedgerMatchCapped.replace("{count}", count(LEDGER_CAP))
-                  : b.noLedgerMatch
+                  ? bl.noLedgerMatchCapped.replace("{count}", count(LEDGER_CAP))
+                  : bl.noLedgerMatch
               }
               action={
                 <Button
                   variant="bordered"
                   onPress={() => setFilters({ kind: "all", q: "" })}
                 >
-                  {b.resetFilters}
+                  {bl.resetFilters}
                 </Button>
               }
             />
@@ -410,7 +410,7 @@ export function Billing() {
                 {reason.text || t.emptyValue}
                 {reason.operator && (
                   <span className="rp-billing-reason-by">
-                    {b.creditedBy.replace("{operator}", reason.operator)}
+                    {bl.creditedBy.replace("{operator}", reason.operator)}
                   </span>
                 )}
               </p>

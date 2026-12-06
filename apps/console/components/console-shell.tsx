@@ -33,8 +33,8 @@ import {
   Waypoints,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { en as t } from "@/i18n/en";
-import { consoleEn as c } from "@/i18n/console-en";
+import { t, c } from "@/i18n";
+import { useLocale } from "@/app/providers";
 import { api, errorMessage } from "@/lib/api";
 import { timeShort } from "@/lib/format";
 import {
@@ -43,19 +43,32 @@ import {
   Dialog,
   ErrorBanner,
   ErrorBox,
+  LanguageToggle,
   SkipLink,
 } from "./shared";
 import { useConsoleState } from "./console-provider";
 import { GITHUB_REPOSITORY_URL } from "@/config/links";
 
-const customerNav = [
+type NavItem = {
+  id: string;
+  label: string;
+  icon: React.ComponentType<{
+    size?: number;
+    strokeWidth?: number;
+    className?: string;
+  }>;
+};
+
+// The navigation is built when the shell renders, so its labels follow the
+// active locale; a module-scope constant would keep the first language.
+const customerNav = (): NavItem[] => [
   { id: "", label: t.overview, icon: LayoutDashboard },
   { id: "keys", label: t.keys, icon: KeyRound },
   { id: "models", label: t.models, icon: Waypoints },
   { id: "usage", label: t.usage, icon: Activity },
   { id: "billing", label: t.billing, icon: Coins },
 ];
-const operatorNav = [
+const operatorNav = (): NavItem[] => [
   { id: "upstreams", label: t.upstreams, icon: Server },
   { id: "proxies", label: t.proxies, icon: Network },
   { id: "routing", label: t.routing, icon: GitBranch },
@@ -63,6 +76,9 @@ const operatorNav = [
 ];
 
 export function ConsoleShell({ children }: { children: React.ReactNode }) {
+  // A root of the product: it has to re-render when the locale changes, or
+  // nothing below it would read the new dictionary. See LocaleProvider.
+  useLocale();
   const { state, refresh, refreshing, loading, error, lastUpdated, clearError } =
     useConsoleState();
   const path = usePathname();
@@ -74,8 +90,10 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
   const isAdmin = state?.surface === "admin";
   const isActive = (id: string) =>
     id ? path.startsWith(`/app/${id}`) : path === "/app";
+  const customer = customerNav();
+  const operator = operatorNav();
   const title =
-    [...customerNav, ...operatorNav].find((item) => isActive(item.id))?.label ||
+    [...customer, ...operator].find((item) => isActive(item.id))?.label ||
     t.overview;
   const userName = state?.user.name ?? "";
   const userEmail = state?.user.email ?? "";
@@ -97,7 +115,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       setLoggingOut(false);
     }
   }
-  const navItems = (items: typeof customerNav) =>
+  const navItems = (items: NavItem[]) =>
     items.map((item) => (
       <Button
         key={item.id}
@@ -133,13 +151,13 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
       <p className="rp-console-nav-label">{c.workspaceNavigation}</p>
-      <nav aria-label={t.workspace}>{navItems(customerNav)}</nav>
+      <nav aria-label={t.workspace}>{navItems(customer)}</nav>
       {isOperator && (
         <>
           <p className="rp-console-nav-label rp-console-operations-label">
             {t.operations}
           </p>
-          <nav aria-label={t.operations}>{navItems(operatorNav)}</nav>
+          <nav aria-label={t.operations}>{navItems(operator)}</nav>
         </>
       )}
       <div className="rp-console-account">
@@ -267,6 +285,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
                 {t.updated} <time dateTime={lastUpdated.toISOString()}>{timeShort(lastUpdated)}</time>
               </span>
             )}
+            <LanguageToggle />
             <Tooltip content={t.refresh}>
               <Button
                 isIconOnly

@@ -43,7 +43,6 @@ export const requestDetailEn = {
   toolCall: "Tool call",
   toolResult: "Tool result",
   toolError: "Error",
-  image: "Image",
   imageAlt: "Image from the {role} message",
   expandImage: "Show full size",
   collapseImage: "Show smaller",

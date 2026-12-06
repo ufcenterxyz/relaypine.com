@@ -3,17 +3,11 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Popover, PopoverContent, PopoverTrigger, addToast } from "@heroui/react";
 import { ArrowUpRight, Check, ChevronDown, Copy } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { pricingEn as p } from "@/i18n/pricing-en";
-import { imageEn as im } from "@/i18n/image-en";
-import { longContextEn as lc } from "@/i18n/long-context-en";
-import { flexEn as fx } from "@/i18n/flex-en";
-import { deepseek as ds } from "@/i18n/deepseek-en";
-import { modelsEn as m } from "@/i18n/areas/models-en";
-import { modelsAdminEn as ma } from "@/i18n/areas/modelsAdmin-en";
+import { t, p, im, lc, fx, ds, mdl, ma } from "@/i18n";
+
 import { safeReferenceURL } from "@/lib/pricing";
 import { isImageUpstream, isPriced } from "@/lib/images";
-import { count, dateTime, getFormatLocale, moneyExact } from "@/lib/format";
+import { count, dateTime, moneyExact, padMoney } from "@/lib/format";
 import { protocolsOf, vendorGlyph, vendorLabel } from "@/lib/vendors";
 import type { Model } from "@/lib/types";
 import { ScheduleInfo } from "../deepseek";
@@ -27,7 +21,9 @@ export const modelList = (value: unknown) =>
     .map((s) => s.trim())
     .filter(Boolean);
 
-export const modelProviders = [
+// The lists below carry dictionary strings, so each is a function: a
+// module-scope constant would keep the language it was imported with.
+export const modelProviders = () => [
   { key: "openai", label: t.openai },
   { key: "anthropic", label: t.anthropic },
   { key: "deepseek", label: ds.vendor },
@@ -43,7 +39,7 @@ export const rateFields = [
   "cost_cached_rate",
   "cost_cache_write_rate",
 ];
-export const rateLabels = [
+export const rateLabels = () => [
   t.inputRate,
   t.outputRate,
   t.cachedRate,
@@ -54,11 +50,11 @@ export const rateLabels = [
   t.costCacheWriteRate,
 ];
 export const imageRateFields = ["image_input_rate", "image_output_rate", "cost_image_input_rate", "cost_image_output_rate"];
-export const imageRateLabels = [im.imageInputRate, im.imageOutputRate, im.costImageInputRate, im.costImageOutputRate];
+export const imageRateLabels = () => [im.imageInputRate, im.imageOutputRate, im.costImageInputRate, im.costImageOutputRate];
 // Model fields only DeepSeek models have, and the form fields behind them.
 export const deepSeekModelKeys = ["context_window", "output_limit", "input_modalities", "default_thinking"];
 export const deepSeekFormKeys = ["accepts_images", "default_thinking_disabled", "off_peak_rates", "margin_warning"];
-export const longRateLabels = [
+export const longRateLabels = () => [
   lc.longInputRate,
   lc.longOutputRate,
   lc.longCachedRate,
@@ -87,7 +83,7 @@ export const requiredRates = (values: Record<string, unknown>) =>
 
 // The four rate categories of a model, each with the customer rate and the
 // upstream cost the console shows side by side.
-export const rateCategories = [
+export const rateCategories = () => [
   { sales: "input_rate", cost: "cost_input_rate", label: t.input },
   { sales: "output_rate", cost: "cost_output_rate", label: t.output },
   { sales: "cached_rate", cost: "cost_cached_rate", label: t.cached },
@@ -96,9 +92,9 @@ export const rateCategories = [
 
 type TierRates = Record<string, number>;
 const salesOf = (tier: object) =>
-  rateCategories.map(({ sales }) => (tier as TierRates)[sales] ?? 0);
+  rateCategories().map(({ sales }) => (tier as TierRates)[sales] ?? 0);
 const costsOf = (tier: object) =>
-  rateCategories.map(({ cost }) => (tier as TierRates)[cost] ?? 0);
+  rateCategories().map(({ cost }) => (tier as TierRates)[cost] ?? 0);
 
 // The decimals a rate needs: two by default, up to six, never truncated.
 export const rateDecimals = (rates: number[]) => {
@@ -109,16 +105,6 @@ export const rateDecimals = (rates: number[]) => {
   }
   return decimals;
 };
-
-// A rate in USD per one million tokens, padded to its column's decimals so
-// the figures line up.
-export const padMoney = (micros: number, decimals: number) =>
-  new Intl.NumberFormat(getFormatLocale(), {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format((micros || 0) / 1e6);
 
 // A vendor glyph and label; DeepSeek adds the APIs it serves.
 export function VendorCell({ provider, detail }: { provider: string; detail?: string }) {
@@ -172,7 +158,7 @@ export function ModelID({ model }: { model: Model }) {
   return (
     <span className="rp-model-id">
       <code>{model.id}</code>
-      <CopyID value={model.id} label={m.copyID.replace("{model}", model.id)} />
+      <CopyID value={model.id} label={mdl.copyID.replace("{model}", model.id)} />
     </span>
   );
 }
@@ -221,7 +207,7 @@ export function modelTiers(model: Model): Tier[] {
   }
   const flex = model.flex;
   if (flex) {
-    const [before, after] = m.flexHelp.split("{tier}");
+    const [before, after] = mdl.flexHelp.split("{tier}");
     tiers.push({
       key: "flex",
       title: fx.flexRates,
@@ -233,7 +219,7 @@ export function modelTiers(model: Model): Tier[] {
             {after}
           </p>
           {long && !flex.long_context && (
-            <p>{m.flexLimit.replace("{tokens}", count(long.above_input_tokens))}</p>
+            <p>{mdl.flexLimit.replace("{tokens}", count(long.above_input_tokens))}</p>
           )}
         </>
       ),
@@ -244,7 +230,7 @@ export function modelTiers(model: Model): Tier[] {
       tiers.push({
         key: "flex-long",
         title: fx.flexPromptsOver.replace("{tokens}", count(flex.long_context.above_input_tokens)),
-        help: <p>{m.flexLongHelp}</p>,
+        help: <p>{mdl.flexLongHelp}</p>,
         sales: salesOf(flex.long_context),
         costs: costsOf(flex.long_context),
       });
@@ -257,7 +243,7 @@ export function modelTiers(model: Model): Tier[] {
       title: ds.offPeakRates,
       help: (
         <p>
-          {m.offPeakHelp}
+          {mdl.offPeakHelp}
           <ScheduleInfo />
         </p>
       ),
@@ -280,7 +266,7 @@ export function TierRates({
 }) {
   return (
     <dl className="rp-tier-rates">
-      {rateCategories.map(({ sales: key, label }, index) => (
+      {rateCategories().map(({ sales: key, label }, index) => (
         <div key={key}>
           <dt>{label}</dt>
           <dd>
@@ -305,7 +291,7 @@ export function ReferenceLine({ model }: { model: Model }) {
   const url = safeReferenceURL(reference.source_url);
   return (
     <p className="rp-tier-source">
-      {m.checked.replace("{date}", dateTime(reference.checked_at))}
+      {mdl.checked.replace("{date}", dateTime(reference.checked_at))}
       {url && (
         <Link href={url} target="_blank" rel="noopener noreferrer">
           {reference.source_name || p.source}
@@ -327,14 +313,14 @@ export function PricingTiers({ model }: { model: Model }) {
         <button
           type="button"
           className="rp-tier-trigger"
-          aria-label={m.pricingTiersFor.replace("{model}", model.name)}
+          aria-label={mdl.pricingTiersFor.replace("{model}", model.name)}
         >
-          {m.pricingTiers}
+          {mdl.pricingTiers}
           <ChevronDown size={12} aria-hidden="true" />
         </button>
       </PopoverTrigger>
       <PopoverContent className="rp-tier-popover">
-        <p className="rp-tier-heading">{m.pricingTiers}</p>
+        <p className="rp-tier-heading">{mdl.pricingTiers}</p>
         {tiers.map((tier) => (
           <section key={tier.key} className="rp-tier">
             <h3>{tier.title}</h3>
@@ -364,13 +350,13 @@ export const standardRows = (model: Model): MatrixRow[] =>
         { label: im.imageOutput, sales: model.image_output_rate ?? 0, cost: model.cost_image_output_rate ?? 0 },
         { label: t.cached, sales: model.cached_rate, cost: model.cost_cached_rate },
       ]
-    : rateCategories.map(({ sales, cost, label }) => ({
+    : rateCategories().map(({ sales, cost, label }) => ({
         label,
         sales: model[sales],
         cost: model[cost],
       }));
 const tierRows = (tier: Tier): MatrixRow[] =>
-  rateCategories.map(({ label }, index) => ({
+  rateCategories().map(({ label }, index) => ({
     label,
     sales: tier.sales[index],
     cost: tier.costs[index],

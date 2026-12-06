@@ -47,13 +47,6 @@ export const backupEn = {
   saveUnchecked: "Save without checking",
   saveUncheckedHelp:
     "Use this only if the provider's key check is unavailable. The key is first used during an outage.",
-  serves: "Serves",
-  servesValue: "Chat · Messages",
-  emptyTitle: "No backup routes",
-  emptyBody:
-    "Add OpenRouter or ZenMux to keep serving requests when official APIs are unavailable.",
-  allAdded: "Both supported providers are added.",
-  routingTitle: "Backup routes",
   routingBody:
     "OpenRouter and ZenMux take a request only after every official route has failed or is unavailable, in the order set under Upstreams.",
   requestBackup: "Backup",

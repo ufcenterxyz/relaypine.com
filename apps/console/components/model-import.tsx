@@ -9,12 +9,11 @@ import {
   SelectItem,
   addToast,
 } from "@heroui/react";
-import { pricingEn as p } from "@/i18n/pricing-en";
+import { p, t, ma } from "@/i18n";
 import { ArrowRight, Check, Database, RefreshCw } from "lucide-react";
 import { validPricePreview, type PricePreview } from "@/lib/pricing";
 import { ModelPricePreview } from "./model-price-preview";
-import { en as t } from "@/i18n/en";
-import { modelsAdminEn as ma } from "@/i18n/areas/modelsAdmin-en";
+
 import { api, errorMessage } from "@/lib/api";
 import { count } from "@/lib/format";
 import type { Credential, DiscoveredModel, Endpoint, Model } from "@/lib/types";
@@ -118,7 +117,8 @@ function importSummary(receipt: ImportReceipt, disabledIDs: Set<string>) {
   return parts.join(" ");
 }
 
-const stepLabels = [p.discoverStep, p.selectStep, p.reviewStep];
+// A function, not a constant: its labels follow the active locale.
+const stepLabels = () => [p.discoverStep, p.selectStep, p.reviewStep];
 
 export function ModelImport({
   credentials,
@@ -480,10 +480,10 @@ export function ModelImport({
           <p className="sr-only" role="status" aria-live="polite">
             {ma.stepAnnouncement
               .replace("{step}", String(step + 1))
-              .replace("{label}", stepLabels[step])}
+              .replace("{label}", stepLabels()[step])}
           </p>
           <ol className="rp-management-steps rp-import-steps" aria-label={t.modelImportTitle}>
-            {stepLabels.map((label, index) => (
+            {stepLabels().map((label, index) => (
               <li key={label} data-active={index === step} data-complete={index < step} aria-current={index === step ? "step" : undefined}><span>{index < step ? <Check size={13} /> : `0${index + 1}`}</span>{label}</li>
             ))}
           </ol>

@@ -19,10 +19,8 @@ import {
   Wallet,
   Waypoints,
 } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { consoleEn as c } from "@/i18n/console-en";
-import { statusEn } from "@/i18n/status-en";
-import { overviewEn as o } from "@/i18n/areas/overview-en";
+import { t, c, s, o } from "@/i18n";
+
 import { count, dateShort, money, moneyExact, percent } from "@/lib/format";
 import {
   chipExplainsUsage,
@@ -93,7 +91,7 @@ const tokensText = (request: RequestLog) =>
     ? `${count(requestTokens(request.usage))} ${t.tokens}`
     : chipExplainsUsage(request)
       ? "—"
-      : statusEn.usageUnknown;
+      : s.usageUnknown;
 
 // The hosts and credentials of the Upstreams page's own tables. Backup routes
 // are listed there in a section of their own, so the counts here match it.
@@ -169,11 +167,13 @@ function RequestActivity({
     to: dateShort(last.created_at),
     completed: count(completed),
     errors: count(errors),
-    other: others.length ? `, ${count(others.length)} ${otherLabel}` : "",
+    other: others.length
+      ? fill(o.chartOther, { count: count(others.length), label: otherLabel })
+      : "",
     tokens: count(tokens),
-    peak: peak ? `; the scale maximum is ${count(peak)} tokens` : "",
+    peak: peak ? fill(o.chartPeak, { peak: count(peak) }) : "",
     unknown: withoutUsage
-      ? `; ${count(withoutUsage)} requests have no usage`
+      ? fill(o.chartUnknown, { count: count(withoutUsage) })
       : "",
   });
   return (

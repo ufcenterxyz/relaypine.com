@@ -1,6 +1,5 @@
 export const marketing = {
   eyebrow: "OPEN-SOURCE API INFRASTRUCTURE",
-  title: "API gateway for\nOpenAI, Claude and DeepSeek.",
   description:
     "Route requests across API keys. Manage model access, usage, and billing in one workspace. Use your existing OpenAI and Anthropic SDKs, for DeepSeek models too.",
   heroNote: "MIT licensed · Self-hostable",
@@ -23,7 +22,6 @@ export const marketing = {
   stepTwoDetail: "Choose the endpoint for your OpenAI or Anthropic SDK.",
   stepThree: "Monitor usage",
   stepThreeDetail: "Check token usage, request latency, and wallet charges.",
-  modelLink: "Open the quickstart",
   codeFile: "quickstart.ts",
   capabilitiesLabel: "GATEWAY CONTROLS",
   capabilitiesTitle: "Routing, access,\nand usage accounting.",

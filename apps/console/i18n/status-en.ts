@@ -23,4 +23,6 @@ export const statusEn = {
   tenantActive: "Active",
   tenantSuspended: "Suspended",
 } as const;
-export type StatusCopy = typeof statusEn;
+
+type Widen<T> = T extends string ? string : { [K in keyof T]: Widen<T[K]> };
+export type StatusCopy = Widen<typeof statusEn>;

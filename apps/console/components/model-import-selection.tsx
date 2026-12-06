@@ -3,9 +3,8 @@
 import { useState } from "react";
 import { Button, Checkbox, CheckboxGroup, Chip, Input } from "@heroui/react";
 import { ChevronDown, Search } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { pricingEn as p } from "@/i18n/pricing-en";
-import { modelsAdminEn as ma } from "@/i18n/areas/modelsAdmin-en";
+import { t, p, ma } from "@/i18n";
+
 import { count } from "@/lib/format";
 
 export interface ModelImportOption {

@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, Input, addToast } from "@heroui/react";
 import { Check, Copy, Wallet } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { customersEn as p } from "@/i18n/areas/customers-en";
+import { t, cu } from "@/i18n";
+
 import { api, dollars, errorMessage } from "@/lib/api";
 import { count, money, moneyExact } from "@/lib/format";
 import { tenantStatus } from "@/lib/status";
@@ -168,14 +168,14 @@ export function Customers() {
     },
     {
       key: "spend",
-      label: p.spend,
+      label: cu.spend,
       align: "right",
       sortKey: "spend",
       className: "rp-customers-cell",
     },
     {
       key: "last",
-      label: p.lastActivity,
+      label: cu.lastActivity,
       sortKey: "last",
       className: "rp-customers-cell",
     },
@@ -253,20 +253,20 @@ export function Customers() {
             {t.showingOf
               .replace("{shown}", count(sorted.length))
               .replace("{total}", count(customers.length))}
-            {atCap && <span>{p.capNote}</span>}
+            {atCap && <span>{cu.capNote}</span>}
           </span>
         }
       >
         <FilterTabs
-          label={p.filterLabel}
+          label={cu.filterLabel}
           value={filter}
           onChange={(key) => setUrl({ filter: key })}
           options={[
             { key: "all", label: t.all, count: searched.length },
-            { key: "with-requests", label: p.withRequests, count: withRequests },
+            { key: "with-requests", label: cu.withRequests, count: withRequests },
             {
               key: "no-requests",
-              label: p.withoutRequests,
+              label: cu.withoutRequests,
               count: searched.length - withRequests,
             },
           ]}
@@ -274,8 +274,8 @@ export function Customers() {
         <SearchInput
           value={search}
           onChange={setSearch}
-          label={p.searchLabel}
-          placeholder={p.searchPlaceholder}
+          label={cu.searchLabel}
+          placeholder={cu.searchPlaceholder}
           className="rp-customers-search"
         />
       </ListToolbar>
@@ -310,7 +310,7 @@ export function Customers() {
                   <dd>{count(entry?.requests ?? 0)}</dd>
                 </div>
                 <div>
-                  <dt>{p.spend}</dt>
+                  <dt>{cu.spend}</dt>
                   <dd>{money(entry?.spend ?? 0)}</dd>
                 </div>
               </dl>
@@ -327,16 +327,16 @@ export function Customers() {
             body={
               filtered
                 ? query && atCap
-                  ? p.noResultsLoaded
+                  ? cu.noResultsLoaded
                   : filter !== "all" && !query
-                    ? p.noFilterMatch
-                    : p.noFilteredMatch
-                : p.noCustomersBody
+                    ? cu.noFilterMatch
+                    : cu.noFilteredMatch
+                : cu.noCustomersBody
             }
             action={
               filtered ? (
                 <Button variant="bordered" onPress={clearFilters}>
-                  {p.clearFilters}
+                  {cu.clearFilters}
                 </Button>
               ) : (
                 // Nothing in the console creates a workspace, so the one
@@ -354,7 +354,7 @@ export function Customers() {
             }
           />
         }
-        footer={<InfoLine>{p.activityScope}</InfoLine>}
+        footer={<InfoLine>{cu.activityScope}</InfoLine>}
       />
       {credit && (
         <CreditDialog
@@ -458,13 +458,13 @@ function CreditDialog({
     if (busy) return;
     const next: { amount?: string; reason?: string } = {};
     if (!amount.trim()) next.amount = t.required;
-    else if (parsed === null) next.amount = p.amountDecimals;
-    else if (micros < 10000) next.amount = p.amountMin;
-    else if (micros > 1000000000) next.amount = p.amountMax;
+    else if (parsed === null) next.amount = cu.amountDecimals;
+    else if (micros < 10000) next.amount = cu.amountMin;
+    else if (micros > 1000000000) next.amount = cu.amountMax;
     const trimmed = reason.trim();
     if (!trimmed) next.reason = t.required;
-    else if (trimmed.length < 5) next.reason = p.reasonShort;
-    else if (reason.length > 300) next.reason = p.reasonLong;
+    else if (trimmed.length < 5) next.reason = cu.reasonShort;
+    else if (reason.length > 300) next.reason = cu.reasonLong;
     setErrors(next);
     if (next.amount || next.reason) return;
     setBusy(true);
@@ -479,7 +479,7 @@ function CreditDialog({
       onDone();
       await refresh();
       addToast({
-        title: p.creditDone
+        title: cu.creditDone
           .replace("{amount}", money(micros))
           .replace("{workspace}", customer.name),
         color: "success",
@@ -505,7 +505,7 @@ function CreditDialog({
           <span className="rp-customers-dialog-icon">
             <Wallet size={15} aria-hidden="true" />
           </span>
-          {p.creditEyebrow}
+          {cu.creditEyebrow}
         </>
       }
       headerExtra={
@@ -535,7 +535,7 @@ function CreditDialog({
           </Button>
           <BusyButton type="submit" color="primary" busy={busy}>
             {micros > 0
-              ? p.creditSubmit.replace("{amount}", money(micros))
+              ? cu.creditSubmit.replace("{amount}", money(micros))
               : t.credit}
           </BusyButton>
         </>
@@ -561,7 +561,7 @@ function CreditDialog({
           autoComplete="off"
           value={amount}
           onValueChange={setAmount}
-          description={p.amountHelp}
+          description={cu.amountHelp}
           isInvalid={!!errors.amount}
           errorMessage={errors.amount}
         />
@@ -574,7 +574,7 @@ function CreditDialog({
           placeholder={t.creditReasonPlaceholder}
           value={reason}
           onValueChange={setReason}
-          description={p.reasonHelp.replace("{count}", String(reason.length))}
+          description={cu.reasonHelp.replace("{count}", String(reason.length))}
           isInvalid={!!errors.reason}
           errorMessage={errors.reason}
         />

@@ -11,9 +11,8 @@ import {
   addToast,
 } from "@heroui/react";
 import { Activity, Check, ImageOff, Link2, RefreshCw } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { requestDetailEn as d } from "@/i18n/request-detail-en";
-import { usageEn as u } from "@/i18n/areas/usage-en";
+import { t, d, u, im, lc, fx, b, ds } from "@/i18n";
+
 import { api, ApiError, errorMessage } from "@/lib/api";
 import { count, dateTime, money, moneyExact } from "@/lib/format";
 import { isErrorRequest, requestStatus } from "@/lib/status";
@@ -37,11 +36,7 @@ import type {
 } from "@/lib/types";
 import { useConsole } from "./console-provider";
 import { RouteTrail } from "./route-trail";
-import { imageEn as im } from "@/i18n/image-en";
-import { longContextEn as lc } from "@/i18n/long-context-en";
-import { flexEn as fx } from "@/i18n/flex-en";
-import { backupEn as b } from "@/i18n/backup-en";
-import { deepseek as ds } from "@/i18n/deepseek-en";
+
 import { usageTokens } from "@/lib/images";
 import { backupVendors } from "@/lib/backups";
 import { servedByDeepSeek, vendorLabel } from "@/lib/vendors";

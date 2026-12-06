@@ -43,7 +43,8 @@ import {
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
-import { en as t } from "@/i18n/en";
+import { t, c } from "@/i18n";
+import { useLocale } from "@/app/providers";
 import { errorMessage } from "@/lib/api";
 import { count, dateShort, dateTime, relativeTime } from "@/lib/format";
 import type { StatusTone } from "@/lib/status";
@@ -59,13 +60,33 @@ export function BrandMark({ className = "" }: { className?: string }) {
 }
 export function Brand() {
   return (
-    <Link href="/" className="rp-brand" aria-label="RelayPine home">
+    <Link href="/" className="rp-brand" aria-label={t.brandHome}>
       <BrandMark />
       <span>{t.brand}</span>
     </Link>
   );
 }
 const subscribeToHydration = () => () => {};
+
+// The language switch: it shows the language it switches to, so the visitor
+// who cannot read the current one can still find it.
+export function LanguageToggle() {
+  const { locale, setLocale } = useLocale();
+  const chinese = locale === "zh";
+  const label = chinese ? t.switchToEnglish : t.switchToChinese;
+  return (
+    <Tooltip content={label}>
+      <Button
+        variant="light"
+        aria-label={label}
+        className="rp-language-toggle"
+        onPress={() => setLocale(chinese ? "en" : "zh")}
+      >
+        {chinese ? "EN" : "中文"}
+      </Button>
+    </Tooltip>
+  );
+}
 
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
@@ -121,7 +142,7 @@ export function usePageTitle(title: string) {
   );
   const admin = surface ? surface === "admin" : hostAdmin;
   useEffect(() => {
-    const next = `${title} · RelayPine ${admin ? "Admin" : "Console"}`;
+    const next = `${title} · ${t.brand} ${admin ? c.adminBadge : c.consoleLabel}`;
     const apply = () => {
       if (document.title !== next) document.title = next;
     };

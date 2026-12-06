@@ -3,42 +3,39 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, Chip, Link, Switch } from "@heroui/react";
 import { ArrowRight, ArrowUpRight, ChevronDown, Clock3, ShieldCheck } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { pricingEn as p } from "@/i18n/pricing-en";
-import { imageEn as im } from "@/i18n/image-en";
-import { longContextEn as lc } from "@/i18n/long-context-en";
-import { flexEn as fx } from "@/i18n/flex-en";
-import { deepseek as ds } from "@/i18n/deepseek-en";
-import { modelsAdminEn as ma } from "@/i18n/areas/modelsAdmin-en";
+import { t, p, im, lc, fx, ds, ma } from "@/i18n";
+
 import { isPriced } from "@/lib/images";
 import { isDeepSeekModel } from "@/lib/vendors";
 import { ScheduleInfo } from "./deepseek";
-import { count, dateTime, getFormatLocale, moneyExact } from "@/lib/format";
+import { count, dateTime, moneyExact, signedMoney } from "@/lib/format";
 import { safeReferenceURL, type PricePreview, type PricePreviewItem } from "@/lib/pricing";
 import type { FlexPrice, LongContext, Model, OffPeakPrice } from "@/lib/types";
 import { SearchInput } from "./shared";
 
-// Image models show text input, image input, image output and cached input.
-const textPrices = {
-  rates: ["input_rate", "output_rate", "cached_rate", "cache_write_rate"],
-  costs: ["cost_input_rate", "cost_output_rate", "cost_cached_rate", "cost_cache_write_rate"],
-  labels: [t.input, t.output, t.cached, t.cacheWrite],
-  costLabels: [t.costInputRate, t.costOutputRate, t.costCachedRate, t.costCacheWriteRate],
-} as const;
-const imagePrices = {
-  rates: ["input_rate", "image_input_rate", "image_output_rate", "cached_rate"],
-  costs: ["cost_input_rate", "cost_image_input_rate", "cost_image_output_rate", "cost_cached_rate"],
-  labels: [im.textInput, im.imageInput, im.imageOutput, t.cached],
-  costLabels: [t.costInputRate, ma.costImageInput, ma.costImageOutput, t.costCachedRate],
-} as const;
 type Prices = {
   rates: readonly string[];
   costs: readonly string[];
   labels: readonly string[];
   costLabels: readonly string[];
 };
+// Image models show text input, image input, image output and cached input.
+// Both are functions: a module-scope constant would keep the language it was
+// imported with.
+const textPrices = (): Prices => ({
+  rates: ["input_rate", "output_rate", "cached_rate", "cache_write_rate"],
+  costs: ["cost_input_rate", "cost_output_rate", "cost_cached_rate", "cost_cache_write_rate"],
+  labels: [t.input, t.output, t.cached, t.cacheWrite],
+  costLabels: [t.costInputRate, t.costOutputRate, t.costCachedRate, t.costCacheWriteRate],
+});
+const imagePrices = (): Prices => ({
+  rates: ["input_rate", "image_input_rate", "image_output_rate", "cached_rate"],
+  costs: ["cost_input_rate", "cost_image_input_rate", "cost_image_output_rate", "cost_cached_rate"],
+  labels: [im.textInput, im.imageInput, im.imageOutput, t.cached],
+  costLabels: [t.costInputRate, ma.costImageInput, ma.costImageOutput, t.costCachedRate],
+});
 const pricesOf = (model: Model): Prices =>
-  model.kind === "image" ? imagePrices : textPrices;
+  model.kind === "image" ? imagePrices() : textPrices();
 const rateOf = (model: Model, key: string) =>
   (model as unknown as Record<string, number>)[key] ?? 0;
 
@@ -154,16 +151,6 @@ function TextTierPrices({ after, before, importMode, labels }: {
     </>
   );
 }
-
-// A signed amount, for the change a reference price makes.
-const signedMoney = (micros: number) =>
-  new Intl.NumberFormat(getFormatLocale(), {
-    style: "currency",
-    currency: "USD",
-    signDisplay: "exceptZero",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 6,
-  }).format(micros / 1e6);
 
 // Whether applying the reference would change any rate of the model.
 function ratesDiffer(before: Model, after: Model) {
@@ -410,10 +397,10 @@ function PriceRow({
             ))}
           </div>
           {item.after.kind !== "image" && (
-            <TextTierPrices after={item.after} before={item.before} importMode={importMode} labels={textPrices.labels} />
+            <TextTierPrices after={item.after} before={item.before} importMode={importMode} labels={textPrices().labels} />
           )}
           {deepSeek && (
-            <TierPrices title={ds.offPeakRates} after={item.after.off_peak} before={item.before.off_peak} importMode={importMode} labels={textPrices.labels} />
+            <TierPrices title={ds.offPeakRates} after={item.after.off_peak} before={item.before.off_peak} importMode={importMode} labels={textPrices().labels} />
           )}
           {item.reason && <p className="rp-price-row-reason">{item.reason}</p>}
           <div className="rp-management-price-source">

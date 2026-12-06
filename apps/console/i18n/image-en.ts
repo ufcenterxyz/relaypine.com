@@ -6,7 +6,6 @@ export const imageEn = {
   imageOutputRate: "Image output",
   costImageInputRate: "Upstream image input cost",
   costImageOutputRate: "Upstream image output cost",
-  imageRates: "Image rates",
   imageRatesHelp:
     "GPT Image models bill text input, input images and generated images per token. They have no text output price, so leave text output at 0.",
   textInput: "Text input",

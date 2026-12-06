@@ -1,7 +1,6 @@
 "use client";
-import { backupEn as b } from "@/i18n/backup-en";
-import { statusEn as s } from "@/i18n/status-en";
-import { usageEn as u } from "@/i18n/areas/usage-en";
+import { b, s, u } from "@/i18n";
+
 import { backupVendors, servedByBackup } from "@/lib/backups";
 import type { StatusValue } from "@/lib/status";
 import type { RequestLog } from "@/lib/types";

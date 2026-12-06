@@ -31,8 +31,6 @@ export const deepseek = {
   discoveredImages: "Images",
   discoveredOutput: "Max output {tokens}",
   discoveredContext: "Context {tokens}",
-  peakPrice: "Peak",
-  offPeakPrice: "Off-peak",
   peakBasis: "USD per 1M tokens · peak price; off-peak is half",
   offPeakRates: "Off-peak rates",
   scheduleTitle: "DeepSeek price periods",
@@ -85,8 +83,6 @@ export const deepseek = {
   outputLimit: "Upstream output limit",
   limitsSection: "DeepSeek limits",
   defaultThinking: "Thinking off by default",
-  defaultThinkingHelp:
-    "Requests that name no reasoning mode run with thinking off, as DeepSeek's former deepseek-chat did. Token counts (count_tokens) are sent the same way, so a count matches the request it measures. Clients can still turn thinking on.",
   upstreamHint: "DeepSeek model IDs start with deepseek-, such as deepseek-flash or deepseek-v4-pro.",
   vendorNamed: "A model ID must not name another vendor's model.",
   upstreamInvalid: "DeepSeek models need an upstream model ID that starts with deepseek-.",

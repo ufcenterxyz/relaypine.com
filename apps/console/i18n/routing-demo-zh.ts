@@ -35,10 +35,8 @@ export const routingDemoZh: Record<keyof typeof routingDemo, string> = {
   loadResult: "Key 02 的 RPM 占用最低。",
   budgetResult: "Key 01 的可用预算最高。",
   limitResult: "Key 02 已满，请求交由 Key 01。",
-  reasonFull: "在比较可用容量前，先排除已满载的 Key。",
   decision: "路由决策",
   decisionPending: "正在评估 Key 池…",
-  protocol: "原生协议",
   credential: "选中密钥",
   note: "示例数据，假设其他限额可用。预算为本地额度，不代表服务商余额。不会发出 API 请求。",
 };

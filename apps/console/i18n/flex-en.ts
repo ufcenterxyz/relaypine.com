@@ -1,8 +1,6 @@
 export const flexEn = {
-  flex: "Flex",
   flexRates: "Flex rates",
   flexPromptsOver: "Flex, prompts over {tokens} tokens",
-  noFlex: "None",
   serviceTier: "Service tier",
   flexRan: "Flex",
   flexRanStandard: "Flex requested, ran at the standard tier",

@@ -1,4 +1,4 @@
-import { en as t } from "@/i18n/en";
+import { t } from "@/i18n";
 
 // Every number, amount and time the console prints goes through here, so one
 // change of locale or precision changes every page at once.
@@ -33,6 +33,46 @@ export function money(micros: number): string {
 // A rate or a recorded cost: the exact amount, two to six decimals.
 export function moneyExact(micros: number): string {
   return usd((micros || 0) / 1e6, 6);
+}
+
+// A rate in USD per one million tokens, padded to its column's decimals so
+// the figures line up.
+export function padMoney(micros: number, decimals: number): string {
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format((micros || 0) / 1e6);
+}
+
+// A signed amount, for the change a reference price makes.
+export function signedMoney(micros: number): string {
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "USD",
+    signDisplay: "exceptZero",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 6,
+  }).format(micros / 1e6);
+}
+
+// An upstream balance as the provider states it: an exact decimal string in
+// its own currency. It is formatted from the string, never converted to USD
+// or added to RelayPine's micro-USD amounts.
+export function currencyAmount(value: string, currency: string): string {
+  if (!/^[0-9]{1,12}(\.[0-9]{1,6})?$/.test(value) || !/^[A-Z]{3}$/.test(currency))
+    return `${value} ${currency}`;
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 6,
+    }).format(value as Intl.StringNumericLiteral);
+  } catch {
+    return `${value} ${currency}`;
+  }
 }
 
 // Grouped digits, never compact notation: a count is read as a number.

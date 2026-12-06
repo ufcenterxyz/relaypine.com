@@ -1,4 +1,4 @@
-import { statusEn as s } from "@/i18n/status-en";
+import { s } from "@/i18n";
 import type { RequestLog } from "./types";
 
 // The one status vocabulary of the console: a tone the Status chip styles and

@@ -34,10 +34,8 @@ export const routingDemo = {
   loadResult: "Key 02 has the lowest RPM usage.",
   budgetResult: "Key 01 has the highest eligible budget.",
   limitResult: "Key 02 is full. Key 01 takes this request.",
-  reasonFull: "Full keys are excluded before comparing capacity.",
   decision: "ROUTING DECISION",
   decisionPending: "Evaluating the key pool…",
-  protocol: "Native protocol",
   credential: "SELECTED KEY",
   note: "Illustrative data. Other limits assumed available. Budgets are local caps, not provider balances. No API calls.",
 };

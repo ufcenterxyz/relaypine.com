@@ -15,26 +15,32 @@ import { Upstreams } from "./pages/upstreams";
 import { Proxies } from "./pages/proxies";
 import { Routing } from "./pages/routing";
 import { Empty, usePageTitle } from "./shared";
-import { en as t } from "@/i18n/en";
+import { t } from "@/i18n";
+import { useLocale } from "@/app/providers";
 
-const titles: Record<string, string> = {
-  "": t.overview,
-  keys: t.keys,
-  models: t.models,
-  usage: t.usage,
-  billing: t.billing,
-  upstreams: t.upstreams,
-  proxies: t.proxies,
-  routing: t.routing,
-  customers: t.customers,
-};
 const forbiddenSections = ["upstreams", "proxies", "routing", "customers"];
 
 export function ConsolePage({ section }: { section: string }) {
+  // A root of the product: it has to re-render when the locale changes, or
+  // the page below it would keep reading the old dictionary. See LocaleProvider.
+  useLocale();
   const { state } = useConsole();
   const router = useRouter();
   const isOperator = state.surface === "admin" && state.user.operator;
   const forbidden = forbiddenSections.includes(section) && !isOperator;
+  // Built here, not at module scope: a constant would keep the language it
+  // was imported with.
+  const titles: Record<string, string> = {
+    "": t.overview,
+    keys: t.keys,
+    models: t.models,
+    usage: t.usage,
+    billing: t.billing,
+    upstreams: t.upstreams,
+    proxies: t.proxies,
+    routing: t.routing,
+    customers: t.customers,
+  };
   usePageTitle(titles[section] ?? t.notFound);
   useEffect(() => {
     if (forbidden) router.replace("/app");

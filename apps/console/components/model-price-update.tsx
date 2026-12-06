@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Skeleton, addToast } from "@heroui/react";
-import { pricingEn as p } from "@/i18n/pricing-en";
-import { en as t } from "@/i18n/en";
-import { modelsAdminEn as ma } from "@/i18n/areas/modelsAdmin-en";
+import { p, t, ma } from "@/i18n";
+
 import { api, errorMessage } from "@/lib/api";
 import { count } from "@/lib/format";
 import { validPricePreview, type PricePreview } from "@/lib/pricing";

@@ -3,12 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, Chip, Skeleton, addToast } from "@heroui/react";
 import { Edit3, LifeBuoy, Plus, Power, RefreshCw } from "lucide-react";
-import { en as t } from "@/i18n/en";
-import { backupEn as b } from "@/i18n/backup-en";
-import { imageEn as im } from "@/i18n/image-en";
-import { limitsEn as lm } from "@/i18n/limits-en";
-import { deepseek as ds } from "@/i18n/deepseek-en";
-import { upstreamsEn as u } from "@/i18n/areas/upstreams-en";
+import { t, b, im, lm, ds, up } from "@/i18n";
+
 import { ApiError, api, errorMessage } from "@/lib/api";
 import {
   count,
@@ -68,7 +64,8 @@ import {
 } from "../resource-form";
 import { VendorCell, modelList } from "./models-shared";
 
-const hostProviders = [
+// A function, not a constant: its labels follow the active locale.
+const hostProviders = () => [
   { key: "openai", label: t.openai },
   { key: "anthropic", label: t.anthropic },
   { key: "deepseek", label: ds.hostPreset },
@@ -244,20 +241,20 @@ function credentialHealth({
 const urlDefaults = { filter: "all", q: "" };
 const filterKeys = ["all", "attention", "budget-used", "disabled-hosts"] as const;
 type FilterKey = (typeof filterKeys)[number];
-const filterLabels: Record<FilterKey, string> = {
-  all: u.filterAll,
-  attention: u.filterAttention,
-  "budget-used": u.filterBudgetUsed,
-  "disabled-hosts": u.filterDisabledHosts,
-};
+const filterLabels = (): Record<FilterKey, string> => ({
+  all: up.filterAll,
+  attention: up.filterAttention,
+  "budget-used": up.filterBudgetUsed,
+  "disabled-hosts": up.filterDisabledHosts,
+});
 
-const healthLabels = {
-  healthy: u.healthHealthy,
-  failing: u.healthFailing,
-  idle: u.healthIdle,
-  budget: u.healthBudgetUsed,
-  disabled: u.healthDisabled,
-} as const;
+const healthLabels = () => ({
+  healthy: up.healthHealthy,
+  failing: up.healthFailing,
+  idle: up.healthIdle,
+  budget: up.healthBudgetUsed,
+  disabled: up.healthDisabled,
+} as const);
 
 const plural = (one: string, many: string, n: number) =>
   n === 1 ? one : many.replace("{count}", count(n));
@@ -312,34 +309,34 @@ function HealthCell({
   onOpen: (row: CredentialRow) => void;
 }) {
   const { health, credential } = row;
-  const succeeded = u.healthSucceeded
+  const succeeded = up.healthSucceeded
     .replace("{ok}", count(health.touched - health.failures))
     .replace("{total}", count(health.touched));
-  const failed = u.healthFailed
+  const failed = up.healthFailed
     .replace("{failed}", count(health.failures))
     .replace("{total}", count(health.touched));
   const last = health.lastUsed
-    ? u.healthLastUsed.replace("{when}", relativeTime(health.lastUsed))
+    ? up.healthLastUsed.replace("{when}", relativeTime(health.lastUsed))
     : "";
   // A Healthy key always says what share of its requests succeeded; the
   // failures it did meet are a second line, never a swap of the sentence.
   const detail =
     health.kind === "disabled"
       ? health.blocker === "host"
-        ? u.healthHostDisabled
+        ? up.healthHostDisabled
         : health.blocker === "proxy"
-          ? u.healthProxyDisabled
-          : u.healthKeyDisabled
+          ? up.healthProxyDisabled
+          : up.healthKeyDisabled
       : health.kind === "budget"
-        ? u.healthBudgetDetail
+        ? up.healthBudgetDetail
         : health.kind === "idle"
-          ? u.healthNoTraffic
+          ? up.healthNoTraffic
           : health.kind === "failing"
             ? health.lastError?.code
-              ? u.healthLastError
+              ? up.healthLastError
                   .replace("{code}", health.lastError.code)
                   .replace("{when}", relativeTime(health.lastError.at))
-              : u.healthLastErrorNoCode.replace(
+              : up.healthLastErrorNoCode.replace(
                   "{when}",
                   relativeTime(health.lastError?.at ?? health.lastUsed ?? ""),
                 )
@@ -368,7 +365,7 @@ function HealthCell({
           : "";
   const body = (
     <>
-      <Status tone={health.tone} label={healthLabels[health.kind]} />
+      <Status tone={health.tone} label={healthLabels()[health.kind]} />
       <p className="rp-upstream-health-detail">{detail}</p>
       {second && <p className="rp-upstream-health-count">{second}</p>}
       {third && <p className="rp-upstream-health-count">{third}</p>}
@@ -376,9 +373,9 @@ function HealthCell({
   );
   // The visible label has to be part of the accessible name (WCAG 2.5.3), so
   // the state, its detail and the key's name are all named here.
-  const name = [healthLabels[health.kind], detail, second, third]
+  const name = [healthLabels()[health.kind], detail, second, third]
     .filter(Boolean)
-    .concat(u.requestsTitle.replace("{name}", credential.name))
+    .concat(up.requestsTitle.replace("{name}", credential.name))
     .join(". ");
   return health.requests.length ? (
     <button
@@ -398,7 +395,7 @@ function BudgetCell({ credential }: { credential: Credential }) {
   const spent = credential.spent_micros;
   const spentLine = (
     <p className="rp-upstream-budget-spent" title={moneyExact(spent)}>
-      {u.budgetSpent.replace("{amount}", money(spent))}
+      {up.budgetSpent.replace("{amount}", money(spent))}
     </p>
   );
   if (!credential.budget_micros)
@@ -417,12 +414,12 @@ function BudgetCell({ credential }: { credential: Credential }) {
   const low = !exhausted && left < credential.budget_micros * 0.1;
   return (
     <div className="rp-upstream-budget">
-      {exhausted && <Status tone="warning" label={u.budgetExhausted} />}
-      {low && <Status tone="warning" label={u.budgetLow} />}
+      {exhausted && <Status tone="warning" label={up.budgetExhausted} />}
+      {low && <Status tone="warning" label={up.budgetLow} />}
       {!exhausted && (
         <p className="rp-upstream-budget-left">
           {low
-            ? u.budgetLeft.replace("{amount}", money(left))
+            ? up.budgetLeft.replace("{amount}", money(left))
             : money(left)}
         </p>
       )}
@@ -449,8 +446,8 @@ function ReportedLimitsTip({ reported }: { reported: ReportedLimit[] }) {
   return (
     <span className="rp-upstream-reported">
       <InfoTip
-        label={u.reportedLimitsLabel.replace("{count}", count(shown.length))}
-        title={u.reportedLimitsTitle}
+        label={up.reportedLimitsLabel.replace("{count}", count(shown.length))}
+        title={up.reportedLimitsTitle}
       >
         <ul className="rp-upstream-reported-list">
           {shown.map((limit) => (
@@ -458,7 +455,7 @@ function ReportedLimitsTip({ reported }: { reported: ReportedLimit[] }) {
               <span className="rp-upstream-limit-model">{limit.model}</span>
               <span>
                 <b>{limit.requests ? count(limit.requests) : "—"}</b>{" "}
-                {u.rpmShort}
+                {up.rpmShort}
               </span>
               {limit.input_tokens || limit.output_tokens ? (
                 <>
@@ -468,7 +465,7 @@ function ReportedLimitsTip({ reported }: { reported: ReportedLimit[] }) {
                         ? count(limit.input_tokens)
                         : "—"}
                     </b>{" "}
-                    {u.inputTpm}
+                    {up.inputTpm}
                   </span>
                   <span>
                     <b>
@@ -476,13 +473,13 @@ function ReportedLimitsTip({ reported }: { reported: ReportedLimit[] }) {
                         ? count(limit.output_tokens)
                         : "—"}
                     </b>{" "}
-                    {u.outputTpm}
+                    {up.outputTpm}
                   </span>
                 </>
               ) : (
                 <span>
                   <b>{limit.tokens ? count(limit.tokens) : "—"}</b>{" "}
-                  {u.tpmShort}
+                  {up.tpmShort}
                 </span>
               )}
               <span className="rp-upstream-limit-observed">
@@ -510,13 +507,13 @@ function LimitsCell({
     <div className="rp-upstream-limits">
       <div className="rp-upstream-limit-line">
         <span>
-          <b>{count(credential.rpm)}</b> {u.rpmShort}
+          <b>{count(credential.rpm)}</b> {up.rpmShort}
         </span>
         <span>
-          <b>{count(credential.tpm)}</b> {u.tpmShort}
+          <b>{count(credential.tpm)}</b> {up.tpmShort}
         </span>
         <span>
-          <b>{count(credential.max_concurrency)}</b> {u.concurrencyShort}
+          <b>{count(credential.max_concurrency)}</b> {up.concurrencyShort}
         </span>
       </div>
       <ReportedLimitsTip reported={reported} />
@@ -537,8 +534,8 @@ function CredentialRequestsDialog({
       isOpen
       onClose={onClose}
       size="2xl"
-      title={u.requestsTitle.replace("{name}", row.credential.name)}
-      description={u.requestsScope}
+      title={up.requestsTitle.replace("{name}", row.credential.name)}
+      description={up.requestsScope}
       className="rp-upstream-dialog"
       footer={
         <Button variant="light" onPress={onClose}>
@@ -551,7 +548,7 @@ function CredentialRequestsDialog({
           <div className="rp-upstream-request-row rp-upstream-request-head">
             <span>{t.model}</span>
             <span>{t.status}</span>
-            <span>{u.outcome}</span>
+            <span>{up.outcome}</span>
             <span>{t.errorCode}</span>
             <span>{t.date}</span>
           </div>
@@ -563,10 +560,10 @@ function CredentialRequestsDialog({
               </span>
               <span>
                 {request.outcome === "served"
-                  ? u.outcomeServed
+                  ? up.outcomeServed
                   : request.outcome === "failed"
-                    ? u.outcomeFailed
-                    : u.outcomeRerouted}
+                    ? up.outcomeFailed
+                    : up.outcomeRerouted}
               </span>
               <span className="rp-upstream-request-code">
                 {request.error_code || t.emptyValue}
@@ -580,7 +577,7 @@ function CredentialRequestsDialog({
           ))}
         </div>
       ) : (
-        <p className="text-sm text-default-500">{u.requestsEmpty}</p>
+        <p className="text-sm text-default-500">{up.requestsEmpty}</p>
       )}
     </Dialog>
   );
@@ -892,16 +889,16 @@ export function Upstreams() {
     if (enabled) {
       const other = backups.find((item) => item.vendor !== route.vendor);
       setDisable({
-        title: u.disableBackupTitle.replace("{name}", route.name),
-        body: u.disableBackupBody,
-        action: u.disableBackupAction.replace("{name}", actionName(route.name)),
-        fullAction: u.disableBackupAction.replace("{name}", route.name),
+        title: up.disableBackupTitle.replace("{name}", route.name),
+        body: up.disableBackupBody,
+        action: up.disableBackupAction.replace("{name}", actionName(route.name)),
+        fullAction: up.disableBackupAction.replace("{name}", route.name),
         impact: (
           <ul className="rp-upstream-impact">
             <li>
               {other
-                ? u.disableBackupOther.replace("{name}", other.name)
-                : u.disableBackupNoOther}
+                ? up.disableBackupOther.replace("{name}", other.name)
+                : up.disableBackupNoOther}
             </li>
           </ul>
         ),
@@ -928,14 +925,14 @@ export function Upstreams() {
       // An Add dialog names the action; an Edit dialog says "Save changes".
       submitLabel: endpoint ? t.save : t.addHost,
       // An Edit dialog never repeats the instructions for choosing a provider.
-      description: endpoint ? u.editHostIntro : t.apiHostHelp,
+      description: endpoint ? up.editHostIntro : t.apiHostHelp,
       fields: [
         { key: "name", label: t.name, required: true },
         {
           key: "provider",
           label: t.provider,
           type: "select",
-          options: hostProviders,
+          options: hostProviders(),
           required: true,
           readOnly: !!endpoint,
           description: endpoint ? ds.providerLocked : undefined,
@@ -962,7 +959,7 @@ export function Upstreams() {
           label: t.allowedModels,
           description: (values) => (deepSeek(values) ? ds.hostAllowlistHelp : t.endpointModelsHelp),
         },
-        enabledField,
+        enabledField(),
       ],
       initial: endpoint
         ? { ...endpoint, models: endpoint.models.join(", ") }
@@ -1029,30 +1026,30 @@ export function Upstreams() {
       <ul className="rp-upstream-impact">
         {own.length > 0 && (
           <li>
-            {plural(u.disableCredentialsStopOne, u.disableCredentialsStop, own.length)}{" "}
+            {plural(up.disableCredentialsStopOne, up.disableCredentialsStop, own.length)}{" "}
             <span className="rp-upstream-impact-names">
               {own
                 .slice(0, 3)
                 .map((credential) => credential.name)
                 .join(", ")}
               {own.length > 3 &&
-                ` ${u.disableAndMore.replace("{count}", count(own.length - 3))}`}
+                ` ${up.disableAndMore.replace("{count}", count(own.length - 3))}`}
             </span>
           </li>
         )}
         <li>
           {only.length === 0
-            ? u.disableNoModelsOnly
-            : plural(u.disableModelsOnlyOne, u.disableModelsOnly, only.length)}
+            ? up.disableNoModelsOnly
+            : plural(up.disableModelsOnlyOne, up.disableModelsOnly, only.length)}
         </li>
         {only.length > 0 && (
           <li>
             {backup
-              ? u.disableBackupCovers.replace("{name}", backup.name)
-              : u.disableNoBackup}
+              ? up.disableBackupCovers.replace("{name}", backup.name)
+              : up.disableNoBackup}
           </li>
         )}
-        {only.length > 0 && <li>{u.disableResponsesNote}</li>}
+        {only.length > 0 && <li>{up.disableResponsesNote}</li>}
       </ul>
     );
   }
@@ -1073,20 +1070,20 @@ export function Upstreams() {
       <ul className="rp-upstream-impact">
         <li>
           {(served.length === 0
-            ? u.disableCredentialServesNone
+            ? up.disableCredentialServesNone
             : plural(
-                u.disableCredentialServesOne,
-                u.disableCredentialServes,
+                up.disableCredentialServesOne,
+                up.disableCredentialServes,
                 served.length,
               )
           ).replace("{host}", host?.name ?? row.credential.endpoint_id)}
         </li>
         <li>
           {others.length === 0
-            ? u.disableCredentialNoOthers
+            ? up.disableCredentialNoOthers
             : plural(
-                u.disableCredentialOthersOne,
-                u.disableCredentialOthers,
+                up.disableCredentialOthersOne,
+                up.disableCredentialOthers,
                 others.length,
               )}
         </li>
@@ -1105,20 +1102,20 @@ export function Upstreams() {
       if (kind === "endpoints") {
         const endpoint = row as Endpoint;
         setDisable({
-          title: u.disableHostTitle.replace("{name}", endpoint.name),
-          body: u.disableHostBody,
-          action: u.disableHostAction.replace("{name}", actionName(endpoint.name)),
-          fullAction: u.disableHostAction.replace("{name}", endpoint.name),
+          title: up.disableHostTitle.replace("{name}", endpoint.name),
+          body: up.disableHostBody,
+          action: up.disableHostAction.replace("{name}", actionName(endpoint.name)),
+          fullAction: up.disableHostAction.replace("{name}", endpoint.name),
           impact: hostImpact(endpoint),
           run,
         });
       } else {
         const entry = rows.find((item) => item.credential.id === row.id);
         setDisable({
-          title: u.disableCredentialTitle.replace("{name}", row.name),
-          body: u.disableCredentialBody,
-          action: u.disableCredentialAction.replace("{name}", actionName(row.name)),
-          fullAction: u.disableCredentialAction.replace("{name}", row.name),
+          title: up.disableCredentialTitle.replace("{name}", row.name),
+          body: up.disableCredentialBody,
+          action: up.disableCredentialAction.replace("{name}", actionName(row.name)),
+          fullAction: up.disableCredentialAction.replace("{name}", row.name),
           impact: entry ? credentialImpact(entry) : null,
           run,
         });
@@ -1197,7 +1194,7 @@ export function Upstreams() {
         <div className="rp-upstream-chips">
           {credential.quota_group ? (
             <span className="rp-upstream-chip" title={credential.quota_group}>
-              <b>{u.groupChip}</b>
+              <b>{up.groupChip}</b>
               <span>{credential.quota_group}</span>
             </span>
           ) : (
@@ -1206,7 +1203,7 @@ export function Upstreams() {
             </span>
           )}
           <span className="rp-upstream-chip" title={proxy?.name ?? t.direct}>
-            <b>{u.egressChip}</b>
+            <b>{up.egressChip}</b>
             <span>{proxy?.name ?? t.direct}</span>
           </span>
         </div>
@@ -1221,12 +1218,12 @@ export function Upstreams() {
         <code className="rp-upstream-secret">{credential.masked_key}</code>
         {host && !host.enabled && (
           <span className="rp-upstream-chip rp-upstream-chip-warn">
-            {u.hostDisabledChip}
+            {up.hostDisabledChip}
           </span>
         )}
         {proxy && !proxy.enabled && (
           <span className="rp-upstream-chip rp-upstream-chip-warn">
-            {u.proxyDisabledChip}
+            {up.proxyDisabledChip}
           </span>
         )}
       </div>,
@@ -1279,23 +1276,23 @@ export function Upstreams() {
       {/* One line of counts, each linking to its section. */}
       <p className="rp-upstream-summary">
         <a href="#rp-upstream-credentials">
-          {plural(u.credentialCountOne, u.credentialCount, credentials.length)}
+          {plural(up.credentialCountOne, up.credentialCount, credentials.length)}
         </a>
         <span>
-          {u.enabledOf
+          {up.enabledOf
             .replace("{enabled}", count(enabledCredentials))
             .replace("{total}", count(credentials.length))}
         </span>
         <a href="#rp-upstream-hosts">
-          {plural(u.hostCountOne, u.hostCount, endpoints.length)}
+          {plural(up.hostCountOne, up.hostCount, endpoints.length)}
         </a>
         <span>
-          {u.enabledOf
+          {up.enabledOf
             .replace("{enabled}", count(enabledHosts))
             .replace("{total}", count(endpoints.length))}
         </span>
         <a href="#rp-upstream-backups">
-          {plural(u.backupCountOne, u.backupCount, backups.length)}
+          {plural(up.backupCountOne, up.backupCount, backups.length)}
         </a>
         {attention > 0 && (
           <button
@@ -1306,7 +1303,7 @@ export function Upstreams() {
               setFilters({ filter: filter === "attention" ? "all" : "attention" })
             }
           >
-            {plural(u.attentionOne, u.attention, attention)}
+            {plural(up.attentionOne, up.attention, attention)}
           </button>
         )}
       </p>
@@ -1328,12 +1325,12 @@ export function Upstreams() {
         summary={
           <>
             <span>
-              {u.showingCredentials
+              {up.showingCredentials
                 .replace("{shown}", count(visibleRows.length))
                 .replace("{total}", count(rows.length))}
             </span>
             <span>
-              {u.showingHosts
+              {up.showingHosts
                 .replace("{shown}", count(visibleHosts.length))
                 .replace("{total}", count(endpoints.length))}
             </span>
@@ -1341,12 +1338,12 @@ export function Upstreams() {
         }
       >
         <FilterTabs
-          label={u.filterLabel}
+          label={up.filterLabel}
           value={filter}
           onChange={(key) => setFilters({ filter: key })}
           options={filterKeys.map((key) => ({
             key,
-            label: filterLabels[key],
+            label: filterLabels()[key],
             // Every tab counts credentials, except the one that names hosts.
             count:
               key === "all"
@@ -1361,8 +1358,8 @@ export function Upstreams() {
         <SearchInput
           value={filters.q}
           onChange={(value) => setFilters({ q: value })}
-          label={u.searchLabel}
-          placeholder={u.searchPlaceholder}
+          label={up.searchLabel}
+          placeholder={up.searchPlaceholder}
           className="rp-upstream-search"
         />
       </ListToolbar>
@@ -1375,17 +1372,17 @@ export function Upstreams() {
             <span>{count(visibleRows.length)}</span>
           </h2>
           <div className="rp-upstream-heading-tools">
-            <InfoTip label={u.healthTipTitle} title={u.healthTipTitle}>
-              <p>{u.healthTip}</p>
+            <InfoTip label={up.healthTipTitle} title={up.healthTipTitle}>
+              <p>{up.healthTip}</p>
             </InfoTip>
-            <InfoTip label={u.budgetTipTitle} title={u.budgetTipTitle}>
-              <p>{u.budgetTip}</p>
+            <InfoTip label={up.budgetTipTitle} title={up.budgetTipTitle}>
+              <p>{up.budgetTip}</p>
             </InfoTip>
-            <InfoTip label={u.quotaTipTitle} title={u.quotaTipTitle}>
-              <p>{u.quotaTip}</p>
+            <InfoTip label={up.quotaTipTitle} title={up.quotaTipTitle}>
+              <p>{up.quotaTip}</p>
             </InfoTip>
-            <InfoTip label={u.limitsTipTitle} title={u.limitsTipTitle}>
-              <p>{u.limitsTip}</p>
+            <InfoTip label={up.limitsTipTitle} title={up.limitsTipTitle}>
+              <p>{up.limitsTip}</p>
             </InfoTip>
             {deepSeekCredentials.length > 0 && (
               <IconButton
@@ -1413,8 +1410,8 @@ export function Upstreams() {
           columns={[
             t.name,
             t.endpoint,
-            u.healthColumn,
-            u.localBudget,
+            up.healthColumn,
+            up.localBudget,
             ...(deepSeekCredentials.length ? [ds.balanceLabel] : []),
             lm.limits,
             { key: "priority", label: t.priority, align: "right" },
@@ -1446,7 +1443,7 @@ export function Upstreams() {
                 <div className="rp-upstream-chips">
                   {credential.quota_group ? (
                     <span className="rp-upstream-chip" title={credential.quota_group}>
-                      <b>{u.groupChip}</b>
+                      <b>{up.groupChip}</b>
                       <span>{credential.quota_group}</span>
                     </span>
                   ) : (
@@ -1455,29 +1452,29 @@ export function Upstreams() {
                     </span>
                   )}
                   <span className="rp-upstream-chip" title={proxy?.name ?? t.direct}>
-                    <b>{u.egressChip}</b>
+                    <b>{up.egressChip}</b>
                     <span>{proxy?.name ?? t.direct}</span>
                   </span>
                   {host && !host.enabled && (
                     <span className="rp-upstream-chip rp-upstream-chip-warn">
-                      {u.hostDisabledChip}
+                      {up.hostDisabledChip}
                     </span>
                   )}
                   {proxy && !proxy.enabled && (
                     <span className="rp-upstream-chip rp-upstream-chip-warn">
-                      {u.proxyDisabledChip}
+                      {up.proxyDisabledChip}
                     </span>
                   )}
                 </div>
                 <div className="rp-upstream-limit-line">
                   <span>
-                    <b>{count(credential.rpm)}</b> {u.rpmShort}
+                    <b>{count(credential.rpm)}</b> {up.rpmShort}
                   </span>
                   <span>
-                    <b>{count(credential.tpm)}</b> {u.tpmShort}
+                    <b>{count(credential.tpm)}</b> {up.tpmShort}
                   </span>
                   <span>
-                    <b>{count(credential.max_concurrency)}</b> {u.concurrencyShort}
+                    <b>{count(credential.max_concurrency)}</b> {up.concurrencyShort}
                   </span>
                   <span>
                     {t.priority} <b>{count(credential.priority)}</b>
@@ -1494,18 +1491,18 @@ export function Upstreams() {
               </div>
             );
           }}
-          footer={u.credentialsScope}
+          footer={up.credentialsScope}
           empty={
             <Empty
-              title={rows.length ? u.noMatches : t.noCredentials}
-              body={rows.length ? u.noMatchesBody : t.noCredentialsBody}
+              title={rows.length ? up.noMatches : t.noCredentials}
+              body={rows.length ? up.noMatchesBody : t.noCredentialsBody}
               action={
                 rows.length ? (
                   <Button
                     variant="bordered"
                     onPress={() => setFilters({ filter: "all", q: "" })}
                   >
-                    {u.clearFilters}
+                    {up.clearFilters}
                   </Button>
                 ) : (
                   <Button
@@ -1542,9 +1539,9 @@ export function Upstreams() {
           columns={[
             t.name,
             t.provider,
-            u.auth,
+            up.auth,
             t.status,
-            { key: "credentials", label: u.credentialsColumn, align: "right" },
+            { key: "credentials", label: up.credentialsColumn, align: "right" },
             { key: "actions", label: t.actions, className: "rp-upstream-actions-cell" },
           ]}
           rows={visibleHosts.map((endpoint) => {
@@ -1559,11 +1556,11 @@ export function Upstreams() {
                 {isDeepSeekEndpoint(endpoint) ? (
                   <div className="rp-upstream-urls">
                     <p>
-                      <span>{u.urlOpenAIFormat}</span>
+                      <span>{up.urlOpenAIFormat}</span>
                       <code>{deepSeekAddresses.openai}</code>
                     </p>
                     <p>
-                      <span>{u.urlAnthropicFormat}</span>
+                      <span>{up.urlAnthropicFormat}</span>
                       <code>{deepSeekAddresses.anthropic}</code>
                     </p>
                   </div>
@@ -1592,7 +1589,7 @@ export function Upstreams() {
                 {count(own.length)}
                 {own.some((credential) => !credential.enabled) && (
                   <small>
-                    {u.enabledOf
+                    {up.enabledOf
                       .replace(
                         "{enabled}",
                         count(own.filter((credential) => credential.enabled).length),
@@ -1627,11 +1624,11 @@ export function Upstreams() {
                   {isDeepSeekEndpoint(endpoint) ? (
                     <div className="rp-upstream-urls">
                       <p>
-                        <span>{u.urlOpenAIFormat}</span>
+                        <span>{up.urlOpenAIFormat}</span>
                         <code>{deepSeekAddresses.openai}</code>
                       </p>
                       <p>
-                        <span>{u.urlAnthropicFormat}</span>
+                        <span>{up.urlAnthropicFormat}</span>
                         <code>{deepSeekAddresses.anthropic}</code>
                       </p>
                     </div>
@@ -1642,7 +1639,7 @@ export function Upstreams() {
                 <div className="rp-upstream-card-foot">
                   <Status {...resourceStatus(endpoint.enabled)} />
                   <span className="rp-upstream-count tabular-nums">
-                    {plural(u.credentialCountOne, u.credentialCount, own.length)}
+                    {plural(up.credentialCountOne, up.credentialCount, own.length)}
                   </span>
                 </div>
               </div>
@@ -1650,15 +1647,15 @@ export function Upstreams() {
           }}
           empty={
             <Empty
-              title={endpoints.length ? u.noHostMatches : t.noHosts}
-              body={endpoints.length ? u.noHostMatchesBody : t.noHostsBody}
+              title={endpoints.length ? up.noHostMatches : t.noHosts}
+              body={endpoints.length ? up.noHostMatchesBody : t.noHostsBody}
               action={
                 endpoints.length ? (
                   <Button
                     variant="bordered"
                     onPress={() => setFilters({ filter: "all", q: "" })}
                   >
-                    {u.clearFilters}
+                    {up.clearFilters}
                   </Button>
                 ) : (
                   <Button
@@ -1708,7 +1705,7 @@ export function Upstreams() {
             caption={b.section}
             columns={[
               t.provider,
-              u.upstreamSecret,
+              up.upstreamSecret,
               b.balance,
               { key: "order", label: b.order, align: "right" },
               { key: "rpm", label: t.rpm, align: "right" },
@@ -1759,8 +1756,8 @@ export function Upstreams() {
         ) : (
           <div className="rp-upstream-backup-empty">
             <div>
-              <h3>{u.backupsEmptyTitle}</h3>
-              <p>{u.backupsEmptyBody}</p>
+              <h3>{up.backupsEmptyTitle}</h3>
+              <p>{up.backupsEmptyBody}</p>
             </div>
             <Button color="primary" startContent={<Plus size={15} />} onPress={() => setBackupDialog({})}>
               {b.add}

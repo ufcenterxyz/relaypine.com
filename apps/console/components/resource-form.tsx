@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Button, Input, Select, SelectItem, Switch, addToast } from "@heroui/react";
-import { en as t } from "@/i18n/en";
+import { t } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import { BusyButton, Dialog, ErrorBox } from "./shared";
 import { SlidersHorizontal } from "lucide-react";
@@ -39,12 +39,13 @@ export interface FormConfig {
   submitLabel?: string;
   onChange?: (key: string, value: string, values: FormValues) => FormValues;
 }
-// The switch every resource form ends with.
-export const enabledField: Field = {
+// The switch every resource form ends with. It is a function so that the
+// label is read in the active locale when the form is built.
+export const enabledField = (): Field => ({
   key: "enabled",
   label: t.enabled,
   type: "switch",
-};
+});
 export function ResourceForm({
   title,
   description,
