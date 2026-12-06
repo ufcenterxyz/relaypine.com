@@ -1,2 +1,231 @@
 /* Styles that belong to the routing area only. Tokens and shared primitives
-   live in globals.css and components.css. */
+   live in globals.css and components.css. console.css lays out the form grid,
+   the two section cards and the explainer; everything inside them, and the
+   Save bar, is defined here. */
+.rp-console-routing-form {
+  /* The content area's side padding, so the Save bar can bleed to its edges. */
+  --rp-routing-gutter: 36px;
+}
+/* A stuck bar ends at the bottom of the scroller's content box, so the
+   content area's bottom padding would show the form under it. This page ends
+   with the bar instead. */
+.rp-console-content:has(.rp-console-routing-form) {
+  padding-bottom: 0;
+  /* A field brought into view stays clear of the Save bar, with the message
+     under it: the bar is 65px tall, the field's box and helper text 55px. */
+  scroll-padding-bottom: 124px;
+}
+/* The floating labels of the limit fields carry z-index 10. The card keeps
+   them in its own stacking context, so a stuck Save bar covers them. */
+.rp-console-routing-main {
+  position: relative;
+  z-index: 0;
+}
+
+/* Controls start under the heading's text, not under its icon: 20px + 13px. */
+.rp-routing-section-body {
+  padding-left: 33px;
+}
+
+/* --- Strategy cards ----------------------------------------------------- */
+.rp-routing-strategies {
+  gap: 10px;
+}
+/* align-items: flex-start puts the control on the title's line instead of
+   between the title and the rule; both are 20px tall. */
+.rp-routing-strategy {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  padding: 14px 16px;
+  align-items: flex-start;
+  gap: 12px;
+  border: 1px solid var(--rp-line);
+  border-radius: 3px;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.rp-routing-strategy:hover {
+  border-color: var(--rp-control-line);
+}
+.rp-routing-strategy[data-selected="true"] {
+  border-color: var(--rp-accent);
+  background: var(--rp-accent-soft);
+}
+/* The card itself shows the focus, so the control does not ring twice. */
+.rp-routing-strategy[data-focus-visible="true"] {
+  outline: 2px solid var(--rp-accent);
+  outline-offset: 2px;
+}
+.rp-routing-strategy[data-focus-visible="true"] > span {
+  box-shadow: none;
+}
+.rp-routing-strategy-text {
+  min-width: 0;
+  margin-left: 0;
+}
+.rp-routing-strategy-title {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.rp-routing-strategy-body {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--rp-muted);
+}
+.rp-routing-strategy-rule,
+.rp-routing-strategy-when {
+  display: block;
+}
+.rp-routing-strategy-when {
+  margin-top: 4px;
+  color: var(--rp-ink);
+}
+.rp-routing-footnote {
+  margin-top: 14px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--rp-muted);
+}
+
+/* --- Workspace limits --------------------------------------------------- */
+/* Two fields side by side only when each keeps a readable width. */
+.rp-routing-limits {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+}
+.rp-routing-limits [data-slot="helper-wrapper"] {
+  margin-top: 6px;
+  padding-inline: 0;
+}
+.rp-routing-limits [data-slot="description"] {
+  color: var(--rp-muted);
+}
+
+/* --- Explainer ---------------------------------------------------------- */
+.rp-routing-selected {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 18px;
+}
+.rp-routing-selected > span {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+  color: var(--rp-muted);
+}
+.rp-routing-selected > strong {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.rp-routing-note-next {
+  margin-top: 16px;
+}
+
+/* --- Save bar ----------------------------------------------------------- */
+/* On a phone the bar is always stuck to the bottom of the content area, so
+   Save stays reachable while the limits are edited. On a wider screen it
+   rests under the form, and follows the form to the bottom of the content
+   area only while there is something to save, or while a keyboard user still
+   has the focus on it: with the strategy guidance the form is taller than a
+   900px window. A pointer user who saves sees it go. */
+.rp-routing-bar {
+  grid-column: 1 / -1;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-inline: calc(-1 * var(--rp-routing-gutter));
+  padding: 12px var(--rp-routing-gutter);
+  border-top: 1px solid var(--rp-line);
+  background: var(--rp-surface);
+}
+@media (min-width: 768px) {
+  .rp-routing-bar:not([data-dirty="true"]):not(:has(:focus-visible)) {
+    position: static;
+  }
+}
+.rp-routing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+}
+.rp-routing-status {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--rp-muted);
+}
+/* Disabled but still focusable: a press is ignored, the place is kept. */
+.rp-routing-bar button[aria-disabled="true"] {
+  pointer-events: none;
+  opacity: 0.45;
+}
+/* A failed save sits beside the Save bar, in the form column. */
+.rp-routing-error {
+  position: relative;
+  max-width: 560px;
+}
+.rp-routing-error > svg {
+  position: absolute;
+  top: 18px;
+  left: 16px;
+  color: var(--rp-danger);
+}
+.rp-routing-error > [role="alert"] {
+  padding-left: 44px;
+}
+
+@media (max-width: 1279px) {
+  .rp-console-routing-form {
+    --rp-routing-gutter: 26px;
+  }
+}
+@media (max-width: 767px) {
+  .rp-console-routing-form {
+    --rp-routing-gutter: 17px;
+  }
+  .rp-console-content:has(.rp-console-routing-form) {
+    scroll-padding-bottom: 180px;
+  }
+  /* One column: the form, then the explainer, then the Save bar last, so the
+     bar can stay stuck to the bottom of the content area. */
+  .rp-console-routing-explainer {
+    grid-row: 2;
+  }
+  .rp-routing-bar {
+    grid-row: 3;
+  }
+  .rp-routing-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 12px;
+  }
+  .rp-routing-status {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .rp-routing-actions > button:not([type="submit"]) {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .rp-routing-actions > button[type="submit"] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+  }
+  .rp-routing-bar button {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-routing-strategy {
+    transition: none;
+  }
+}
