@@ -1,2 +1,291 @@
 /* Styles that belong to the billing area only. Tokens and shared primitives
    live in globals.css and components.css. */
+
+/* --- Balance strip ------------------------------------------------------ */
+/* Three tiles. Below 720px the strip is a two-column grid: the first tile
+   spans the row, so the grid never ends in an empty cell. From 720px, where
+   the table is shown, the three tiles stay in one row. */
+@media (max-width: 719.98px) {
+  .rp-billing-balance .rp-console-metric:first-child {
+    grid-column: 1 / -1;
+    border-right: 0;
+  }
+  .rp-billing-balance .rp-console-metric:nth-child(2) {
+    border-right: 1px solid var(--rp-line);
+  }
+}
+@media (min-width: 720px) and (max-width: 767px) {
+  .rp-billing-balance .rp-console-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .rp-billing-balance .rp-console-metric:nth-child(2) {
+    border-right: 1px solid var(--rp-line);
+  }
+  .rp-billing-balance .rp-console-metric:nth-child(-n + 2) {
+    border-bottom: 0;
+  }
+}
+/* The info button of the caption keeps its icon: the strip hides the icons of
+   a caption until the tile is hovered, and at the phone width for good. */
+.rp-billing-balance .rp-console-metric-help svg {
+  display: block;
+  opacity: 1;
+}
+.rp-billing-value.is-empty {
+  color: var(--rp-danger);
+}
+/* A short window: the strip gives the list more rows. */
+@media (max-height: 820px) and (min-width: 720px) {
+  .rp-billing-balance .rp-console-metric {
+    padding-block: 14px;
+  }
+  .rp-billing-balance .rp-console-metric-value {
+    margin: 10px 0 8px;
+    font-size: 28px;
+  }
+  .rp-billing-balance .rp-console-metrics {
+    margin-bottom: 16px;
+  }
+  .rp-billing-page .rp-list-toolbar {
+    margin-bottom: 14px;
+  }
+}
+
+/* --- Zero balance ------------------------------------------------------- */
+.rp-billing-zero {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--rp-warning) 45%, transparent);
+  border-radius: 3px;
+  background: var(--rp-warning-soft);
+  color: var(--rp-ink);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.rp-billing-zero > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--rp-warning);
+}
+.rp-billing-zero a {
+  color: var(--rp-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* --- Toolbar ------------------------------------------------------------ */
+.rp-billing-search {
+  flex: 1 1 220px;
+  max-width: 370px;
+}
+.rp-billing-export {
+  min-height: 40px;
+  font-size: 12px;
+}
+/* When the band wraps, the count stays at its right edge. */
+.rp-billing-page .rp-list-toolbar-summary {
+  margin-left: auto;
+}
+@media (max-width: 520px) {
+  /* The filters become rows of the band itself, so the export button and the
+     count share the last line. */
+  .rp-billing-page .rp-list-toolbar {
+    gap: 12px;
+  }
+  .rp-billing-page .rp-list-toolbar-filters {
+    display: contents;
+  }
+  .rp-billing-page .rp-filter-tabs {
+    order: 1;
+    flex: 1 1 100%;
+  }
+  .rp-billing-page .rp-billing-search {
+    order: 2;
+    flex: 1 1 100%;
+    max-width: none;
+    min-height: 44px;
+  }
+  .rp-billing-page .rp-list-toolbar-summary {
+    order: 3;
+  }
+  .rp-billing-page .rp-billing-export {
+    order: 4;
+    min-height: 44px;
+  }
+}
+@media (pointer: coarse) {
+  .rp-billing-page .rp-filter-tabs > button {
+    height: 44px;
+  }
+  /* The info button is 28px: its hit area grows to 44px on a touch screen. */
+  .rp-billing-balance .rp-console-metric-help button {
+    position: relative;
+  }
+  .rp-billing-balance .rp-console-metric-help button::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+}
+
+/* --- Ledger ------------------------------------------------------------- */
+/* The table is a direct child of the list page, so its styles hang off the
+   block that precedes it. */
+.rp-billing-page + .rp-data-table {
+  --rp-billing-date: 160px;
+  --rp-billing-type: 120px;
+  --rp-billing-reference: 368px;
+  --rp-billing-amount: 140px;
+}
+@media (max-width: 1279px) {
+  .rp-billing-page + .rp-data-table {
+    --rp-billing-date: 148px;
+    --rp-billing-type: 112px;
+    --rp-billing-reference: 200px;
+    --rp-billing-amount: 124px;
+  }
+}
+@media (max-width: 1023px) {
+  .rp-billing-page + .rp-data-table {
+    --rp-billing-date: 144px;
+    --rp-billing-type: 108px;
+    --rp-billing-reference: 176px;
+    --rp-billing-amount: 112px;
+  }
+}
+@media (max-width: 767px) {
+  .rp-billing-page + .rp-data-table {
+    --rp-billing-reference: 150px;
+  }
+}
+@media (min-width: 720px) {
+  /* Fixed widths: a column keeps its place whatever the rows contain. */
+  .rp-billing-page + .rp-data-table .route-table {
+    table-layout: fixed;
+  }
+  .rp-billing-page + .rp-data-table .route-table th,
+  .rp-billing-page + .rp-data-table .route-table td {
+    padding-block: 9px;
+  }
+}
+.rp-billing-page + .rp-data-table .rp-billing-date {
+  font-variant-numeric: tabular-nums;
+}
+/* The reason is read in full: the cell wraps instead of cutting the sentence. */
+.rp-billing-page + .rp-data-table .route-table .rp-billing-reason {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rp-billing-reason-by {
+  display: block;
+  margin-top: 2px;
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-billing-reference {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+}
+.rp-billing-reference-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  color: var(--rp-accent);
+}
+.rp-billing-reference-link:hover {
+  text-decoration: underline;
+}
+.rp-billing-amount.is-credit {
+  color: var(--rp-positive);
+}
+.rp-billing-amount.is-zero {
+  color: var(--rp-muted);
+}
+
+/* One line under the rows: what the list covers on the left, the pager on
+   the right. */
+.rp-billing-page + .rp-data-table .rp-data-table-footer {
+  padding: 0;
+}
+.rp-billing-ledger-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+}
+.rp-billing-ledger-footer .rp-pager {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  gap: 16px;
+  border-top: 0;
+}
+.rp-billing-scope {
+  padding: 12px 20px;
+  line-height: 1.5;
+}
+
+/* --- Ledger cards (below 720px) ----------------------------------------- */
+.rp-billing-card {
+  display: grid;
+  gap: 8px;
+}
+.rp-billing-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rp-billing-card .rp-billing-amount {
+  font-size: 15px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.rp-billing-card-date {
+  color: var(--rp-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.rp-billing-card .rp-billing-reason {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.rp-billing-card-reference {
+  min-width: 0;
+}
+/* No tooltip on a touch screen: the whole reference wraps in the card. */
+.rp-billing-card .rp-billing-reference {
+  display: inline;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* --- Phone: the page scrolls -------------------------------------------- */
+/* A list page keeps its header and toolbar in place and scrolls only the
+   list. On a phone the balance strip and the toolbar would leave the cards
+   no room, so there the whole page scrolls instead. */
+@media (max-width: 719.98px) and (min-height: 560px) {
+  .rp-console-content:has(> .rp-console-content-inner > .rp-list-page > .rp-billing-page) {
+    display: block;
+    overflow: auto;
+  }
+  .rp-console-content:has(> .rp-console-content-inner > .rp-list-page > .rp-billing-page)
+    > .rp-console-content-inner {
+    display: block;
+  }
+  .rp-console-content:has(> .rp-console-content-inner > .rp-list-page > .rp-billing-page)
+    .rp-list-page,
+  .rp-console-content:has(> .rp-console-content-inner > .rp-list-page > .rp-billing-page)
+    .rp-list-page
+    > .rp-data-table {
+    display: block;
+  }
+}
