@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, Tabs, Tab } from "@heroui/react";
@@ -17,22 +17,16 @@ import {
 } from "lucide-react";
 import type { Copy } from "@/i18n/en";
 import { en } from "@/i18n/en";
-import { zh } from "@/i18n/zh";
 import type { AuthCopy } from "@/i18n/auth-en";
 import { authEn } from "@/i18n/auth-en";
-import { authZh } from "@/i18n/auth-zh";
 import type { DeepSeekCopy } from "@/i18n/deepseek-en";
 import { deepseek as deepseekEn } from "@/i18n/deepseek-en";
-import { deepseekZh } from "@/i18n/deepseek-zh";
 import { marketing } from "@/i18n/marketing-en";
-import { marketingZh } from "@/i18n/marketing-zh";
 import { routingDemo } from "@/i18n/routing-demo-en";
-import { routingDemoZh } from "@/i18n/routing-demo-zh";
 import { landingEn } from "@/i18n/areas/landing-en";
-import { landingZh } from "@/i18n/areas/landing-zh";
 import { GITHUB_REPOSITORY_URL } from "@/config/links";
 import { api } from "@/lib/api";
-import { count, setFormatLocale } from "@/lib/format";
+import { count } from "@/lib/format";
 import type { Model } from "@/lib/types";
 import { isDeepSeekModel, protocolsOf } from "@/lib/vendors";
 import { RoutingDemo } from "./routing-demo";
@@ -143,9 +137,11 @@ export function modelCount(n: number) {
   return n === 1 ? en.modelCountOne : en.modelCount.replace("{count}", count(n));
 }
 
-// The dictionaries the landing page and its two dialogs read. The console
-// pages that import Integration, sdkLabel and the rest keep the English
-// module constants; only this page's own rendering follows the choice.
+// The dictionaries the landing page and its two dialogs read. One object,
+// passed down, so Phase 2's LocaleProvider has a single place to swap it: this
+// page owns no locale state of its own, and nothing it does may change the
+// console's language. The console pages that import Integration, sdkLabel and
+// the rest keep the English module constants.
 export interface LandingCopy {
   t: Copy;
   m: Record<keyof typeof marketing, string>;
@@ -155,83 +151,21 @@ export interface LandingCopy {
   l: Record<keyof typeof landingEn, string>;
 }
 
-export type LandingLocale = "en" | "zh";
-
-const COPY: Record<LandingLocale, LandingCopy> = {
-  en: { t: en, m: marketing, w: authEn, d: routingDemo, ds: deepseekEn, l: landingEn },
-  zh: { t: zh, m: marketingZh, w: authZh, d: routingDemoZh, ds: deepseekZh, l: landingZh },
+export const landingCopy: LandingCopy = {
+  t: en,
+  m: marketing,
+  w: authEn,
+  d: routingDemo,
+  ds: deepseekEn,
+  l: landingEn,
 };
-
-const LOCALE_KEY = "relaypine_locale";
-const LOCALE_EVENT = "relaypine-locale";
-
-function subscribeLocale(callback: () => void) {
-  window.addEventListener(LOCALE_EVENT, callback);
-  window.addEventListener("storage", callback);
-  return () => {
-    window.removeEventListener(LOCALE_EVENT, callback);
-    window.removeEventListener("storage", callback);
-  };
-}
-
-// A stored choice wins; a first visit follows the browser. The server render
-// is English, and useSyncExternalStore switches to this after hydration.
-function readLocale(): LandingLocale {
-  try {
-    const stored = window.localStorage.getItem(LOCALE_KEY);
-    if (stored === "en" || stored === "zh") return stored;
-  } catch {
-    // A blocked storage is a first visit.
-  }
-  return /^zh/i.test(navigator.language || "") ? "zh" : "en";
-}
-
-function writeLocale(next: LandingLocale) {
-  try {
-    window.localStorage.setItem(LOCALE_KEY, next);
-  } catch {
-    // The choice then lasts until the page reloads.
-  }
-  window.dispatchEvent(new Event(LOCALE_EVENT));
-}
-
-function LocaleToggle({
-  locale,
-  onChange,
-  label,
-}: {
-  locale: LandingLocale;
-  onChange: (next: LandingLocale) => void;
-  label: string;
-}) {
-  return (
-    <div className="rp-locale" role="group" aria-label={label}>
-      <button
-        type="button"
-        lang="en"
-        aria-pressed={locale === "en"}
-        onClick={() => onChange("en")}
-      >
-        EN
-      </button>
-      <button
-        type="button"
-        lang="zh-Hans"
-        aria-pressed={locale === "zh"}
-        onClick={() => onChange("zh")}
-      >
-        中文
-      </button>
-    </div>
-  );
-}
 
 // Signed-in pages pass the workspace's models so the example runs as shown.
 export function Integration({
   onClose,
   models,
   appURL = "https://relaypine.com",
-  copy = COPY.en,
+  copy = landingCopy,
 }: {
   onClose: () => void;
   models?: Model[];
@@ -253,7 +187,7 @@ export function Integration({
       size="2xl"
       title={t.integrationTitle}
       description={example ? t.integrationBodyModels : t.integrationBody}
-      className="rp-modal max-h-[85dvh]"
+      className="rp-modal rp-landing-dialog max-h-[85dvh]"
       classNames={{
         backdrop: "bg-black/40",
         header: "pt-7",
@@ -318,20 +252,10 @@ export function Marketing() {
   // names the hosted service and the effect replaces it. That keeps the first
   // client render identical to the server's.
   const [appURL, setAppURL] = useState("https://relaypine.com");
-  const locale = useSyncExternalStore(
-    subscribeLocale,
-    readLocale,
-    () => "en" as LandingLocale,
-  );
-  const copy = COPY[locale];
+  const copy = landingCopy;
   const { t, m, w, ds, l } = copy;
   const signedIn = session === "in";
   const year = new Date().getFullYear();
-
-  useEffect(() => {
-    document.documentElement.lang = locale === "zh" ? "zh-Hans" : "en";
-    setFormatLocale(locale === "zh" ? "zh-CN" : "en-US");
-  }, [locale]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -405,7 +329,7 @@ export function Marketing() {
       <header className="rp-site-header">
         <div className="rp-wrap rp-header-inner">
           <Brand />
-          <nav aria-label="Main navigation" className="rp-marketing-nav">
+          <nav aria-label={l.mainNav} className="rp-marketing-nav">
             <a href="#gateway">{m.productNav}</a>
             <a href="#quickstart">{m.integrationNav}</a>
             <a
@@ -419,7 +343,6 @@ export function Marketing() {
             </a>
           </nav>
           <div className="rp-header-actions">
-            <LocaleToggle locale={locale} onChange={writeLocale} label={l.language} />
             <ThemeToggle />
             {signedIn ? (
               <Link href="/app" className="rp-header-signin">
@@ -448,7 +371,7 @@ export function Marketing() {
           </div>
           <div className="rp-hero-intro">
             <h1 id="hero-title">
-              {m.title.split("\n").map((line) => (
+              {l.heroTitle.split("\n").map((line) => (
                 <span key={line}>{line}</span>
               ))}
             </h1>

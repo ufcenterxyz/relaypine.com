@@ -64,6 +64,8 @@ export function AuthModal({
   const [now, setNow] = useState(0);
   const request = useRef<AbortController | null>(null);
   const codeInput = useRef<HTMLInputElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const errorBox = useRef<HTMLDivElement>(null);
   const codeHintId = useId();
   const codeErrorId = useId();
   const checking = step === "code";
@@ -96,6 +98,16 @@ export function AuthModal({
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [step]);
+  // A failed submit moves focus to whatever explains it: the error box at the
+  // top of the body, or the field the server refused. ErrorBox is announced
+  // through role="alert" but has no tab stop of its own, so the wrapper that
+  // holds it takes the focus.
+  useEffect(() => {
+    if (error) errorBox.current?.focus();
+  }, [error]);
+  useEffect(() => {
+    if (errors.email) emailInput.current?.focus();
+  }, [errors.email]);
 
   function cancelRequest() {
     request.current?.abort();
@@ -273,7 +285,11 @@ export function AuthModal({
       }
     >
       <>
-                {error && <ErrorBox message={error} />}
+                {error && (
+                  <div className="rp-auth-error" tabIndex={-1} ref={errorBox}>
+                    <ErrorBox message={error} />
+                  </div>
+                )}
                 {checking ? (
                   <>
                     <div className="rp-auth-recipient">
@@ -364,26 +380,41 @@ export function AuthModal({
                       <p className="text-xs leading-5 text-default-500">
                         {w.inboxHelp}
                       </p>
-                      <BusyButton
-                        variant="bordered"
-                        size="sm"
-                        color="default"
-                        className="rp-auth-resend mt-2 min-h-11 px-4 tabular-nums"
-                        busy={busy === "resend" || busy === "verify"}
-                        data-cooling={cooling || undefined}
-                        onPress={() => {
-                          if (!cooling) void sendCode(true);
+                      {/* BusyButton writes aria-disabled from its own busy flag
+                          after ...rest, so the cooldown's unavailable state is
+                          set on the element here. The control stays a focusable
+                          button that says how long is left. */}
+                      <span
+                        className="rp-auth-resend-wrap"
+                        ref={(node) => {
+                          const button = node?.querySelector("button");
+                          if (!button) return;
+                          if (cooling) button.setAttribute("aria-disabled", "true");
+                          else if (!busy) button.removeAttribute("aria-disabled");
                         }}
                       >
-                        {cooling
-                          ? w.resendIn.replace("{time}", resendTime)
-                          : w.resend}
-                      </BusyButton>
+                        <BusyButton
+                          variant="bordered"
+                          size="sm"
+                          color="default"
+                          className="rp-auth-resend mt-2 min-h-11 px-4 tabular-nums"
+                          busy={busy === "resend" || busy === "verify"}
+                          data-cooling={cooling || undefined}
+                          onPress={() => {
+                            if (!cooling) void sendCode(true);
+                          }}
+                        >
+                          {cooling
+                            ? l.resendIn.replace("{time}", resendTime)
+                            : w.resend}
+                        </BusyButton>
+                      </span>
                     </div>
                   </>
                 ) : (
                   <>
                     <Input
+                      ref={emailInput}
                       variant="bordered"
                       labelPlacement="outside"
                       placeholder="you@company.com"

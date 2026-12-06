@@ -2,31 +2,8 @@
    live in globals.css and components.css. */
 
 /* --- Header ------------------------------------------------------------- */
-/* The language switch: the same two-state control as the simulator's, in the
-   page's own colours. */
-.rp-locale {
-  display: inline-flex;
-  align-items: stretch;
-  border: 1px solid var(--rp-line);
-  border-radius: 3px;
-}
-.rp-locale > button {
-  min-width: 38px;
-  min-height: 38px;
-  padding-inline: 9px;
-  font-size: 11px;
-  color: var(--rp-muted);
-  transition:
-    color 160ms,
-    background 160ms;
-}
-.rp-locale > button:hover {
-  color: var(--rp-ink);
-}
-.rp-locale > button[aria-pressed="true"] {
-  background: var(--rp-ink);
-  color: var(--rp-paper);
-}
+/* The language switch is Phase 2's (plan 3.9 and section 7): the landing page
+   has no locale state of its own, so nothing here styles a toggle. */
 
 /* --- Hero --------------------------------------------------------------- */
 /* The header has no room for the navigation on a phone; the routing section
@@ -86,29 +63,40 @@
   font-size: 12px;
   color: var(--rp-muted);
 }
-/* The cooldown is a wait, not work: the control keeps its border and its
-   label, and says how long is left. */
+/* The cooldown is a wait, not work: the control keeps its control border and
+   its label, and says how long is left. Only the text colour tells the two
+   states apart, so the border never drops below the 3:1 of --rp-control-line. */
 .rp-auth-resend {
   border-color: var(--rp-control-line);
   font-size: 12px;
 }
 .rp-auth-resend[data-cooling="true"] {
   color: var(--rp-muted);
-  border-color: var(--rp-line);
+}
+/* A failed submit moves focus to the box that explains it. It is not a tab
+   stop, so the ring shows whenever focus lands there. */
+.rp-auth-error:focus {
+  outline: 2px solid var(--rp-accent);
+  outline-offset: 2px;
 }
 /* The OTP cells are controls: their border has to reach 3:1 like every other
    control border. */
 .rp-auth-modal [data-slot="segment2"] {
   border-color: var(--rp-control-line);
 }
-/* HeroUI's default close button is a 28px box; both landing dialogs get a
-   44px target without moving the glyph. */
-.rp-auth-modal [data-slot="close-button"],
-.rp-modal.rp-dialog [data-slot="close-button"] {
+/* HeroUI's close button is a plain <button aria-label="Close"> with no
+   data-slot, a direct child of the dialog element (the two visually hidden
+   dismiss buttons sit in spans). Both landing dialogs give it a 44px target;
+   the glyph is centred in the larger box. */
+.rp-auth-modal > button[aria-label],
+.rp-landing-dialog > button[aria-label] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 44px;
   min-height: 44px;
-  top: 6px;
-  inset-inline-end: 6px;
+  top: 2px;
+  inset-inline-end: 2px;
 }
 
 @media (max-width: 900px) {
@@ -122,15 +110,6 @@
 @media (max-width: 640px) {
   .rp-header-inner {
     gap: 6px;
-  }
-  .rp-locale {
-    flex: 0 0 auto;
-  }
-  .rp-locale > button {
-    min-width: 0;
-    min-height: 44px;
-    padding-inline: 6px;
-    white-space: nowrap;
   }
   .rp-hero-actions > a.rp-hero-phone-nav {
     display: inline-flex;
@@ -160,7 +139,6 @@
 @media (pointer: coarse) {
   .rp-header-signin,
   .rp-header-actions > button,
-  .rp-locale > button,
   .rp-route-segmented > button,
   .rp-route-replay,
   .rp-route-saturation,
@@ -168,8 +146,7 @@
   .rp-footer-bottom > div > a {
     min-height: 44px;
   }
-  .rp-header-actions > button,
-  .rp-locale > button {
+  .rp-header-actions > button {
     min-width: 44px;
   }
 }

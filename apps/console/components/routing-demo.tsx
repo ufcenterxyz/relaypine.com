@@ -20,11 +20,13 @@ function RoutingScene({
   strategy,
   limited,
   d,
+  l,
 }: {
   provider: Provider;
   strategy: Strategy;
   limited: boolean;
   d: LandingCopy["d"];
+  l: LandingCopy["l"];
 }) {
   const root = useRef<HTMLDivElement>(null);
   const visible = useInView(root, { once: true, amount: 0.25 });
@@ -200,7 +202,7 @@ function RoutingScene({
           <p role="status" aria-live="polite">
             {/* The key is named from stage 3, so the line under it has to say
                 what is happening at stage 3 rather than repeat the wait. */}
-            {complete ? result : chosen ? d.decisionSelected : d.decisionPending}
+            {complete ? result : chosen ? l.decisionSelected : d.decisionPending}
           </p>
         </div>
         <div className="rp-route-egress">
@@ -218,6 +220,7 @@ function RoutingScene({
 
 export function RoutingDemo({ copy }: { copy: LandingCopy }) {
   const d = copy.d;
+  const l = copy.l;
   const [provider, setProvider] = useState<Provider>("openai");
   const [strategy, setStrategy] = useState<Strategy>("load");
   const [limited, setLimited] = useState(false);
@@ -285,6 +288,7 @@ export function RoutingDemo({ copy }: { copy: LandingCopy }) {
         strategy={strategy}
         limited={limited}
         d={d}
+        l={l}
       />
       <div className="rp-route-demo-actions">
         <label className="rp-route-saturation">

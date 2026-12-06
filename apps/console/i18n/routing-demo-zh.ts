@@ -38,7 +38,6 @@ export const routingDemoZh: Record<keyof typeof routingDemo, string> = {
   reasonFull: "在比较可用容量前，先排除已满载的 Key。",
   decision: "路由决策",
   decisionPending: "正在评估 Key 池…",
-  decisionSelected: "已选中，正在分发…",
   protocol: "原生协议",
   credential: "选中密钥",
   note: "示例数据，假设其他限额可用。预算为本地额度，不代表服务商余额。不会发出 API 请求。",

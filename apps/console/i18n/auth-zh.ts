@@ -14,7 +14,7 @@ export const authZh: AuthCopy = {
   verify: "验证并继续",
   changeEmail: "更换邮箱",
   resend: "重新发送",
-  resendIn: "{time} 后可重新发送",
+  resendIn: "{seconds} 秒后可重新发送",
   resent: "新验证码已发送，请使用邮箱中最新的验证码。",
   expiresIn: "验证码将在 {time} 后过期。",
   expiredCode: "验证码已过期，请重新获取。",
