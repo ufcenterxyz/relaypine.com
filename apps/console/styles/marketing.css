@@ -136,7 +136,8 @@
   gap: 17px;
   margin-top: 25px;
 }
-.rp-hero-actions > button,
+/* :first-child, not button: a signed-in visitor's primary action is a link. */
+.rp-hero-actions > :first-child,
 .rp-final-cta > button {
   border-radius: 3px;
   height: 46px;
@@ -539,7 +540,7 @@
   .rp-hero-actions {
     gap: 10px;
   }
-  .rp-hero-actions > button {
+  .rp-hero-actions > :first-child {
     gap: 15px;
     padding-inline: 16px;
   }
@@ -727,7 +728,7 @@
     margin-top: 19px;
     gap: 12px 20px;
   }
-  .rp-hero-actions > button {
+  .rp-hero-actions > :first-child {
     font-size: 12px;
     height: 44px;
     padding-inline: 18px;
@@ -897,5 +898,12 @@
   .rp-footer-bottom > div > button,
   .rp-footer-bottom > div > a {
     min-height: 44px;
+  }
+}
+/* "OpenAI、Claude" is 7.78em: at 38px it is wider than the 280px a 320px
+   screen gives it, and the line breaks after the comma. */
+@media (max-width: 340px) {
+  html[lang^="zh"] .rp-marketing .rp-hero h1 {
+    font-size: 34px;
   }
 }

@@ -578,7 +578,11 @@ export function Marketing() {
             </a>
           </div>
           <div className="rp-footer-bottom">
-            <p>
+            {/* The page is prerendered, so the year in the HTML is the build's.
+                Once the visitor's clock has moved on, the client would compute
+                another one and React would throw the whole tree away and
+                rebuild it. The server's year is the one that stays. */}
+            <p suppressHydrationWarning>
               © {year} {t.copyright}
             </p>
             <div>
