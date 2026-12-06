@@ -10,18 +10,37 @@ import {
   Select,
   SelectItem,
   Switch,
+  addToast,
 } from "@heroui/react";
-import { Check, RefreshCw, KeyRound } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  KeyRound,
+} from "lucide-react";
 import { en as t } from "@/i18n/en";
 import { limitsEn as lm } from "@/i18n/limits-en";
-import { pricingEn as p } from "@/i18n/pricing-en";
 import { deepseek as ds } from "@/i18n/deepseek-en";
+import { upstreamsEn as u } from "@/i18n/areas/upstreams-en";
 import { api, dollars, errorMessage } from "@/lib/api";
 import { count } from "@/lib/format";
 import { compactTokens } from "@/lib/long-context";
-import type { Credential, DiscoveredModel, Endpoint, Proxy, UpstreamBalance } from "@/lib/types";
-import { deepSeekHost, defaultKeyHost, isDeepSeekEndpoint, vendorLabel } from "@/lib/vendors";
-import { BusyButton, Dialog, ErrorBox } from "./shared";
+import type {
+  Credential,
+  DiscoveredModel,
+  Endpoint,
+  Proxy,
+  UpstreamBalance,
+} from "@/lib/types";
+import {
+  deepSeekHost,
+  defaultKeyHost,
+  isDeepSeekEndpoint,
+  vendorLabel,
+} from "@/lib/vendors";
+import { BusyButton, Dialog, ErrorBox, InfoTip } from "./shared";
 import { UpstreamBalanceCell } from "./deepseek";
 
 interface CredentialDefaults {
@@ -75,6 +94,8 @@ const advancedFields: AdvancedField[] = [
   "priority",
   "enabled",
 ];
+// The ranges the admin API accepts (services/gateway/internal/api/server.go),
+// which are narrower than the ones the store stores.
 const numericFields = [
   { key: "rpm", label: t.rpm, min: 1, max: 100000 },
   { key: "tpm", label: t.tpm, min: 1, max: 100000000 },
@@ -120,8 +141,12 @@ function fromDefaults(
     enabled: defaults.enabled,
   };
 }
-// A host's label in the host list: its vendor, then its name.
-const hostLabel = (endpoint: Endpoint) => `${vendorLabel(endpoint.provider)} · ${endpoint.name}`;
+// A host's label in the host list: its vendor, then its name, and a mark when
+// the host cannot serve.
+const hostLabel = (endpoint: Endpoint) =>
+  `${vendorLabel(endpoint.provider)} · ${endpoint.name}${
+    endpoint.enabled ? "" : ` · ${u.hostDisabledSuffix}`
+  }`;
 
 export function CredentialForm({
   credential,
@@ -155,7 +180,10 @@ export function CredentialForm({
   const [workspaceRequired, setWorkspaceRequired] = useState(false);
   const [phase, setPhase] = useState<"idle" | "verify" | "save">("idle");
   const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [reveal, setReveal] = useState(false);
   const errorElement = useRef<HTMLDivElement | null>(null);
+  const fieldsElement = useRef<HTMLDivElement | null>(null);
   const [errors, setErrors] = useState<Partial<Record<keyof Values, string>>>(
     {},
   );
@@ -167,7 +195,16 @@ export function CredentialForm({
   const revision = useRef(0);
   const busy = useRef(false);
   const autoWorkspace = useRef(false);
+  const mounted = useRef(true);
   const endpoint = endpoints.find((item) => item.id === values.endpoint_id);
+  const savedHost = credential
+    ? endpoints.find((item) => item.id === credential.endpoint_id)
+    : undefined;
+  const proxy = proxies.find((item) => item.id === values.proxy_id);
+  // Enabled hosts first, so the disabled ones are a deliberate choice.
+  const hostChoices = [...endpoints].sort(
+    (a, b) => Number(b.enabled) - Number(a.enabled),
+  );
   // Anthropic workspaces exist only on Anthropic's own API, never on
   // DeepSeek's Anthropic format.
   const anthropic = endpoint?.provider === "anthropic" && !deepSeekHost(endpoint.base_url);
@@ -184,13 +221,27 @@ export function CredentialForm({
     );
   const verified = result?.status === "verified";
   const saving = phase === "save";
+  const secretRequired =
+    !credential || credential.endpoint_id !== values.endpoint_id;
 
   useEffect(() => {
     if (error) errorElement.current?.scrollIntoView({ block: "nearest" });
   }, [error]);
 
+  // A field that fails validation takes the focus, and a field inside a
+  // collapsed section is mounted by the same commit that opens it.
+  useEffect(() => {
+    if (!Object.keys(errors).length) return;
+    const invalid = fieldsElement.current?.querySelector<HTMLElement>(
+      '[aria-invalid="true"]',
+    );
+    invalid?.focus({ preventScroll: true });
+    invalid?.scrollIntoView({ block: "center", behavior: "instant" });
+  }, [errors]);
+
   useEffect(
     () => () => {
+      mounted.current = false;
       revision.current += 1;
       pending.current?.abort();
     },
@@ -202,8 +253,20 @@ export function CredentialForm({
     return () => clearTimeout(timer);
   }, [phase]);
 
+  // Escape and Close stay available while a request is in flight: a check is
+  // abandoned, and a save finishes in the background and reports by toast.
   function close() {
-    if (!busy.current) onClose();
+    pending.current?.abort();
+    onClose();
+  }
+  function cancelRequest() {
+    revision.current += 1;
+    pending.current?.abort();
+    pending.current = null;
+    busy.current = false;
+    setPhase("idle");
+    setSlow(false);
+    setError(t.credentialDiscoveryInterrupted);
   }
   function mergeUntouched(current: Values, defaults: CredentialDefaults) {
     const next = { ...current };
@@ -238,6 +301,7 @@ export function CredentialForm({
       setSlow(false);
       setResult(null);
       setImported(false);
+      setStatus("");
       if (key !== "workspace_id") {
         setWorkspaces([]);
         setWorkspaceRequired(false);
@@ -260,10 +324,7 @@ export function CredentialForm({
   function validate(manual: boolean) {
     const next: Partial<Record<keyof Values, string>> = {};
     if (!endpoint) next.endpoint_id = t.required;
-    if (
-      (!credential || credential.endpoint_id !== values.endpoint_id) &&
-      !values.secret.trim()
-    )
+    if (secretRequired && !values.secret.trim())
       next.secret = credential
         ? t.credentialChangedHostSecret
         : t.secretRequired;
@@ -311,6 +372,7 @@ export function CredentialForm({
     setPhase("verify");
     setSlow(false);
     setError("");
+    setStatus("");
     setResult(null);
     setImported(false);
     try {
@@ -332,6 +394,11 @@ export function CredentialForm({
       setWorkspaces(data.workspaces || []);
       setWorkspaceRequired(data.status === "workspace_required");
       setResult(data);
+      setStatus(
+        data.status === "verified"
+          ? u.verifiedStatus.replace("{count}", count(data.models.length))
+          : u.verifiedStatusWorkspace,
+      );
       if (data.status === "verified") {
         autoWorkspace.current = Boolean(
           anthropic &&
@@ -383,13 +450,17 @@ export function CredentialForm({
         priority: Number(values.priority),
         enabled: values.enabled,
       });
-      onClose();
+      if (mounted.current) onClose();
     } catch (failure) {
-      setError(errorMessage(failure));
+      // A dialog closed while the save was in flight still reports.
+      if (mounted.current) setError(errorMessage(failure));
+      else addToast({ title: errorMessage(failure), color: "danger" });
     } finally {
-      busy.current = false;
-      setPhase("idle");
-      setSlow(false);
+      if (mounted.current) {
+        busy.current = false;
+        setPhase("idle");
+        setSlow(false);
+      }
     }
   }
   function importLimits() {
@@ -411,6 +482,7 @@ export function CredentialForm({
       selectedKeys={values.workspace_id ? [values.workspace_id] : []}
       onChange={(event) => update("workspace_id", event.target.value)}
       description={t.credentialWorkspaceSelect}
+      disallowEmptySelection
       isDisabled={saving}
       isInvalid={!!errors.workspace_id}
       errorMessage={errors.workspace_id}
@@ -442,52 +514,53 @@ export function CredentialForm({
     <Dialog
       isOpen
       onClose={close}
-      size="lg"
-      title={credential ? t.editCredential : t.addCredential}
+      size="2xl"
+      title={credential ? credential.name : u.credentialAddTitle}
       eyebrow={
         <>
           <KeyRound size={14} />
-          {p.credentialConnection}
+          {u.credentialEyebrow}
         </>
       }
-      description={credential ? t.credentialEditIntro : t.credentialAddIntro}
-      className="rp-management-modal rp-management-credential-modal max-h-[88dvh]"
-      classNames={{
-        header: "rp-management-modal-header",
-        body: "rp-management-modal-body gap-4",
-        footer: "rp-management-modal-footer",
-      }}
+      description={credential ? t.credentialEditIntro : u.credentialAddIntro}
+      className="rp-upstream-dialog"
+      classNames={{ body: "gap-4" }}
       onSubmit={(event) => {
         event.preventDefault();
         void (credential || verified ? save() : verify());
       }}
       footer={
         <>
-          <Button
-            variant="light"
-            onPress={close}
-          >
-            {t.cancel}
-          </Button>
+          {!credential && !verified && !!endpoints.length && (
+            <BusyButton
+              type="button"
+              variant="bordered"
+              color="default"
+              busy={saving || phase === "verify"}
+              onPress={() => void save()}
+            >
+              {t.credentialSaveUnverified}
+            </BusyButton>
+          )}
           {credential && !verified && !!endpoints.length && (
             <BusyButton
               type="button"
               variant="bordered"
+              color="default"
               busy={phase === "verify"}
               onPress={() => void verify()}
             >
               {t.credentialVerifyKey}
             </BusyButton>
           )}
+          <Button variant="light" onPress={close}>
+            {t.cancel}
+          </Button>
           {!!endpoints.length && (
             <BusyButton
               type="submit"
               color="primary"
               busy={credential ? saving : phase !== "idle"}
-              onPress={() => {
-                // The form's submit event runs the same action; a press while
-                // busy is ignored by BusyButton.
-              }}
             >
               {credential ? t.save : verified ? t.addCredential : t.credentialVerifyKey}
             </BusyButton>
@@ -495,217 +568,265 @@ export function CredentialForm({
         </>
       }
     >
-            {error && (
-              <div ref={errorElement}>
-                <ErrorBox message={error} />
+      {/* One polite line says what the last check found; the model list below
+          it is not a live region. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {status}
+      </p>
+      {error && (
+        <div ref={errorElement}>
+          <ErrorBox message={error} />
+        </div>
+      )}
+      <div ref={fieldsElement} className="flex flex-col gap-4">
+        {!endpoints.length ? (
+          <div className="rounded-[3px] border border-default-200 p-4">
+            <p className="text-sm leading-6 text-default-500">
+              {t.noHostsBody}
+            </p>
+            <Button className="mt-3" variant="flat" onPress={onAddHost}>
+              {t.addHost}
+            </Button>
+          </div>
+        ) : (
+          <>
+            {credential && (
+              <dl className="rp-upstream-summary-list">
+                <dt>{u.credentialSummaryHost}</dt>
+                <dd>{savedHost ? hostLabel(savedHost) : credential.endpoint_id}</dd>
+                <dt>{u.credentialSummarySecret}</dt>
+                <dd>
+                  <code className="text-xs">{credential.masked_key}</code>
+                </dd>
+                <dt>{u.credentialSummaryID}</dt>
+                <dd>
+                  <code className="text-xs">{credential.id}</code>
+                </dd>
+              </dl>
+            )}
+            <p className="rp-form-legend">
+              <span aria-hidden="true">*</span>
+              {t.requiredLegend}
+            </p>
+            <Select
+              autoFocus
+              label={t.credentialPlatformHost}
+              variant="bordered"
+              isRequired
+              disallowEmptySelection
+              selectedKeys={values.endpoint_id ? [values.endpoint_id] : []}
+              onChange={(event) => update("endpoint_id", event.target.value)}
+              description={
+                endpoint && !endpoint.enabled
+                  ? undefined
+                  : deepSeek
+                    ? ds.hostFormats
+                    : endpoint?.base_url
+              }
+              isDisabled={saving}
+              isInvalid={!!errors.endpoint_id}
+              errorMessage={errors.endpoint_id}
+            >
+              {hostChoices.map((item) => (
+                <SelectItem
+                  key={item.id}
+                  textValue={hostLabel(item)}
+                  description={isDeepSeekEndpoint(item) ? ds.hostFormats : item.base_url}
+                >
+                  {hostLabel(item)}
+                </SelectItem>
+              ))}
+            </Select>
+            {endpoint && !endpoint.enabled && (
+              <p className="rp-upstream-warning">
+                <AlertTriangle size={14} strokeWidth={1.7} aria-hidden="true" />
+                <span>{u.hostDisabledWarning}</span>
+              </p>
+            )}
+            <Input
+              label={credential ? t.rotateSecret : t.secret}
+              variant="bordered"
+              type={reveal ? "text" : "password"}
+              autoComplete="new-password"
+              isRequired={secretRequired}
+              value={values.secret}
+              onValueChange={(value) => update("secret", value)}
+              description={
+                credential
+                  ? credential.endpoint_id !== values.endpoint_id
+                    ? t.credentialChangedHostSecret
+                    : t.preserveSecret
+                  : t.protectedSecret
+              }
+              endContent={
+                <button
+                  type="button"
+                  className="rp-upstream-reveal"
+                  aria-label={reveal ? u.hideSecret : u.revealSecret}
+                  aria-pressed={reveal}
+                  onClick={() => setReveal((current) => !current)}
+                >
+                  {reveal ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              }
+              isDisabled={saving}
+              isInvalid={!!errors.secret}
+              errorMessage={errors.secret}
+            />
+            {anthropic && workspaceRequired && (
+              <div className="space-y-3 rounded-[3px] border border-warning-200 bg-warning-50 p-4">
+                <p className="text-sm leading-6">
+                  {t.credentialWorkspaceRequired}
+                </p>
+                {workspaceControl}
               </div>
             )}
-            {!endpoints.length ? (
-              <div className="rounded-[3px] border border-default-200 p-4">
-                <p className="text-sm leading-6 text-default-500">
-                  {t.noHostsBody}
-                </p>
-                <Button className="mt-3" variant="flat" onPress={onAddHost}>
-                  {t.addHost}
-                </Button>
-              </div>
-            ) : (
-              <>
-                <Select
-                  autoFocus
-                  label={t.credentialPlatformHost}
-                  variant="bordered"
-                  selectedKeys={values.endpoint_id ? [values.endpoint_id] : []}
-                  onChange={(event) =>
-                    update("endpoint_id", event.target.value)
-                  }
-                  description={deepSeek ? ds.hostFormats : endpoint?.base_url}
-                  isDisabled={saving}
-                  isInvalid={!!errors.endpoint_id}
-                  errorMessage={errors.endpoint_id}
-                >
-                  {endpoints.map((item) => (
-                    <SelectItem
-                      key={item.id}
-                      textValue={hostLabel(item)}
-                      description={isDeepSeekEndpoint(item) ? ds.hostFormats : item.base_url}
-                    >
-                      {hostLabel(item)}
-                    </SelectItem>
-                  ))}
-                </Select>
-                <Input
-                  label={credential ? t.rotateSecret : t.secret}
-                  variant="bordered"
-                  type="password"
-                  autoComplete="new-password"
-                  value={values.secret}
-                  onValueChange={(value) => update("secret", value)}
-                  description={
-                    credential
-                      ? credential.endpoint_id !== values.endpoint_id
-                        ? t.credentialChangedHostSecret
-                        : t.preserveSecret
-                      : t.protectedSecret
-                  }
-                  isDisabled={saving}
-                  isInvalid={!!errors.secret}
-                  errorMessage={errors.secret}
-                />
-                {anthropic && workspaceRequired && (
-                  <div className="space-y-3 rounded-[3px] border border-warning-200 bg-warning-50 p-4">
-                    <p className="text-sm leading-6">
-                      {t.credentialWorkspaceRequired}
-                    </p>
-                    {workspaceControl}
+            {verified && result && (
+              <section className="rp-management-verified space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Chip radius="sm"
+                    color="success"
+                    variant="flat"
+                    size="sm"
+                    startContent={<Check size={14} />}
+                  >
+                    {t.credentialMetadataVerified}
+                  </Chip>
+                  <BusyButton
+                    type="button"
+                    variant="light"
+                    size="sm"
+                    color="default"
+                    onPress={() => void verify()}
+                    busy={phase === "verify" || saving}
+                    startContent={<RefreshCw size={14} />}
+                  >
+                    {t.credentialRecheck}
+                  </BusyButton>
+                </div>
+                <div className="rp-management-discovery-count">
+                  <strong>{count(result.models.length)}</strong><span>{t.credentialModelsFound}</span>
+                  <p className="mt-1 text-xs leading-5 text-default-500">
+                    {t.credentialModelsMetadataOnly}
+                  </p>
+                </div>
+                {!!result.models.length && (
+                  <ul
+                    aria-label={t.credentialAvailableModels}
+                    className="rp-management-discovered-list"
+                  >
+                    {result.models.map((model) => (
+                      <li
+                        key={model.id}
+                        className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs"
+                      >
+                        <span>{model.name || model.id}</span>
+                        <code className="break-all text-default-500">
+                          {model.id}
+                        </code>
+                        {deepSeek && (
+                          <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-default-500">
+                            {!!model.max_output_tokens && (
+                              <span>{ds.discoveredOutput.replace("{tokens}", compactTokens(model.max_output_tokens))}</span>
+                            )}
+                            {!!model.context_window && (
+                              <span>{ds.discoveredContext.replace("{tokens}", compactTokens(model.context_window))}</span>
+                            )}
+                            {model.input_modalities?.includes("image") && (
+                              <Chip radius="sm" size="sm" variant="flat">{ds.discoveredImages}</Chip>
+                            )}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="rp-management-discovered-limits">
+                  <p className="text-xs font-medium">
+                    {result.limits_source === "provider"
+                      ? t.credentialProviderLimits
+                      : t.credentialDefaultLimits}
+                  </p>
+                  <div className="rp-management-limit-values">
+                    <div><strong>{count(result.defaults.rpm)}</strong><span>RPM</span></div>
+                    <div><strong>{count(result.defaults.tpm)}</strong><span>TPM</span></div>
+                    {deepSeek && <div><strong>{count(result.defaults.max_concurrency)}</strong><span>{t.concurrency}</span></div>}
+                  </div>
+                  {/* The gateway's warnings below say why a DeepSeek key
+                      has local limits; Advanced settings say the rest. */}
+                  <p className="mt-2 text-xs leading-5 text-default-500">
+                    {credential
+                      ? t.credentialEditPreserved
+                      : t.credentialUntouchedDefaults}
+                  </p>
+                  {credential && (
+                    <>
+                      <Button
+                        type="button"
+                        className="mt-2"
+                        variant="bordered"
+                        size="sm"
+                        onPress={importLimits}
+                        isDisabled={saving}
+                      >
+                        {imported
+                          ? t.credentialLimitsImported
+                          : t.credentialImportLimits}
+                      </Button>
+                      <p className="mt-2 text-xs leading-5 text-default-500">
+                        {t.credentialImportLimitsHelp}
+                      </p>
+                    </>
+                  )}
+                </div>
+                {deepSeek && result.balance && (
+                  <div className="rp-management-discovered-limits">
+                    <p className="mb-2 text-xs font-medium">{ds.balanceLabel}</p>
+                    <UpstreamBalanceCell balance={result.balance} loading={false} />
                   </div>
                 )}
-                {verified && result && (
-                  <section
-                    aria-live="polite"
-                    className="rp-management-verified space-y-4"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Chip radius="sm"
-                        color="success"
-                        variant="flat"
-                        size="sm"
-                        startContent={<Check size={14} />}
-                      >
-                        {t.credentialMetadataVerified}
-                      </Chip>
-                      <BusyButton
-                        type="button"
-                        variant="light"
-                        size="sm"
-                        color="default"
-                        onPress={() => void verify()}
-                        busy={phase === "verify" || saving}
-                        startContent={<RefreshCw size={14} />}
-                      >
-                        {t.credentialRecheck}
-                      </BusyButton>
-                    </div>
-                    <div className="rp-management-discovery-count">
-                      <strong>{count(result.models.length)}</strong><span>{t.credentialModelsFound}</span>
-                      <p className="mt-1 text-xs leading-5 text-default-500">
-                        {t.credentialModelsMetadataOnly}
-                      </p>
-                    </div>
-                    {!!result.models.length && (
-                      <ul
-                        aria-label={t.credentialAvailableModels}
-                        className="rp-management-discovered-list"
-                      >
-                        {result.models.map((model) => (
-                          <li
-                            key={model.id}
-                            className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs"
-                          >
-                            <span>{model.name || model.id}</span>
-                            <code className="break-all text-default-500">
-                              {model.id}
-                            </code>
-                            {deepSeek && (
-                              <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-default-500">
-                                {!!model.max_output_tokens && (
-                                  <span>{ds.discoveredOutput.replace("{tokens}", compactTokens(model.max_output_tokens))}</span>
-                                )}
-                                {!!model.context_window && (
-                                  <span>{ds.discoveredContext.replace("{tokens}", compactTokens(model.context_window))}</span>
-                                )}
-                                {model.input_modalities?.includes("image") && (
-                                  <Chip radius="sm" size="sm" variant="flat">{ds.discoveredImages}</Chip>
-                                )}
-                              </span>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    <div className="rp-management-discovered-limits">
-                      <p className="text-xs font-medium">
-                        {result.limits_source === "provider"
-                          ? t.credentialProviderLimits
-                          : t.credentialDefaultLimits}
-                      </p>
-                      <div className="rp-management-limit-values">
-                        <div><strong>{count(result.defaults.rpm)}</strong><span>RPM</span></div>
-                        <div><strong>{count(result.defaults.tpm)}</strong><span>TPM</span></div>
-                        {deepSeek && <div><strong>{count(result.defaults.max_concurrency)}</strong><span>{t.concurrency}</span></div>}
-                      </div>
-                      {/* The gateway's warnings below say why a DeepSeek key
-                          has local limits; Advanced settings say the rest. */}
-                      <p className="mt-2 text-xs leading-5 text-default-500">
-                        {credential
-                          ? t.credentialEditPreserved
-                          : t.credentialUntouchedDefaults}
-                      </p>
-                      {credential && (
-                        <>
-                          <Button
-                            type="button"
-                            className="mt-2"
-                            variant="bordered"
-                            size="sm"
-                            onPress={importLimits}
-                            isDisabled={saving}
-                          >
-                            {imported
-                              ? t.credentialLimitsImported
-                              : t.credentialImportLimits}
-                          </Button>
-                          <p className="mt-2 text-xs leading-5 text-default-500">
-                            {t.credentialImportLimitsHelp}
-                          </p>
-                        </>
-                      )}
-                    </div>
-                    {deepSeek && result.balance && (
-                      <div className="rp-management-discovered-limits">
-                        <p className="mb-2 text-xs font-medium">{ds.balanceLabel}</p>
-                        <UpstreamBalanceCell balance={result.balance} loading={false} />
-                      </div>
-                    )}
-                    {!!result.warnings?.length && (
-                      <ul className="space-y-1 text-xs leading-5 text-default-500">
-                        {result.warnings.map((warning, index) => (
-                          <li key={index}>{warning}</li>
-                        ))}
-                      </ul>
-                    )}
-                    {!result.defaults.enabled && (
-                      <p className="text-xs leading-5 text-warning-700 dark:text-warning-400">
-                        {t.credentialCapacityDisabled}
-                      </p>
-                    )}
-                    <p className="text-xs leading-5 text-default-500">
-                      {deepSeek ? ds.verifyScope : t.credentialVerificationScope}
-                    </p>
-                  </section>
+                {!!result.warnings?.length && (
+                  <ul className="space-y-1 text-xs leading-5 text-default-500">
+                    {result.warnings.map((warning, index) => (
+                      <li key={index}>{warning}</li>
+                    ))}
+                  </ul>
                 )}
-                <Accordion
-                  variant="light"
-                  selectedKeys={advanced ? ["advanced"] : []}
-                  onSelectionChange={(keys) =>
-                    setAdvanced(keys === "all" || keys.has("advanced"))
-                  }
-                  className="rp-management-advanced px-0"
-                  itemClasses={{
-                    trigger: "py-3",
-                    title: "text-sm font-medium",
-                    content: "pb-2",
-                  }}
+                {!result.defaults.enabled && (
+                  <p className="text-xs leading-5 text-warning-700 dark:text-warning-400">
+                    {t.credentialCapacityDisabled}
+                  </p>
+                )}
+                <p className="text-xs leading-5 text-default-500">
+                  {deepSeek ? ds.verifyScope : t.credentialVerificationScope}
+                </p>
+              </section>
+            )}
+            <div className="rp-upstream-advanced-row">
+              <Accordion
+                variant="light"
+                selectedKeys={advanced ? ["advanced"] : []}
+                onSelectionChange={(keys) =>
+                  setAdvanced(keys === "all" || keys.has("advanced"))
+                }
+                className="rp-management-advanced px-0"
+                itemClasses={{
+                  trigger: "py-3",
+                  title: "text-sm font-medium",
+                  content: "pb-2",
+                }}
+              >
+                <AccordionItem
+                  key="advanced"
+                  aria-label={t.credentialAdvanced}
+                  title={t.credentialAdvanced}
                 >
-                  <AccordionItem
-                    key="advanced"
-                    aria-label={t.credentialAdvanced}
-                    title={t.credentialAdvanced}
-                  >
-                    <div className="space-y-4">
-                      {anthropic && !workspaceRequired && workspaceControl}
+                  <div className="space-y-4">
+                    {anthropic && !workspaceRequired && workspaceControl}
+                    <div className="rp-upstream-pair-grid">
                       <Input
                         label={t.name}
+                        isRequired
                         value={values.name}
                         onValueChange={(value) => update("name", value)}
                         description={t.credentialAutoName}
@@ -713,26 +834,69 @@ export function CredentialForm({
                         isInvalid={!!errors.name}
                         errorMessage={errors.name}
                       />
+                      <Input
+                        label={t.quotaGroup}
+                        isRequired={!deepSeek}
+                        value={values.quota_group}
+                        onValueChange={(value) => update("quota_group", value)}
+                        description={deepSeek ? ds.quotaGroupHelp : t.credentialAutoQuota}
+                        isDisabled={saving}
+                        isInvalid={!!errors.quota_group}
+                        errorMessage={errors.quota_group}
+                      />
+                    </div>
+                    {sharedGroup && (
+                      <p role="status" className="text-xs leading-5 text-default-500">
+                        {ds.quotaGroupShared}
+                      </p>
+                    )}
+                    {/* The group heading stays while its fields scroll past. */}
+                    <h3 className="rp-upstream-limits-group">{u.limitsGroup}</h3>
+                    <div className="rp-upstream-numeric-grid">
+                      {/* The three fields without a description share a row, so
+                          no cell leaves a gap under a taller neighbour. */}
+                      {(["rpm", "max_concurrency"] as const).map((key) => {
+                        const field = numericFields.find((item) => item.key === key)!;
+                        return (
+                          <Input
+                            key={field.key}
+                            type="number"
+                            label={field.label}
+                            isRequired
+                            value={values[field.key]}
+                            onValueChange={(value) => update(field.key, value)}
+                            min={field.min}
+                            max={field.max}
+                            step={1}
+                            isDisabled={saving}
+                            isInvalid={!!errors[field.key]}
+                            errorMessage={errors[field.key]}
+                          />
+                        );
+                      })}
                       <Select
                         label={t.proxy}
                         selectedKeys={[values.proxy_id]}
+                        disallowEmptySelection
                         onChange={(event) =>
                           update("proxy_id", event.target.value || "direct")
                         }
                         isDisabled={saving}
                       >
                         {[{ id: "direct", name: t.direct }, ...proxies].map(
-                          (proxy) => (
-                            <SelectItem key={proxy.id}>{proxy.name}</SelectItem>
+                          (item) => (
+                            <SelectItem key={item.id}>{item.name}</SelectItem>
                           ),
                         )}
                       </Select>
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        {numericFields.map((field) => (
+                      {(["tpm", "budget", "priority"] as const).map((key) => {
+                        const field = numericFields.find((item) => item.key === key)!;
+                        return (
                           <Input
                             key={field.key}
                             type="number"
                             label={field.label}
+                            isRequired
                             value={values[field.key]}
                             onValueChange={(value) => update(field.key, value)}
                             min={field.min}
@@ -741,68 +905,57 @@ export function CredentialForm({
                             description={
                               field.key === "budget"
                                 ? t.budgetHelp
-                                : field.key === "tpm" && anthropic
-                                  ? lm.anthropicTPM
-                                  : undefined
+                                : field.key === "priority"
+                                  ? u.priorityHelp
+                                  : anthropic
+                                    ? lm.anthropicTPM
+                                    : undefined
                             }
                             isDisabled={saving}
                             isInvalid={!!errors[field.key]}
                             errorMessage={errors[field.key]}
                           />
-                        ))}
-                      </div>
-                      <Input
-                        label={t.quotaGroup}
-                        value={values.quota_group}
-                        onValueChange={(value) => update("quota_group", value)}
-                        description={deepSeek ? ds.quotaGroupHelp : t.credentialAutoQuota}
-                        isDisabled={saving}
-                        isInvalid={!!errors.quota_group}
-                        errorMessage={errors.quota_group}
-                      />
-                      {sharedGroup && (
-                        <p role="status" className="text-xs leading-5 text-default-500">
-                          {ds.quotaGroupShared}
-                        </p>
-                      )}
-                      <Switch
-                        isSelected={values.enabled}
-                        onValueChange={(value) => update("enabled", value)}
-                        isDisabled={saving}
-                      >
-                        {t.enabled}
-                      </Switch>
-                      <p className="text-xs leading-5 text-default-500">
-                        {deepSeek ? ds.limitsHelp : t.credentialLimitsCaveat}
-                      </p>
-                      {!credential && !verified && (
-                        <div className="border-t border-default-200 pt-4">
-                          <p className="text-xs leading-5 text-default-500">
-                            {t.credentialManualHelp}
-                          </p>
-                          <BusyButton
-                            type="button"
-                            variant="bordered"
-                            size="sm"
-                            color="default"
-                            className="mt-3"
-                            busy={saving || phase === "verify"}
-                            onPress={() => void save()}
-                          >
-                            {t.credentialSaveUnverified}
-                          </BusyButton>
-                        </div>
-                      )}
+                        );
+                      })}
                     </div>
-                  </AccordionItem>
-                </Accordion>
-              </>
+                    {proxy && !proxy.enabled && (
+                      <p className="rp-upstream-warning">
+                        <AlertTriangle size={14} strokeWidth={1.7} aria-hidden="true" />
+                        <span>{u.proxyDisabledWarning}</span>
+                      </p>
+                    )}
+                    <Switch
+                      isSelected={values.enabled}
+                      onValueChange={(value) => update("enabled", value)}
+                      isDisabled={saving}
+                    >
+                      {t.enabled}
+                    </Switch>
+                  </div>
+                </AccordionItem>
+              </Accordion>
+              <InfoTip label={u.limitsCaveatLabel} title={u.limitsCaveatTitle}>
+                <p>{deepSeek ? ds.limitsHelp : t.credentialLimitsCaveat}</p>
+                <p>{t.credentialManualHelp}</p>
+              </InfoTip>
+            </div>
+          </>
+        )}
+        {slow && (
+          <p role="status" className="rp-upstream-status-line">
+            {t.stillWorking}{" "}
+            {phase === "verify" && (
+              <button
+                type="button"
+                className="rp-upstream-summary-attention"
+                onClick={cancelRequest}
+              >
+                {u.cancelRequest}
+              </button>
             )}
-            {slow && (
-              <p role="status" className="text-xs text-default-500">
-                {t.stillWorking}
-              </p>
-            )}
+          </p>
+        )}
+      </div>
     </Dialog>
   );
 }

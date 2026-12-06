@@ -1,2 +1,676 @@
 /* Styles that belong to the upstreams area only. Tokens and shared primitives
    live in globals.css and components.css. */
+
+/* --- Summary line ------------------------------------------------------- */
+.rp-upstream-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: -14px 0 22px;
+  color: var(--rp-muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.rp-upstream-summary a {
+  color: var(--rp-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--rp-line);
+  text-underline-offset: 3px;
+}
+.rp-upstream-summary a:hover {
+  text-decoration-color: var(--rp-accent);
+}
+.rp-upstream-summary-attention {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rp-warning);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.rp-upstream-summary-attention[aria-pressed="true"] {
+  color: var(--rp-accent);
+}
+
+/* --- Toolbar ------------------------------------------------------------ */
+.rp-upstream-search {
+  flex: 0 1 260px;
+  min-width: 180px;
+}
+.rp-list-toolbar-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+/* Four tabs do not fit a phone: the strip scrolls inside the toolbar, and a
+   tab never breaks its own label. */
+.rp-upstream-toolbar .rp-filter-tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.rp-upstream-toolbar .rp-filter-tabs > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+/* On a phone the counts would push the last tab out of view; the section
+   headings and the toolbar summary still carry them. */
+@media (max-width: 640px) {
+  .rp-upstream-toolbar .rp-filter-tabs {
+    gap: 14px;
+  }
+  .rp-upstream-toolbar .rp-filter-tabs > button > span {
+    display: none;
+  }
+}
+
+/* --- Sections ----------------------------------------------------------- */
+.rp-upstream-section {
+  scroll-margin-top: 64px;
+}
+.rp-upstream-section + .rp-upstream-section {
+  margin-top: 35px;
+}
+/* The heading of a section stays in view while its table scrolls under it. */
+.rp-upstream-section-heading {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  margin-bottom: 13px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rp-line);
+  background: var(--rp-paper);
+}
+.rp-upstream-heading-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* --- Tables that cannot fit ---------------------------------------------- */
+/* The tables of this page carry eight or nine columns, which need about
+   1010px. Below 1320px they become the card list the shared table uses on a
+   phone, laid out in a grid that follows the width. */
+@media (max-width: 1319.98px) {
+  .rp-upstream-table > .rp-data-table > .rp-data-table-scroll {
+    display: none;
+  }
+  .rp-upstream-table > .rp-data-table > .rp-data-table-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 12px;
+    padding: 12px;
+  }
+  .rp-upstream-table .rp-data-card {
+    display: grid;
+    gap: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--rp-line);
+    border-radius: 3px;
+    background: var(--rp-surface);
+  }
+}
+
+/* --- Cells -------------------------------------------------------------- */
+/* The credentials table carries eight columns: each cell is capped so the
+   table fits its container at 1440 and never scrolls sideways. */
+.rp-upstream-section .rp-data-table-dense .route-table th,
+.rp-upstream-section .rp-data-table-dense .route-table td {
+  padding-inline: 12px;
+}
+.rp-upstream-section .rp-data-table-dense .route-table th:first-child,
+.rp-upstream-section .rp-data-table-dense .route-table td:first-child {
+  padding-left: 16px;
+}
+.rp-upstream-section .rp-data-table-dense .route-table th:last-child,
+.rp-upstream-section .rp-data-table-dense .route-table td:last-child {
+  padding-right: 16px;
+}
+/* A name is one line: it is cut with an ellipsis and the whole value stays in
+   the tooltip and in the edit dialog. */
+.rp-upstream-name-text {
+  max-width: 100%;
+  font-size: 13px;
+}
+.rp-upstream-name {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 8rem;
+  max-width: 10.5rem;
+}
+.rp-upstream-host {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 7rem;
+  max-width: 8rem;
+}
+.rp-upstream-host-name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 8rem;
+  max-width: 13rem;
+}
+.rp-upstream-secret,
+.rp-upstream-url {
+  color: var(--rp-muted);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.rp-upstream-urls {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rp-upstream-urls p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.rp-upstream-urls span {
+  color: var(--rp-muted);
+}
+.rp-upstream-urls code {
+  color: var(--rp-ink);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+}
+.rp-upstream-id {
+  color: var(--rp-muted);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.rp-upstream-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.rp-upstream-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 6px;
+  border: 1px solid var(--rp-line);
+  border-radius: 3px;
+  background: var(--rp-paper);
+  color: var(--rp-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.rp-upstream-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rp-upstream-chip b {
+  color: var(--rp-muted);
+  font-weight: 500;
+}
+.rp-upstream-chip-empty {
+  color: var(--rp-muted);
+}
+.rp-upstream-chip-warn {
+  border-color: transparent;
+  background: var(--rp-warning-soft);
+  color: var(--rp-warning);
+}
+.rp-upstream-count {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rp-upstream-count small {
+  color: var(--rp-muted);
+  font-size: 11px;
+}
+.rp-upstream-priority {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+}
+/* The widest screen has room for a little more in the text columns. */
+@media (min-width: 1400px) {
+  .rp-upstream-name {
+    max-width: 12rem;
+  }
+  .rp-upstream-host {
+    max-width: 10.5rem;
+  }
+  .rp-upstream-health {
+    max-width: 9.5rem;
+  }
+  .rp-upstream-limits {
+    max-width: 8rem;
+  }
+}
+@media (min-width: 1440px) {
+  .rp-upstream-host {
+    max-width: 11.5rem;
+  }
+}
+
+/* An actions cell keeps its 44px hit area but does not set the row height. */
+.rp-upstream-actions {
+  display: flex;
+  gap: 0;
+}
+.route-table .rp-upstream-actions-cell {
+  padding-block: 6px;
+}
+
+/* --- Health ------------------------------------------------------------- */
+.rp-upstream-health {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 8rem;
+  max-width: 8.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+}
+button.rp-upstream-health {
+  cursor: pointer;
+}
+button.rp-upstream-health:hover .rp-upstream-health-detail {
+  color: var(--rp-accent);
+}
+.rp-upstream-health-detail,
+.rp-upstream-health-count {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--rp-muted);
+}
+.rp-upstream-health-count {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Budget ------------------------------------------------------------- */
+.rp-upstream-budget {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 5.5rem;
+  max-width: 6rem;
+  font-variant-numeric: tabular-nums;
+}
+.rp-upstream-budget-left {
+  font-size: 13px;
+}
+.rp-upstream-budget-spent {
+  color: var(--rp-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.rp-upstream-budget-bar {
+  display: block;
+  width: 100%;
+  min-width: 4rem;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--rp-line);
+  overflow: hidden;
+}
+.rp-upstream-budget-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--rp-accent);
+}
+.rp-upstream-budget-bar[data-tone="warning"] > span {
+  background: var(--rp-warning);
+}
+.rp-upstream-budget-bar[data-tone="danger"] > span {
+  background: var(--rp-danger);
+}
+
+/* --- Limits ------------------------------------------------------------- */
+/* Label and value pairs, so no line ever ends on a separator. */
+.rp-upstream-limits {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 7rem;
+  max-width: 7.5rem;
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.rp-upstream-limit-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.rp-upstream-limit-line > span {
+  white-space: nowrap;
+}
+.rp-upstream-limit-line b {
+  font-weight: 500;
+  color: var(--rp-ink);
+}
+.rp-upstream-limit-model {
+  color: var(--rp-ink);
+  overflow-wrap: anywhere;
+}
+.rp-upstream-reported-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rp-upstream-reported-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.rp-upstream-reported-list b {
+  font-weight: 500;
+  color: var(--rp-ink);
+}
+.rp-upstream-limit-observed {
+  color: var(--rp-muted);
+}
+
+/* --- Phone cards -------------------------------------------------------- */
+.rp-upstream-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rp-upstream-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rp-upstream-card-title {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.rp-upstream-card-meta {
+  color: var(--rp-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.rp-upstream-card-meta code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+}
+.rp-upstream-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.rp-upstream-segment {
+  white-space: nowrap;
+}
+.rp-upstream-separator {
+  white-space: nowrap;
+}
+
+/* --- Backups ------------------------------------------------------------ */
+.rp-upstream-backup-help {
+  max-width: 46rem;
+  margin-bottom: 14px;
+  color: var(--rp-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+/* No backups: one line with one action, not a card and a second button. */
+.rp-upstream-backup-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 16px 20px;
+  border: 1px solid var(--rp-line);
+  border-radius: 3px;
+  background: var(--rp-surface);
+}
+.rp-upstream-backup-empty h3 {
+  font-size: 13px;
+  font-weight: 550;
+}
+.rp-upstream-backup-empty p {
+  margin-top: 3px;
+  color: var(--rp-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rp-upstream-balance-note {
+  max-width: 14rem;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--rp-muted);
+  white-space: normal;
+}
+
+/* --- Dialogs ------------------------------------------------------------ */
+/* A long body keeps its scrollbar space, so the fields do not shift. */
+.rp-upstream-dialog .rp-dialog-body {
+  scrollbar-gutter: stable;
+}
+/* The group heading of the numeric fields stays while they scroll past. */
+.rp-upstream-limits-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 6px 0;
+  background: var(--rp-surface);
+  color: var(--rp-muted);
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+}
+.rp-upstream-numeric-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 16px;
+  align-items: start;
+}
+.rp-upstream-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+  align-items: start;
+}
+.rp-upstream-advanced-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.rp-upstream-advanced-row > .rp-management-advanced {
+  flex: 1;
+  min-width: 0;
+}
+.rp-upstream-summary-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--rp-line);
+  border-radius: 3px;
+  background: var(--rp-paper);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rp-upstream-summary-list dt {
+  color: var(--rp-muted);
+}
+.rp-upstream-summary-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.rp-upstream-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid hsl(var(--heroui-warning) / 0.45);
+  border-radius: 3px;
+  background: hsl(var(--heroui-warning) / 0.08);
+  color: var(--rp-ink);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rp-upstream-warning svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: hsl(var(--heroui-warning-600));
+}
+.rp-upstream-status-line {
+  color: var(--rp-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* --- Impact list of a disable confirmation ------------------------------ */
+.rp-upstream-impact {
+  margin: 0;
+  padding: 0 0 0 18px;
+  color: var(--rp-ink);
+  font-size: 13px;
+  line-height: 1.6;
+  list-style: disc;
+}
+.rp-upstream-impact li + li {
+  margin-top: 6px;
+}
+.rp-upstream-impact-names {
+  color: var(--rp-muted);
+}
+
+/* --- The requests behind a health cell ---------------------------------- */
+.rp-upstream-request-list {
+  display: flex;
+  flex-direction: column;
+  border-block: 1px solid var(--rp-line);
+}
+.rp-upstream-request-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 9px 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.rp-upstream-request-row + .rp-upstream-request-row {
+  border-top: 1px solid var(--rp-line);
+}
+.rp-upstream-request-head {
+  color: var(--rp-muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.rp-upstream-request-model {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.rp-upstream-request-code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.rp-upstream-request-time {
+  color: var(--rp-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Controls ----------------------------------------------------------- */
+/* An unselected radio's ring must reach 3:1 against the surface it sits on;
+   HeroUI draws it with the faint default border colour. The wrapper span is
+   the only aria-hidden child of the option, and the selected state carries
+   data-selected on the option itself. */
+.rp-console-strategy-option:not([data-selected="true"]) > span[aria-hidden="true"] {
+  border-color: var(--rp-control-line);
+}
+/* A reveal toggle sits inside the field's own edge. */
+.rp-upstream-reveal {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--rp-muted);
+  cursor: pointer;
+}
+.rp-upstream-reveal:hover {
+  color: var(--rp-ink);
+}
+
+/* A DeepSeek key adds the provider balance column: the text columns give up
+   the width it needs, so the table still fits its container. */
+.rp-upstream-table-balance .rp-upstream-name {
+  max-width: 10rem;
+}
+.rp-upstream-table-balance .rp-upstream-host {
+  max-width: 8rem;
+}
+.rp-upstream-table-balance .rp-upstream-health {
+  max-width: 8rem;
+}
+.rp-upstream-table-balance .rp-upstream-limits {
+  max-width: 7rem;
+}
+
+@media (max-width: 900px) {
+  .rp-upstream-numeric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .rp-upstream-summary {
+    margin-top: -8px;
+  }
+  /* Two header actions are an equal-width pair. */
+  .rp-upstream-header-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .rp-upstream-numeric-grid,
+  .rp-upstream-pair-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rp-upstream-backup-empty {
+    padding: 14px 16px;
+  }
+  .rp-upstream-request-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .rp-upstream-request-head {
+    display: none;
+  }
+}

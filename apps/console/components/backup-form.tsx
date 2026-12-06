@@ -12,10 +12,12 @@ import {
   Select,
   SelectItem,
   Switch,
+  addToast,
 } from "@heroui/react";
-import { Check, LifeBuoy, RefreshCw } from "lucide-react";
+import { Check, Eye, EyeOff, LifeBuoy, RefreshCw } from "lucide-react";
 import { en as t } from "@/i18n/en";
 import { backupEn as b } from "@/i18n/backup-en";
+import { upstreamsEn as u } from "@/i18n/areas/upstreams-en";
 import { api, errorMessage } from "@/lib/api";
 import { count, money } from "@/lib/format";
 import { backupVendors, type BackupRoute } from "@/lib/backups";
@@ -72,6 +74,9 @@ export function BackupForm({
   const [result, setResult] = useState<BackupCheck | null>(null);
   const [phase, setPhase] = useState<"idle" | "check" | "save">("idle");
   const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [revealKey, setRevealKey] = useState(false);
+  const [revealManagement, setRevealManagement] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<keyof Values, string>>>({});
   const [advanced, setAdvanced] = useState(false);
   const [slow, setSlow] = useState(false);
@@ -79,7 +84,9 @@ export function BackupForm({
   const revision = useRef(0);
   const pending = useRef<AbortController | null>(null);
   const errorElement = useRef<HTMLDivElement | null>(null);
+  const fieldsElement = useRef<HTMLDivElement | null>(null);
   const resultElement = useRef<HTMLElement | null>(null);
+  const mounted = useRef(true);
   const vendor = backupVendors.find((item) => item.id === values.vendor);
   const checked = !!result;
   const saving = phase === "save";
@@ -92,8 +99,19 @@ export function BackupForm({
   useEffect(() => {
     if (result) resultElement.current?.scrollIntoView({ block: "nearest" });
   }, [result]);
+  // A field that fails validation takes the focus; a field inside a collapsed
+  // section is mounted by the same commit that opens it.
+  useEffect(() => {
+    if (!Object.keys(errors).length) return;
+    const invalid = fieldsElement.current?.querySelector<HTMLElement>(
+      '[aria-invalid="true"]',
+    );
+    invalid?.focus({ preventScroll: true });
+    invalid?.scrollIntoView({ block: "center", behavior: "instant" });
+  }, [errors]);
   useEffect(
     () => () => {
+      mounted.current = false;
       revision.current += 1;
       pending.current?.abort();
     },
@@ -105,8 +123,20 @@ export function BackupForm({
     return () => clearTimeout(timer);
   }, [phase]);
 
+  // Escape and Close stay available while a request is in flight: a check is
+  // abandoned, and a save finishes in the background and reports by toast.
   function close() {
-    if (!busy.current) onClose();
+    pending.current?.abort();
+    onClose();
+  }
+  function cancelRequest() {
+    revision.current += 1;
+    pending.current?.abort();
+    pending.current = null;
+    busy.current = false;
+    setPhase("idle");
+    setSlow(false);
+    setError(t.credentialDiscoveryInterrupted);
   }
   function update<K extends keyof Values>(key: K, value: Values[K]) {
     // A different key, provider or exit invalidates the previous check.
@@ -118,6 +148,7 @@ export function BackupForm({
       setPhase("idle");
       setSlow(false);
       setResult(null);
+      setStatus("");
     }
     setError("");
     setErrors((current) => ({ ...current, [key]: undefined }));
@@ -151,6 +182,7 @@ export function BackupForm({
     setPhase("check");
     setSlow(false);
     setError("");
+    setStatus("");
     setResult(null);
     try {
       const data = await api<BackupCheck>(
@@ -165,7 +197,13 @@ export function BackupForm({
         "POST",
         controller.signal,
       );
-      if (version === revision.current) setResult(data);
+      if (version === revision.current) {
+        setResult(data);
+        const enabled = data.models.filter((model) => model.enabled);
+        setStatus(
+          `${b.keyAccepted}. ${count(enabled.filter((model) => model.available).length)} ${b.coverage.replace("{total}", count(enabled.length))}`,
+        );
+      }
     } catch (failure) {
       if (version === revision.current && !controller.signal.aborted)
         setError(errorMessage(failure));
@@ -197,13 +235,17 @@ export function BackupForm({
         tpm: Number(values.tpm),
         max_concurrency: Number(values.max_concurrency),
       });
-      onClose();
+      if (mounted.current) onClose();
     } catch (failure) {
-      setError(errorMessage(failure));
+      // A dialog closed while the save was in flight still reports.
+      if (mounted.current) setError(errorMessage(failure));
+      else addToast({ title: errorMessage(failure), color: "danger" });
     } finally {
-      busy.current = false;
-      setPhase("idle");
-      setSlow(false);
+      if (mounted.current) {
+        busy.current = false;
+        setPhase("idle");
+        setSlow(false);
+      }
     }
   }
 
@@ -216,7 +258,7 @@ export function BackupForm({
     <Dialog
       isOpen
       onClose={close}
-      size="lg"
+      size="2xl"
       title={backup ? b.edit : b.add}
       eyebrow={
         <>
@@ -225,18 +267,25 @@ export function BackupForm({
         </>
       }
       description={backup ? b.editIntro : b.addIntro}
-      className="rp-management-modal max-h-[88dvh]"
-      classNames={{
-        header: "rp-management-modal-header",
-        body: "rp-management-modal-body gap-4",
-        footer: "rp-management-modal-footer",
-      }}
+      className="rp-upstream-dialog"
+      classNames={{ body: "gap-4" }}
       onSubmit={(event) => {
         event.preventDefault();
         void (backup || checked ? save() : check());
       }}
       footer={
         <>
+          {!backup && !checked && (
+            <BusyButton
+              type="button"
+              variant="bordered"
+              color="default"
+              busy={saving || phase === "check"}
+              onPress={() => void save()}
+            >
+              {b.saveUnchecked}
+            </BusyButton>
+          )}
           <Button variant="light" onPress={close}>
             {t.cancel}
           </Button>
@@ -261,227 +310,261 @@ export function BackupForm({
         </>
       }
     >
-            {error && (
-              <div ref={errorElement}>
-                <ErrorBox message={error} />
-              </div>
-            )}
-            {!backup && (
-              <RadioGroup
-                label={b.vendor}
-                value={values.vendor}
-                onValueChange={(value) => update("vendor", value as BackupVendor)}
-                isDisabled={saving}
-                classNames={{ wrapper: "rp-console-strategy-options", label: "text-xs" }}
+      {/* One polite line says what the last check found; the coverage list
+          below it is not a live region. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {status}
+      </p>
+      {error && (
+        <div ref={errorElement}>
+          <ErrorBox message={error} />
+        </div>
+      )}
+      <div ref={fieldsElement} className="flex flex-col gap-4">
+        {!backup && (
+          <RadioGroup
+            label={b.vendor}
+            value={values.vendor}
+            onValueChange={(value) => update("vendor", value as BackupVendor)}
+            isDisabled={saving}
+            classNames={{ wrapper: "rp-console-strategy-options", label: "text-xs" }}
+          >
+            {backupVendors.map((item) => (
+              <Radio
+                key={item.id}
+                value={item.id}
+                isDisabled={configured.includes(item.id)}
+                description={
+                  configured.includes(item.id) ? b.alreadyAdded : b.vendorHelp[item.id]
+                }
+                classNames={{
+                  base: "rp-console-strategy-option",
+                  label: "text-sm font-medium",
+                  description: "text-xs leading-6",
+                  labelWrapper: "ml-2",
+                }}
               >
-                {backupVendors.map((item) => (
-                  <Radio
-                    key={item.id}
-                    value={item.id}
-                    isDisabled={configured.includes(item.id)}
-                    description={
-                      configured.includes(item.id) ? b.alreadyAdded : b.vendorHelp[item.id]
-                    }
-                    classNames={{
-                      base: "rp-console-strategy-option",
-                      label: "text-sm font-medium",
-                      description: "text-xs leading-6",
-                      labelWrapper: "ml-2",
-                    }}
-                  >
-                    {item.name}
-                  </Radio>
-                ))}
-              </RadioGroup>
-            )}
-            <Input
-              autoFocus
-              label={backup ? b.replaceKey : `${vendor?.name ?? ""} ${b.apiKey}`.trim()}
-              variant="bordered"
-              type="password"
-              autoComplete="new-password"
-              value={values.secret}
-              onValueChange={(value) => update("secret", value)}
-              description={backup ? b.keepKey : b.keyHelp}
-              isDisabled={saving}
-              isInvalid={!!errors.secret}
-              errorMessage={errors.secret}
-            />
-            {result && (
-              <section ref={resultElement} aria-live="polite" className="rp-management-verified space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Chip
-                    radius="sm"
-                    color="success"
-                    variant="flat"
-                    size="sm"
-                    startContent={<Check size={14} />}
-                  >
-                    {b.keyAccepted}
-                  </Chip>
-                  <BusyButton
-                    type="button"
-                    variant="light"
-                    size="sm"
-                    color="default"
-                    onPress={() => void check()}
-                    busy={phase === "check" || saving}
-                    startContent={<RefreshCw size={14} />}
-                  >
-                    {b.recheck}
-                  </BusyButton>
-                </div>
-                {(result.key_label || accountBalance !== undefined || result.balance.key_limit_remaining_micros !== undefined) && (
-                  <dl className="grid grid-cols-2 gap-3 text-xs">
-                    {accountBalance !== undefined && (
-                      <div>
-                        <dt className="text-default-500">{b.accountBalance}</dt>
-                        <dd className="mt-1 text-sm font-medium tabular-nums">{money(accountBalance)}</dd>
-                      </div>
-                    )}
-                    {result.balance.key_limit_remaining_micros !== undefined && (
-                      <div>
-                        <dt className="text-default-500">{b.keyLimit}</dt>
-                        <dd className="mt-1 tabular-nums">{money(result.balance.key_limit_remaining_micros)}</dd>
-                      </div>
-                    )}
-                    {result.key_label && (
-                      <div>
-                        <dt className="text-default-500">{b.keyLabel}</dt>
-                        <dd className="mt-1 break-all">{result.key_label}</dd>
-                      </div>
-                    )}
-                  </dl>
-                )}
-                {result.balance.error && (
-                  <p role="alert" className="text-xs leading-5 text-warning-700 dark:text-warning-400">
-                    {result.balance.error}
-                  </p>
-                )}
-                {enabledModels.length ? (
-                  <>
-                    <div className="rp-management-discovery-count">
-                      <strong>{count(covered)}</strong>
-                      <span>{b.coverage.replace("{total}", count(enabledModels.length))}</span>
-                      <p className="mt-1 text-xs leading-5 text-default-500">{b.coverageHelp}</p>
-                    </div>
-                    <ul aria-label={b.coverage.replace("{total}", count(enabledModels.length))} className="rp-management-discovered-list">
-                      {enabledModels.map((model) => (
-                        <li key={model.id} className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs">
-                          <span>{model.name || model.id}</span>
-                          <code className={`break-all ${model.available ? "text-default-500" : "text-default-400"}`}>
-                            {model.available
-                              ? model.backup_model
-                              : model.backup_model
-                                ? b.notOffered
-                                : b.noMatch}
-                          </code>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                ) : (
-                  <p className="text-xs leading-5 text-default-500">{b.coverageEmpty}</p>
-                )}
-                <p className="text-xs leading-5 text-default-500">{b.checkScope}</p>
-              </section>
-            )}
-            <Accordion
-              variant="light"
-              selectedKeys={advanced ? ["advanced"] : []}
-              onSelectionChange={(keys) => setAdvanced(keys === "all" || keys.has("advanced"))}
-              className="rp-management-advanced px-0"
-              itemClasses={{ trigger: "py-3", title: "text-sm font-medium", content: "pb-2" }}
+                {item.name}
+              </Radio>
+            ))}
+          </RadioGroup>
+        )}
+        <p className="rp-form-legend">
+          <span aria-hidden="true">*</span>
+          {t.requiredLegend}
+        </p>
+        <Input
+          autoFocus
+          label={backup ? b.replaceKey : `${vendor?.name ?? ""} ${b.apiKey}`.trim()}
+          variant="bordered"
+          type={revealKey ? "text" : "password"}
+          autoComplete="new-password"
+          isRequired={!backup}
+          value={values.secret}
+          onValueChange={(value) => update("secret", value)}
+          description={backup ? b.keepKey : b.keyHelp}
+          endContent={
+            <button
+              type="button"
+              className="rp-upstream-reveal"
+              aria-label={revealKey ? u.hideSecret : u.revealSecret}
+              aria-pressed={revealKey}
+              onClick={() => setRevealKey((current) => !current)}
             >
-              <AccordionItem key="advanced" aria-label={b.advanced} title={b.advanced}>
-                <div className="space-y-4">
-                  <Select
-                    label={t.proxy}
-                    selectedKeys={[values.proxy_id]}
-                    onChange={(event) => update("proxy_id", event.target.value || "direct")}
-                    isDisabled={saving}
-                  >
-                    {[{ id: "direct", name: t.direct }, ...proxies].map((proxy) => (
-                      <SelectItem key={proxy.id}>{proxy.name}</SelectItem>
-                    ))}
-                  </Select>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    {numericFields.map((field) => (
-                      <Input
-                        key={field.key}
-                        type="number"
-                        label={field.label}
-                        value={values[field.key]}
-                        onValueChange={(value) => update(field.key, value)}
-                        min={field.min}
-                        max={field.max}
-                        step={1}
-                        description={field.key === "priority" ? b.orderHelp : undefined}
-                        isDisabled={saving}
-                        isInvalid={!!errors[field.key]}
-                        errorMessage={errors[field.key]}
-                      />
-                    ))}
-                  </div>
-                  <p className="text-xs leading-5 text-default-500">{b.limitsHelp}</p>
+              {revealKey ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          }
+          isDisabled={saving}
+          isInvalid={!!errors.secret}
+          errorMessage={errors.secret}
+        />
+        {!backup && !checked && (
+          <p className="rp-upstream-status-line">{b.saveUncheckedHelp}</p>
+        )}
+        {result && (
+          <section ref={resultElement} className="rp-management-verified space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Chip
+                radius="sm"
+                color="success"
+                variant="flat"
+                size="sm"
+                startContent={<Check size={14} />}
+              >
+                {b.keyAccepted}
+              </Chip>
+              <BusyButton
+                type="button"
+                variant="light"
+                size="sm"
+                color="default"
+                onPress={() => void check()}
+                busy={phase === "check" || saving}
+                startContent={<RefreshCw size={14} />}
+              >
+                {b.recheck}
+              </BusyButton>
+            </div>
+            {(result.key_label || accountBalance !== undefined || result.balance.key_limit_remaining_micros !== undefined) && (
+              <dl className="grid grid-cols-2 gap-3 text-xs">
+                {accountBalance !== undefined && (
                   <div>
-                    <Switch
-                      isSelected={values.enabled}
-                      onValueChange={(value) => update("enabled", value)}
-                      isDisabled={saving}
-                    >
-                      {t.enabled}
-                    </Switch>
+                    <dt className="text-default-500">{b.accountBalance}</dt>
+                    <dd className="mt-1 text-sm font-medium tabular-nums">{money(accountBalance)}</dd>
                   </div>
-                  <Input
-                    label={b.managementKey}
-                    type="password"
-                    autoComplete="new-password"
-                    value={values.management_key}
-                    onValueChange={(value) => update("management_key", value)}
-                    description={
-                      managementSaved
-                        ? `${b.managementKeySaved} ${b.managementKeyHelp[values.vendor]}`
-                        : b.managementKeyHelp[values.vendor]
-                    }
-                    isDisabled={saving || values.remove_management_key}
-                  />
-                  {managementSaved && (
-                    <div>
-                      <Switch
-                        size="sm"
-                        isSelected={values.remove_management_key}
-                        onValueChange={(value) => update("remove_management_key", value)}
-                        isDisabled={saving}
-                      >
-                        <span className="text-sm">{b.removeManagementKey}</span>
-                      </Switch>
-                    </div>
-                  )}
-                  {!backup && !checked && (
-                    <div className="border-t border-default-200 pt-4">
-                      <p className="text-xs leading-5 text-default-500">{b.saveUncheckedHelp}</p>
-                      <BusyButton
-                        type="button"
-                        variant="bordered"
-                        size="sm"
-                        color="default"
-                        className="mt-3"
-                        busy={saving || phase === "check"}
-                        onPress={() => void save()}
-                      >
-                        {b.saveUnchecked}
-                      </BusyButton>
-                    </div>
-                  )}
-                </div>
-              </AccordionItem>
-            </Accordion>
-            {slow && (
-              <p role="status" className="text-xs text-default-500">
-                {t.stillWorking}
+                )}
+                {result.balance.key_limit_remaining_micros !== undefined && (
+                  <div>
+                    <dt className="text-default-500">{b.keyLimit}</dt>
+                    <dd className="mt-1 tabular-nums">{money(result.balance.key_limit_remaining_micros)}</dd>
+                  </div>
+                )}
+                {result.key_label && (
+                  <div>
+                    <dt className="text-default-500">{b.keyLabel}</dt>
+                    <dd className="mt-1 break-all">{result.key_label}</dd>
+                  </div>
+                )}
+              </dl>
+            )}
+            {result.balance.error && (
+              <p role="alert" className="text-xs leading-5 text-warning-700 dark:text-warning-400">
+                {result.balance.error}
               </p>
             )}
+            {enabledModels.length ? (
+              <>
+                <div className="rp-management-discovery-count">
+                  <strong>{count(covered)}</strong>
+                  <span>{b.coverage.replace("{total}", count(enabledModels.length))}</span>
+                  <p className="mt-1 text-xs leading-5 text-default-500">{b.coverageHelp}</p>
+                </div>
+                <ul aria-label={b.coverage.replace("{total}", count(enabledModels.length))} className="rp-management-discovered-list">
+                  {enabledModels.map((model) => (
+                    <li key={model.id} className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs">
+                      <span>{model.name || model.id}</span>
+                      <code className={`break-all ${model.available ? "text-default-500" : "text-default-400"}`}>
+                        {model.available
+                          ? model.backup_model
+                          : model.backup_model
+                            ? b.notOffered
+                            : b.noMatch}
+                      </code>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="text-xs leading-5 text-default-500">{b.coverageEmpty}</p>
+            )}
+            <p className="text-xs leading-5 text-default-500">{b.checkScope}</p>
+          </section>
+        )}
+        <Accordion
+          variant="light"
+          selectedKeys={advanced ? ["advanced"] : []}
+          onSelectionChange={(keys) => setAdvanced(keys === "all" || keys.has("advanced"))}
+          className="rp-management-advanced px-0"
+          itemClasses={{ trigger: "py-3", title: "text-sm font-medium", content: "pb-2" }}
+        >
+          <AccordionItem key="advanced" aria-label={b.advanced} title={b.advanced}>
+            <div className="space-y-4">
+              <div className="rp-upstream-numeric-grid">
+                {numericFields.map((field) => (
+                  <Input
+                    key={field.key}
+                    type="number"
+                    label={field.label}
+                    isRequired
+                    value={values[field.key]}
+                    onValueChange={(value) => update(field.key, value)}
+                    min={field.min}
+                    max={field.max}
+                    step={1}
+                    description={field.key === "priority" ? b.orderHelp : undefined}
+                    isDisabled={saving}
+                    isInvalid={!!errors[field.key]}
+                    errorMessage={errors[field.key]}
+                  />
+                ))}
+                <Select
+                  label={t.proxy}
+                  selectedKeys={[values.proxy_id]}
+                  disallowEmptySelection
+                  onChange={(event) => update("proxy_id", event.target.value || "direct")}
+                  isDisabled={saving}
+                >
+                  {[{ id: "direct", name: t.direct }, ...proxies].map((proxy) => (
+                    <SelectItem key={proxy.id}>{proxy.name}</SelectItem>
+                  ))}
+                </Select>
+              </div>
+              <p className="text-xs leading-5 text-default-500">{b.limitsHelp}</p>
+              <div>
+                <Switch
+                  isSelected={values.enabled}
+                  onValueChange={(value) => update("enabled", value)}
+                  isDisabled={saving}
+                >
+                  {t.enabled}
+                </Switch>
+              </div>
+              <Input
+                label={b.managementKey}
+                type={revealManagement ? "text" : "password"}
+                autoComplete="new-password"
+                value={values.management_key}
+                onValueChange={(value) => update("management_key", value)}
+                description={
+                  managementSaved
+                    ? `${b.managementKeySaved} ${b.managementKeyHelp[values.vendor]}`
+                    : b.managementKeyHelp[values.vendor]
+                }
+                endContent={
+                  <button
+                    type="button"
+                    className="rp-upstream-reveal"
+                    aria-label={
+                      revealManagement ? u.hideManagementKey : u.revealManagementKey
+                    }
+                    aria-pressed={revealManagement}
+                    onClick={() => setRevealManagement((current) => !current)}
+                  >
+                    {revealManagement ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                }
+                isDisabled={saving || values.remove_management_key}
+              />
+              {managementSaved && (
+                <div>
+                  <Switch
+                    size="sm"
+                    isSelected={values.remove_management_key}
+                    onValueChange={(value) => update("remove_management_key", value)}
+                    isDisabled={saving}
+                  >
+                    <span className="text-sm">{b.removeManagementKey}</span>
+                  </Switch>
+                </div>
+              )}
+            </div>
+          </AccordionItem>
+        </Accordion>
+        {slow && (
+          <p role="status" className="rp-upstream-status-line">
+            {t.stillWorking}{" "}
+            {phase === "check" && (
+              <button
+                type="button"
+                className="rp-upstream-summary-attention"
+                onClick={cancelRequest}
+              >
+                {u.cancelRequest}
+              </button>
+            )}
+          </p>
+        )}
+      </div>
     </Dialog>
   );
 }

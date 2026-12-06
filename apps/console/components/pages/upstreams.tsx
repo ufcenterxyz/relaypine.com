@@ -1,25 +1,32 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, Chip, Skeleton, addToast } from "@heroui/react";
-import {
-  Edit3,
-  LifeBuoy,
-  Plus,
-  Power,
-  RefreshCw,
-} from "lucide-react";
+import { Edit3, LifeBuoy, Plus, Power, RefreshCw } from "lucide-react";
 import { en as t } from "@/i18n/en";
-import { consoleEn as c } from "@/i18n/console-en";
 import { backupEn as b } from "@/i18n/backup-en";
 import { imageEn as im } from "@/i18n/image-en";
 import { limitsEn as lm } from "@/i18n/limits-en";
 import { deepseek as ds } from "@/i18n/deepseek-en";
+import { upstreamsEn as u } from "@/i18n/areas/upstreams-en";
 import { ApiError, api, errorMessage } from "@/lib/api";
-import { count, dateShort, money, moneyExact, timeShort } from "@/lib/format";
+import {
+  count,
+  dateShort,
+  money,
+  moneyExact,
+  relativeTime,
+  timeShort,
+} from "@/lib/format";
 import { compactTokens } from "@/lib/long-context";
-import { resourceStatus } from "@/lib/status";
+import { requestStatus, resourceStatus } from "@/lib/status";
 import { backupRoutes, isBackup, type BackupRoute } from "@/lib/backups";
+import {
+  credentialHealth,
+  credentialRequestsById,
+  localBudgetLeft,
+  type CredentialHealth,
+} from "@/lib/credential-health";
 import {
   deepSeekAddresses,
   deepSeekHost,
@@ -27,19 +34,37 @@ import {
   isDeepSeekEndpoint,
   isLegacyDeepSeekHost,
   routable,
+  vendorLabel,
 } from "@/lib/vendors";
-import type { BackupBalance, Credential, Endpoint, ReportedLimit, UpstreamBalance } from "@/lib/types";
+import type {
+  BackupBalance,
+  Credential,
+  Endpoint,
+  Model,
+  Proxy,
+  ReportedLimit,
+  RequestLog,
+  UpstreamBalance,
+} from "@/lib/types";
 import { useConsole } from "../console-provider";
 import { BackupForm } from "../backup-form";
 import { UpstreamBalanceCell } from "../deepseek";
 import { CredentialForm } from "../credential-form";
 import {
-  Confirm,
+  BusyButton,
   DataTable,
+  Dialog,
   Empty,
+  ErrorBox,
+  FilterTabs,
   IconButton,
+  InfoTip,
+  ListToolbar,
   PageHeader,
+  SearchInput,
   Status,
+  Truncated,
+  useUrlState,
 } from "../shared";
 import {
   ResourceForm,
@@ -66,66 +91,393 @@ export function hostError(error: unknown) {
   if (error instanceof ApiError && error.code === "endpoint_provider_locked") return new Error(ds.providerLocked);
   return error;
 }
-// A list of limits, "a · b · c", that wraps between its items only.
-export function LimitItems({ text }: { text: string }) {
-  const items = text.split(" · ");
-  return items.map((item, index) => (
-    <span key={index}>
-      {index > 0 && " "}
-      <span className="whitespace-nowrap">{index < items.length - 1 ? `${item} ·` : item}</span>
-    </span>
-  ));
-}
-// A key's local limits, with the limits its provider last reported for the
-// models it served, so the operator can match them to the key's real tier.
-export function CredentialLimits({ credential, reported }: { credential: Credential; reported: ReportedLimit[] }) {
-  const shown = [...reported].sort((a, b) => (b.tokens ?? b.input_tokens ?? 0) - (a.tokens ?? a.input_tokens ?? 0)).slice(0, 3);
+
+// The filters of this page, which also live in the address bar: the admin
+// Overview links to ?filter=budget-used and ?filter=disabled-hosts.
+const urlDefaults = { filter: "all", q: "" };
+const filterKeys = ["all", "attention", "budget-used", "disabled-hosts"] as const;
+type FilterKey = (typeof filterKeys)[number];
+const filterLabels: Record<FilterKey, string> = {
+  all: u.filterAll,
+  attention: u.filterAttention,
+  "budget-used": u.filterBudgetUsed,
+  "disabled-hosts": u.filterDisabledHosts,
+};
+
+const healthLabels = {
+  healthy: u.healthHealthy,
+  failing: u.healthFailing,
+  idle: u.healthIdle,
+  budget: u.healthBudgetUsed,
+  disabled: u.healthDisabled,
+} as const;
+
+const plural = (one: string, many: string, n: number) =>
+  n === 1 ? one : many.replace("{count}", count(n));
+
+// An identifier in a cell: enough of it to match the raw value a request
+// detail prints, with the whole value in the tooltip.
+const shortId = (id: string) => (id.length > 16 ? `${id.slice(0, 13)}…` : id);
+
+// A name or label that may hold " · " segments: each segment stays whole and
+// the only break falls before a separator, so no token splits and no line
+// ends on a dot.
+function Segments({ text }: { text: string }) {
+  const parts = text.split(" · ");
   return (
-    <div className="rp-management-wrap tabular-nums">
-      <p>
-        <LimitItems
-          text={lm.local
-            .replace("{rpm}", count(credential.rpm))
-            .replace("{tpm}", compactTokens(credential.tpm))
-            .replace("{concurrency}", count(credential.max_concurrency))}
-        />
-      </p>
-      {shown.map((limit) => {
-        const line = (limit.input_tokens || limit.output_tokens ? lm.reportedSplit : lm.reported)
-          .replace("{model}", limit.model)
-          .replace("{rpm}", limit.requests ? count(limit.requests) : "—")
-          .replace("{tpm}", limit.tokens ? compactTokens(limit.tokens) : "—")
-          .replace("{input}", limit.input_tokens ? compactTokens(limit.input_tokens) : "—")
-          .replace("{output}", limit.output_tokens ? compactTokens(limit.output_tokens) : "—");
-        // Long model IDs ("gpt-6.1-terra-2026-10-14: …") would otherwise widen
-        // the table: the model and its colon wrap on their own, and the limits
-        // after them wrap between items only.
-        const labelEnd = line.startsWith(limit.model) ? limit.model.length + 1 : 0;
-        return (
-          <p key={limit.model} className="mt-1 text-xs text-default-500" title={lm.reportedTitle.replace("{date}", dateShort(limit.observed_at))}>
-            {labelEnd > 0 && <span className="break-all">{line.slice(0, labelEnd)}</span>}
-            {labelEnd > 0 && " "}
-            <LimitItems text={line.slice(labelEnd).trimStart()} />
-          </p>
-        );
-      })}
-      {reported.length > shown.length && (
-        <p className="mt-1 text-xs text-default-400">{lm.reportedMore.replace("{count}", count(reported.length - shown.length))}</p>
+    <>
+      {parts.map((part, index) => (
+        <span key={index}>
+          {index > 0 && (
+            <>
+              {" "}
+              <span className="rp-upstream-separator">{"· "}</span>
+            </>
+          )}
+          <span className="rp-upstream-segment">{part}</span>
+        </span>
+      ))}
+    </>
+  );
+}
+
+interface CredentialRow {
+  credential: Credential;
+  host?: Endpoint;
+  proxy?: Proxy;
+  health: CredentialHealth;
+}
+
+function HealthCell({
+  row,
+  onOpen,
+}: {
+  row: CredentialRow;
+  onOpen: (row: CredentialRow) => void;
+}) {
+  const { health, credential } = row;
+  const counts = health.touched
+    ? (health.failures ? u.healthFailed : u.healthSucceeded)
+        .replace("{ok}", count(health.touched - health.failures))
+        .replace("{failed}", count(health.failures))
+        .replace("{total}", count(health.touched))
+    : "";
+  const last = health.lastUsed
+    ? u.healthLastUsed.replace("{when}", relativeTime(health.lastUsed))
+    : "";
+  const detail =
+    health.kind === "disabled"
+      ? health.blocker === "host"
+        ? u.healthHostDisabled
+        : health.blocker === "proxy"
+          ? u.healthProxyDisabled
+          : u.healthKeyDisabled
+      : health.kind === "budget"
+        ? u.healthBudgetDetail
+        : health.kind === "idle"
+          ? u.healthNoTraffic
+          : health.kind === "failing"
+            ? u.healthLastError
+                .replace("{code}", health.lastError?.code ?? "")
+                .replace("{when}", relativeTime(health.lastError?.at ?? ""))
+            : counts;
+  const second =
+    health.kind === "failing"
+      ? counts
+      : health.kind === "healthy"
+        ? last
+        : counts || last;
+  const body = (
+    <>
+      <Status tone={health.tone} label={healthLabels[health.kind]} />
+      <p className="rp-upstream-health-detail">{detail}</p>
+      {second && <p className="rp-upstream-health-count">{second}</p>}
+    </>
+  );
+  return health.requests.length ? (
+    <button
+      type="button"
+      className="rp-upstream-health"
+      onClick={() => onOpen(row)}
+      aria-label={u.requestsTitle.replace("{name}", credential.name)}
+    >
+      {body}
+    </button>
+  ) : (
+    <div className="rp-upstream-health">{body}</div>
+  );
+}
+
+function BudgetCell({ credential }: { credential: Credential }) {
+  const spent = credential.spent_micros;
+  const spentLine = (
+    <p className="rp-upstream-budget-spent" title={moneyExact(spent)}>
+      {u.budgetSpent.replace("{amount}", money(spent))}
+    </p>
+  );
+  if (!credential.budget_micros)
+    return (
+      <div className="rp-upstream-budget">
+        <p className="rp-upstream-budget-left">{t.unlimited}</p>
+        {spentLine}
+      </div>
+    );
+  const left = localBudgetLeft(credential);
+  const used = Math.min(
+    1,
+    (credential.spent_micros + credential.held_micros) / credential.budget_micros,
+  );
+  const exhausted = left <= 0;
+  const low = !exhausted && left < credential.budget_micros * 0.1;
+  return (
+    <div className="rp-upstream-budget">
+      {exhausted && <Status tone="danger" label={u.budgetExhausted} />}
+      {low && <Status tone="warning" label={u.budgetLow} />}
+      {!exhausted && (
+        <p className="rp-upstream-budget-left">
+          {low
+            ? u.budgetLeft.replace("{amount}", money(left))
+            : money(left)}
+        </p>
+      )}
+      <span
+        className="rp-upstream-budget-bar"
+        data-tone={exhausted ? "danger" : low ? "warning" : "default"}
+        aria-hidden="true"
+      >
+        <span style={{ width: `${Math.round(used * 100)}%` }} />
+      </span>
+      {spentLine}
+    </div>
+  );
+}
+
+// A key's local limits, and one button that opens the limits its provider
+// last reported for the models it served. Empty reported limits add nothing.
+function LimitsCell({
+  credential,
+  reported,
+}: {
+  credential: Credential;
+  reported: ReportedLimit[];
+}) {
+  const shown = [...reported].sort(
+    (a, b) =>
+      (b.tokens ?? b.input_tokens ?? 0) - (a.tokens ?? a.input_tokens ?? 0),
+  );
+  return (
+    <div className="rp-upstream-limits">
+      <div className="rp-upstream-limit-line">
+        <span>
+          <b>{count(credential.rpm)}</b> RPM
+        </span>
+        <span>
+          <b>{compactTokens(credential.tpm)}</b> TPM
+        </span>
+        <span>
+          <b>{count(credential.max_concurrency)}</b> {u.concurrencyShort}
+        </span>
+      </div>
+      {shown.length > 0 && (
+        <InfoTip
+          label={u.reportedLimitsLabel.replace("{count}", count(shown.length))}
+          title={u.reportedLimitsTitle}
+        >
+          <ul className="rp-upstream-reported-list">
+            {shown.map((limit) => (
+              <li key={limit.model}>
+                <span className="rp-upstream-limit-model">{limit.model}</span>
+                <span>
+                  <b>{limit.requests ? count(limit.requests) : "—"}</b> RPM
+                </span>
+                {limit.input_tokens || limit.output_tokens ? (
+                  <>
+                    <span>
+                      <b>
+                        {limit.input_tokens
+                          ? compactTokens(limit.input_tokens)
+                          : "—"}
+                      </b>{" "}
+                      in TPM
+                    </span>
+                    <span>
+                      <b>
+                        {limit.output_tokens
+                          ? compactTokens(limit.output_tokens)
+                          : "—"}
+                      </b>{" "}
+                      out TPM
+                    </span>
+                  </>
+                ) : (
+                  <span>
+                    <b>{limit.tokens ? compactTokens(limit.tokens) : "—"}</b> TPM
+                  </span>
+                )}
+                <span className="rp-upstream-limit-observed">
+                  {dateShort(limit.observed_at)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p>{lm.reportedTitle.replace("{date}", dateShort(shown[0].observed_at))}</p>
+        </InfoTip>
       )}
     </div>
   );
 }
 
+// The requests behind a health cell: what this key did in the loaded window.
+function CredentialRequestsDialog({
+  row,
+  onClose,
+}: {
+  row: CredentialRow;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      isOpen
+      onClose={onClose}
+      size="2xl"
+      title={u.requestsTitle.replace("{name}", row.credential.name)}
+      description={u.requestsScope}
+      className="rp-upstream-dialog"
+      footer={
+        <Button variant="light" onPress={onClose}>
+          {t.close}
+        </Button>
+      }
+    >
+      {row.health.requests.length ? (
+        <div className="rp-upstream-request-list">
+          <div className="rp-upstream-request-row rp-upstream-request-head">
+            <span>{t.model}</span>
+            <span>{t.status}</span>
+            <span>{u.outcome}</span>
+            <span>{t.errorCode}</span>
+            <span>{t.date}</span>
+          </div>
+          {row.health.requests.map((request) => (
+            <div className="rp-upstream-request-row" key={`${request.id}-${request.outcome}`}>
+              <span className="rp-upstream-request-model">{request.model}</span>
+              <span>
+                <Status {...requestStatus({ status: request.status } as RequestLog)} />
+              </span>
+              <span>
+                {request.outcome === "served"
+                  ? u.outcomeServed
+                  : request.outcome === "failed"
+                    ? u.outcomeFailed
+                    : u.outcomeRerouted}
+              </span>
+              <span className="rp-upstream-request-code">
+                {request.error_code || t.emptyValue}
+              </span>
+              <span className="rp-upstream-request-time">
+                {dateShort(request.created_at)}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-default-500">{u.requestsEmpty}</p>
+      )}
+    </Dialog>
+  );
+}
+
+// A destructive confirmation that names the resource and states the impact.
+// Confirm (shared) prints one paragraph; this page needs the impact list.
+function DisableDialog({
+  title,
+  body,
+  action,
+  impact,
+  onConfirm,
+  onClose,
+}: {
+  title: string;
+  body: string;
+  action: string;
+  impact: React.ReactNode;
+  onConfirm: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const mounted = useRef(true);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  // A destructive confirmation opens on its safe action, not on the dialog.
+  useEffect(() => {
+    cancelRef.current?.focus();
+  }, []);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+  return (
+    <Dialog
+      isOpen
+      onClose={onClose}
+      title={title}
+      size="md"
+      className="rp-modal max-h-[85dvh]"
+      classNames={{ backdrop: "bg-[#080d16]/55" }}
+      footer={
+        <>
+          <Button ref={cancelRef} variant="light" onPress={onClose}>
+            {t.cancel}
+          </Button>
+          <BusyButton
+            color="danger"
+            busy={busy}
+            onPress={async () => {
+              if (busy) return;
+              setBusy(true);
+              setError("");
+              try {
+                await onConfirm();
+                if (mounted.current) onClose();
+              } catch (e) {
+                if (mounted.current) setError(errorMessage(e));
+                else addToast({ title: errorMessage(e), color: "danger" });
+              } finally {
+                if (mounted.current) setBusy(false);
+              }
+            }}
+          >
+            {action}
+          </BusyButton>
+        </>
+      }
+    >
+      <p className="text-sm leading-6 text-default-600">{body}</p>
+      {impact}
+      {error && <ErrorBox message={error} />}
+    </Dialog>
+  );
+}
+
 export function Upstreams() {
   const { state, refresh } = useConsole();
+  const [filters, setFilters] = useUrlState(urlDefaults);
   const [form, setForm] = useState<FormConfig | null>(null);
   const [credentialDialog, setCredentialDialog] = useState<{
     credential?: Credential;
   } | null>(null);
   const [disable, setDisable] = useState<{
-    name: string;
+    title: string;
+    body: string;
+    action: string;
+    impact: React.ReactNode;
     run: () => Promise<void>;
   } | null>(null);
+  const [requestsDialog, setRequestsDialog] = useState<CredentialRow | null>(
+    null,
+  );
   const [busy, setBusy] = useState("");
   const [backupDialog, setBackupDialog] = useState<{
     backup?: BackupRoute;
@@ -137,6 +489,7 @@ export function Upstreams() {
   const credentials = (state.credentials ?? []).filter(
     (credential) => !backupEndpointIDs.has(credential.endpoint_id),
   );
+  const proxies = state.proxies ?? [];
   const [balances, setBalances] = useState<Record<string, BackupBalance>>({});
   const [loadedSignature, setLoadedSignature] = useState("");
   const [refreshingBalances, setRefreshingBalances] = useState(false);
@@ -227,6 +580,79 @@ export function Upstreams() {
       !state.models.some((model) => model.enabled && routable(model, endpoint))
     );
   });
+
+  // Health comes from the loaded requests, once for the whole page.
+  const rows = useMemo<CredentialRow[]>(() => {
+    const index = credentialRequestsById(state.requests ?? []);
+    return credentials.map((credential) => {
+      const host = endpoints.find((item) => item.id === credential.endpoint_id);
+      const proxy = proxies.find((item) => item.id === credential.proxy_id);
+      return {
+        credential,
+        host,
+        proxy,
+        health: credentialHealth({
+          credential,
+          host,
+          proxy,
+          requests: index.get(credential.id) ?? [],
+        }),
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.requests, state.credentials, state.endpoints, state.proxies]);
+
+  const filter = (filterKeys as readonly string[]).includes(filters.filter)
+    ? (filters.filter as FilterKey)
+    : "all";
+  const query = filters.q.trim().toLowerCase();
+  const matchesQuery = useCallback(
+    (row: CredentialRow) =>
+      !query ||
+      row.credential.name.toLowerCase().includes(query) ||
+      (row.host?.name ?? "").toLowerCase().includes(query) ||
+      row.credential.quota_group.toLowerCase().includes(query) ||
+      (row.proxy?.name ?? "").toLowerCase().includes(query) ||
+      row.credential.masked_key.toLowerCase().includes(query),
+    [query],
+  );
+  const matchesFilter = useCallback(
+    (row: CredentialRow) => {
+      if (filter === "attention") return row.health.needsAttention;
+      if (filter === "budget-used") return row.health.kind === "budget";
+      if (filter === "disabled-hosts") return !!row.host && !row.host.enabled;
+      return true;
+    },
+    [filter],
+  );
+  const searched = rows.filter(matchesQuery);
+  const visibleRows = searched.filter(matchesFilter);
+  const hostMatchesQuery = useCallback(
+    (endpoint: Endpoint) =>
+      !query ||
+      endpoint.name.toLowerCase().includes(query) ||
+      endpoint.base_url.toLowerCase().includes(query) ||
+      endpoint.provider.toLowerCase().includes(query),
+    [query],
+  );
+  const hostMatchesFilter = useCallback(
+    (endpoint: Endpoint) => {
+      const own = rows.filter((row) => row.host?.id === endpoint.id);
+      if (filter === "attention")
+        return !endpoint.enabled || own.some((row) => row.health.needsAttention);
+      if (filter === "budget-used")
+        return own.some((row) => row.health.kind === "budget");
+      if (filter === "disabled-hosts") return !endpoint.enabled;
+      return true;
+    },
+    [filter, rows],
+  );
+  const searchedHosts = endpoints.filter(hostMatchesQuery);
+  const visibleHosts = searchedHosts.filter(hostMatchesFilter);
+  const attention = rows.filter((row) => row.health.needsAttention).length;
+  const enabledHosts = endpoints.filter((endpoint) => endpoint.enabled).length;
+  const enabledCredentials = credentials.filter((credential) => credential.enabled).length;
+
   async function save(path: string, body: unknown) {
     await api(`/api/admin/${path}`, body);
     await refresh();
@@ -238,7 +664,22 @@ export function Upstreams() {
     const run = () =>
       save("backups", { vendor: route.vendor, enabled: !enabled, proxy_id: route.credential?.proxy_id ?? "" });
     if (enabled) {
-      setDisable({ name: route.name, run });
+      const other = backups.find((item) => item.vendor !== route.vendor);
+      setDisable({
+        title: u.disableBackupTitle.replace("{name}", route.name),
+        body: u.disableBackupBody,
+        action: u.disableBackupAction,
+        impact: (
+          <ul className="rp-upstream-impact">
+            <li>
+              {other
+                ? u.disableBackupOther.replace("{name}", other.name)
+                : u.disableBackupNoOther}
+            </li>
+          </ul>
+        ),
+        run,
+      });
       return;
     }
     setBusy(route.endpoint.id);
@@ -259,7 +700,8 @@ export function Upstreams() {
       title: endpoint ? t.editHost : t.addHost,
       // An Add dialog names the action; an Edit dialog says "Save changes".
       submitLabel: endpoint ? t.save : t.addHost,
-      description: t.apiHostHelp,
+      // An Edit dialog never repeats the instructions for choosing a provider.
+      description: endpoint ? u.editHostIntro : t.apiHostHelp,
       fields: [
         { key: "name", label: t.name, required: true },
         {
@@ -338,7 +780,93 @@ export function Upstreams() {
   function credentialForm(credential?: Credential) {
     setCredentialDialog({ credential });
   }
-  async function toggle(kind: string, row: Endpoint | Credential) {
+  // The models an endpoint may serve, and the ones nothing else can serve.
+  function modelsOnlyOn(endpoint: Endpoint): Model[] {
+    const others = endpoints.filter(
+      (item) => item.id !== endpoint.id && item.enabled,
+    );
+    return (state.models ?? []).filter(
+      (model) =>
+        model.enabled &&
+        routable(model, endpoint) &&
+        !others.some((other) => routable(model, other)),
+    );
+  }
+  function hostImpact(endpoint: Endpoint) {
+    const own = credentials.filter(
+      (credential) => credential.endpoint_id === endpoint.id,
+    );
+    const only = modelsOnlyOn(endpoint);
+    const backup = backups[0];
+    return (
+      <ul className="rp-upstream-impact">
+        {own.length > 0 && (
+          <li>
+            {plural(u.disableCredentialsStopOne, u.disableCredentialsStop, own.length)}{" "}
+            <span className="rp-upstream-impact-names">
+              {own
+                .slice(0, 3)
+                .map((credential) => credential.name)
+                .join(", ")}
+              {own.length > 3 &&
+                ` ${u.disableAndMore.replace("{count}", count(own.length - 3))}`}
+            </span>
+          </li>
+        )}
+        <li>
+          {only.length === 0
+            ? u.disableNoModelsOnly
+            : plural(u.disableModelsOnlyOne, u.disableModelsOnly, only.length)}
+        </li>
+        {only.length > 0 && (
+          <li>
+            {backup
+              ? u.disableBackupCovers.replace("{name}", backup.name)
+              : u.disableNoBackup}
+          </li>
+        )}
+        {only.length > 0 && <li>{u.disableResponsesNote}</li>}
+      </ul>
+    );
+  }
+  function credentialImpact(row: CredentialRow) {
+    const host = row.host;
+    const served = (state.models ?? []).filter(
+      (model) => model.enabled && !!host && routable(model, host),
+    );
+    const others = credentials.filter((other) => {
+      if (other.id === row.credential.id || !other.enabled) return false;
+      const otherHost = endpoints.find((item) => item.id === other.endpoint_id);
+      return (
+        !!otherHost?.enabled &&
+        served.some((model) => routable(model, otherHost))
+      );
+    });
+    return (
+      <ul className="rp-upstream-impact">
+        <li>
+          {(served.length === 0
+            ? u.disableCredentialServesNone
+            : plural(
+                u.disableCredentialServesOne,
+                u.disableCredentialServes,
+                served.length,
+              )
+          ).replace("{host}", host?.name ?? row.credential.endpoint_id)}
+        </li>
+        <li>
+          {others.length === 0
+            ? u.disableCredentialNoOthers
+            : plural(
+                u.disableCredentialOthersOne,
+                u.disableCredentialOthers,
+                others.length,
+              )}
+        </li>
+      </ul>
+    );
+  }
+  async function toggle(kind: "endpoints" | "credentials", row: Endpoint | Credential) {
     const run = async () => {
       try {
         await save(kind, Object.fromEntries(Object.entries({ ...row, enabled: !row.enabled }).filter(([key]) => key !== "official")));
@@ -347,7 +875,25 @@ export function Upstreams() {
       }
     };
     if (row.enabled) {
-      setDisable({ name: row.name, run });
+      if (kind === "endpoints") {
+        const endpoint = row as Endpoint;
+        setDisable({
+          title: u.disableHostTitle.replace("{name}", endpoint.name),
+          body: u.disableHostBody,
+          action: u.disableHostAction,
+          impact: hostImpact(endpoint),
+          run,
+        });
+      } else {
+        const entry = rows.find((item) => item.credential.id === row.id);
+        setDisable({
+          title: u.disableCredentialTitle.replace("{name}", row.name),
+          body: u.disableCredentialBody,
+          action: u.disableCredentialAction,
+          impact: entry ? credentialImpact(entry) : null,
+          run,
+        });
+      }
       return;
     }
     setBusy(row.id);
@@ -359,32 +905,182 @@ export function Upstreams() {
       setBusy("");
     }
   }
+
+  const credentialActions = (row: CredentialRow) => (
+    <div className="rp-upstream-actions">
+      <IconButton
+        label={`${t.edit} ${row.credential.name}`}
+        onPress={() => credentialForm(row.credential)}
+      >
+        <Edit3 size={16} />
+      </IconButton>
+      <IconButton
+        label={`${row.credential.enabled ? t.disable : t.enable} ${row.credential.name}`}
+        busy={busy === row.credential.id}
+        onPress={() => void toggle("credentials", row.credential)}
+      >
+        <Power size={16} />
+      </IconButton>
+    </div>
+  );
+  const hostActions = (endpoint: Endpoint) => (
+    <div className="rp-upstream-actions">
+      <IconButton
+        label={`${t.edit} ${endpoint.name}`}
+        onPress={() => hostForm(endpoint)}
+      >
+        <Edit3 size={16} />
+      </IconButton>
+      <IconButton
+        label={`${endpoint.enabled ? t.disable : t.enable} ${endpoint.name}`}
+        busy={busy === endpoint.id}
+        onPress={() => void toggle("endpoints", endpoint)}
+      >
+        <Power size={16} />
+      </IconButton>
+    </div>
+  );
+  const backupActions = (route: BackupRoute) => (
+    <div className="rp-upstream-actions">
+      <IconButton
+        label={`${t.edit} ${route.name}`}
+        onPress={() => setBackupDialog({ backup: route })}
+      >
+        <Edit3 size={16} />
+      </IconButton>
+      <IconButton
+        label={`${route.credential?.enabled && route.endpoint.enabled ? t.disable : t.enable} ${route.name}`}
+        busy={busy === route.endpoint.id}
+        onPress={() => void toggleBackup(route)}
+      >
+        <Power size={16} />
+      </IconButton>
+    </div>
+  );
+
+  const credentialCells = (row: CredentialRow) => {
+    const { credential, host, proxy } = row;
+    return [
+      <div key="name" className="rp-upstream-name">
+        <p className="rp-upstream-name-text">
+          <Truncated text={credential.name} />
+        </p>
+        <div className="rp-upstream-chips">
+          {credential.quota_group ? (
+            <span className="rp-upstream-chip" title={credential.quota_group}>
+              <b>{u.groupChip}</b>
+              <span>{credential.quota_group}</span>
+            </span>
+          ) : (
+            <span className="rp-upstream-chip rp-upstream-chip-empty">
+              {t.emptyValue}
+            </span>
+          )}
+          <span className="rp-upstream-chip" title={proxy?.name ?? t.direct}>
+            <b>{u.egressChip}</b>
+            <span>{proxy?.name ?? t.direct}</span>
+          </span>
+        </div>
+        <p className="rp-upstream-id" title={credential.id}>
+          {shortId(credential.id)}
+        </p>
+      </div>,
+      <div key="host" className="rp-upstream-host">
+        <p className="rp-upstream-name-text">
+          <Truncated text={host?.name ?? credential.endpoint_id} />
+        </p>
+        <code className="rp-upstream-secret">{credential.masked_key}</code>
+        {host && !host.enabled && (
+          <span className="rp-upstream-chip rp-upstream-chip-warn">
+            {u.hostDisabledChip}
+          </span>
+        )}
+        {proxy && !proxy.enabled && (
+          <span className="rp-upstream-chip rp-upstream-chip-warn">
+            {u.proxyDisabledChip}
+          </span>
+        )}
+      </div>,
+      <HealthCell key="health" row={row} onOpen={setRequestsDialog} />,
+      <BudgetCell key="budget" credential={credential} />,
+      ...(deepSeekCredentials.length
+        ? [
+            deepSeekEndpointIDs.has(credential.endpoint_id) ? (
+              <UpstreamBalanceCell
+                key="balance"
+                balance={upstreamBalances[credential.id]}
+                loading={upstreamLoading && !upstreamBalances[credential.id]}
+              />
+            ) : (
+              <span key="balance" className="text-default-400">
+                {im.notApplicable}
+              </span>
+            ),
+          ]
+        : []),
+      <LimitsCell
+        key="limits"
+        credential={credential}
+        reported={state.reported_limits?.[credential.id] ?? []}
+      />,
+      <span key="priority" className="rp-upstream-priority tabular-nums">
+        {count(credential.priority)}
+      </span>,
+      <Status key="enabled" {...resourceStatus(credential.enabled)} />,
+      <div key="actions">{credentialActions(row)}</div>,
+    ];
+  };
+
   return (
     <>
       <PageHeader
         title={t.upstreams}
         description={t.upstreamsDescription}
         action={
-          <div className="rp-management-actions">
-            <Button variant="bordered" startContent={<Plus size={15} />} onPress={() => hostForm()}>{t.addHost}</Button>
-            <Button color="primary" startContent={<Plus size={15} />} onPress={() => credentialForm()}>{t.addCredential}</Button>
+          <div className="rp-management-actions rp-upstream-header-actions">
+            <Button variant="bordered" startContent={<Plus size={15} />} onPress={() => hostForm()}>
+              {t.addHost}
+            </Button>
+            <Button color="primary" startContent={<Plus size={15} />} onPress={() => credentialForm()}>
+              {t.addCredential}
+            </Button>
           </div>
         }
       />
-      <div className="rp-console-resource-summary">
-        {[
-          { label: c.hostCount, value: endpoints.length },
-          { label: c.credentialCount, value: credentials.length },
-          { label: c.proxyCount, value: state.proxies?.length ?? 0 },
-        ].map((resource) => (
-          <div key={resource.label}>
-            <span>{resource.label}</span>
-            <strong>
-              {count(resource.value)} <small>{c.resourceCount}</small>
-            </strong>
-          </div>
-        ))}
-      </div>
+      {/* One line of counts, each linking to its section. */}
+      <p className="rp-upstream-summary">
+        <a href="#rp-upstream-credentials">
+          {plural(u.credentialCountOne, u.credentialCount, credentials.length)}
+        </a>
+        <span>
+          {u.enabledOf
+            .replace("{enabled}", count(enabledCredentials))
+            .replace("{total}", count(credentials.length))}
+        </span>
+        <a href="#rp-upstream-hosts">
+          {plural(u.hostCountOne, u.hostCount, endpoints.length)}
+        </a>
+        <span>
+          {u.enabledOf
+            .replace("{enabled}", count(enabledHosts))
+            .replace("{total}", count(endpoints.length))}
+        </span>
+        <a href="#rp-upstream-backups">
+          {plural(u.backupCountOne, u.backupCount, backups.length)}
+        </a>
+        {attention > 0 && (
+          <button
+            type="button"
+            className="rp-upstream-summary-attention"
+            aria-pressed={filter === "attention"}
+            onClick={() =>
+              setFilters({ filter: filter === "attention" ? "all" : "attention" })
+            }
+          >
+            {plural(u.attentionOne, u.attention, attention)}
+          </button>
+        )}
+      </p>
       {needsModels && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-[3px] border border-default-200 p-5">
           <div>
@@ -398,237 +1094,440 @@ export function Upstreams() {
           </Button>
         </div>
       )}
-      <div className="rp-management-section-heading"><h2>{t.hosts}<span>{count(endpoints.length)}</span></h2></div>
-      <DataTable
-        caption={t.hosts}
-        columns={[t.name, t.provider, t.baseURL, t.status, t.actions]}
-        rows={endpoints.map((endpoint) => [
-          endpoint.name,
-          <div key="provider">
-            <VendorCell provider={endpoint.provider} detail={isDeepSeekEndpoint(endpoint) ? ds.hostFormats : undefined} />
-            {isLegacyDeepSeekHost(endpoint) && (
-              <div className="mt-2">
-                <Chip radius="sm" size="sm" variant="flat" color="warning">
-                  {ds.legacyHost}
-                </Chip>
-              </div>
-            )}
-          </div>,
-          <code key="url" className="text-xs">
-            {isDeepSeekEndpoint(endpoint) ? (
-              <>
-                {deepSeekAddresses.openai}
-                <br />
-                {deepSeekAddresses.anthropic}
-              </>
-            ) : (
-              endpoint.base_url
-            )}
-          </code>,
-          <Status key="enabled" {...resourceStatus(endpoint.enabled)} />,
-          <div key="actions" className="flex">
-            <IconButton label={t.edit} onPress={() => hostForm(endpoint)}>
-              <Edit3 size={16} />
-            </IconButton>
-            <IconButton
-              label={endpoint.enabled ? t.disable : t.enable}
-              busy={busy === endpoint.id}
-              onPress={() => void toggle("endpoints", endpoint)}
-            >
-              <Power size={16} />
-            </IconButton>
-          </div>,
-        ])}
-        empty={
-          <Empty
-            title={t.noHosts}
-            body={t.noHostsBody}
-            action={
-              <Button color="primary" onPress={() => hostForm()}>
-                {t.addHost}
-              </Button>
-            }
-          />
+      <div className="rp-upstream-toolbar">
+      <ListToolbar
+        summary={
+          <>
+            <span>
+              {u.showingCredentials
+                .replace("{shown}", count(visibleRows.length))
+                .replace("{total}", count(rows.length))}
+            </span>
+            <span>
+              {u.showingHosts
+                .replace("{shown}", count(visibleHosts.length))
+                .replace("{total}", count(endpoints.length))}
+            </span>
+          </>
         }
-      />
-      <div className="rp-management-section-heading rp-management-section-spaced">
-        <h2>{t.credentials}<span>{count(credentials.length)}</span></h2>
-        <div className="flex">
-          {deepSeekCredentials.length > 0 && (
-            <IconButton label={ds.balanceRefresh} busy={refreshingUpstream} onPress={() => void refreshUpstreamBalances()}>
-              <RefreshCw size={16} />
-            </IconButton>
-          )}
-          <IconButton label={t.addCredential} onPress={() => credentialForm()}>
-            <Plus size={18} />
-          </IconButton>
-        </div>
+      >
+        <FilterTabs
+          label={u.filterLabel}
+          value={filter}
+          onChange={(key) => setFilters({ filter: key })}
+          options={filterKeys.map((key) => ({
+            key,
+            label: filterLabels[key],
+            // Every tab counts credentials, except the one that names hosts.
+            count:
+              key === "all"
+                ? searched.length
+                : key === "attention"
+                  ? searched.filter((row) => row.health.needsAttention).length
+                  : key === "budget-used"
+                    ? searched.filter((row) => row.health.kind === "budget").length
+                    : searchedHosts.filter((endpoint) => !endpoint.enabled).length,
+          }))}
+        />
+        <SearchInput
+          value={filters.q}
+          onChange={(value) => setFilters({ q: value })}
+          label={u.searchLabel}
+          placeholder={u.searchPlaceholder}
+          className="rp-upstream-search"
+        />
+      </ListToolbar>
       </div>
-      <DataTable
-        caption={t.credentials}
-        dense
-        columns={[
-          t.name,
-          t.endpoint,
-          t.key,
-          t.budgetAvailable,
-          ...(deepSeekCredentials.length ? [ds.balanceLabel] : []),
-          lm.limits,
-          t.proxy,
-          t.status,
-          t.actions,
-        ]}
-        // Text columns wrap, so the table fits beside a provider balance.
-        rows={credentials.map((credential) => [
-          <div key="name" className="rp-management-wrap">
-            <p>{credential.name}</p>
-            <p className="mt-1 text-xs text-default-500">
-              {credential.quota_group || t.emptyValue}
-            </p>
-          </div>,
-          <div key="endpoint" className="rp-management-wrap">
-            <p>
-              {state.endpoints?.find((e) => e.id === credential.endpoint_id)
-                ?.name || credential.endpoint_id}
-            </p>
-            {credential.workspace_id && (
-              <p className="mt-1 max-w-48 break-all font-mono text-xs text-default-500">
-                {credential.workspace_id}
-              </p>
+
+      <section id="rp-upstream-credentials" className="rp-upstream-section">
+        <div className="rp-management-section-heading rp-upstream-section-heading">
+          <h2>
+            {t.credentials}
+            <span>{count(visibleRows.length)}</span>
+          </h2>
+          <div className="rp-upstream-heading-tools">
+            <InfoTip label={u.healthTipTitle} title={u.healthTipTitle}>
+              <p>{u.healthTip}</p>
+            </InfoTip>
+            <InfoTip label={u.budgetTipTitle} title={u.budgetTipTitle}>
+              <p>{u.budgetTip}</p>
+            </InfoTip>
+            <InfoTip label={u.quotaTipTitle} title={u.quotaTipTitle}>
+              <p>{u.quotaTip}</p>
+            </InfoTip>
+            <InfoTip label={u.limitsTipTitle} title={u.limitsTipTitle}>
+              <p>{u.limitsTip}</p>
+            </InfoTip>
+            {deepSeekCredentials.length > 0 && (
+              <IconButton
+                label={ds.balanceRefresh}
+                busy={refreshingUpstream}
+                onPress={() => void refreshUpstreamBalances()}
+              >
+                <RefreshCw size={16} />
+              </IconButton>
             )}
-          </div>,
-          <code key="secret" className="text-xs">
-            {credential.masked_key}
-          </code>,
-          <div key="budget" className="tabular-nums">
-            <p>
-              {credential.budget_micros
-                ? money(
-                    Math.max(
-                      0,
-                      credential.budget_micros -
-                        credential.spent_micros -
-                        credential.held_micros,
-                    ),
-                  )
-                : t.unlimited}
-            </p>
-            <p className="mt-1 text-xs text-default-500">
-              {t.spent}: {moneyExact(credential.spent_micros)}
-            </p>
-          </div>,
-          ...(deepSeekCredentials.length
-            ? [
-                deepSeekEndpointIDs.has(credential.endpoint_id) ? (
-                  <UpstreamBalanceCell
-                    key="balance"
-                    balance={upstreamBalances[credential.id]}
-                    loading={upstreamLoading && !upstreamBalances[credential.id]}
-                  />
-                ) : (
-                  <span key="balance" className="text-default-400">{im.notApplicable}</span>
-                ),
-              ]
-            : []),
-          <CredentialLimits key="limits" credential={credential} reported={state.reported_limits?.[credential.id] ?? []} />,
-          <p key="proxy" className="rp-management-wrap">
-            {state.proxies?.find((p) => p.id === credential.proxy_id)?.name || t.direct}
-          </p>,
-          <Status key="enabled" {...resourceStatus(credential.enabled)} />,
-          <div key="actions" className="flex">
-            <IconButton
-              label={t.edit}
-              onPress={() => credentialForm(credential)}
-            >
-              <Edit3 size={16} />
-            </IconButton>
-            <IconButton
-              label={credential.enabled ? t.disable : t.enable}
-              busy={busy === credential.id}
-              onPress={() => void toggle("credentials", credential)}
-            >
-              <Power size={16} />
-            </IconButton>
-          </div>,
-        ])}
-        empty={
-          <Empty
-            title={t.noCredentials}
-            body={t.noCredentialsBody}
-            action={
-              <Button variant="flat" onPress={() => credentialForm()}>
-                {t.addCredential}
-              </Button>
-            }
-          />
-        }
-      />
-      <div className="rp-management-section-heading rp-management-section-spaced">
-        <h2>{b.section}<span>{count(backups.length)}</span></h2>
-        <div className="flex">
-          {backups.length > 0 && (
-            <IconButton label={b.refreshBalances} busy={refreshingBalances} onPress={() => void refreshBalances()}>
-              <RefreshCw size={16} />
-            </IconButton>
-          )}
-          {backups.length < 2 && (
-            <IconButton label={b.add} onPress={() => setBackupDialog({})}>
+            <IconButton label={t.addCredential} onPress={() => credentialForm()}>
               <Plus size={18} />
             </IconButton>
-          )}
+          </div>
         </div>
-      </div>
-      <p className="mb-4 max-w-3xl text-xs leading-6 text-default-500">{b.sectionHelp}</p>
-      <DataTable
-        caption={b.section}
-        columns={[t.provider, t.key, b.balance, b.order, t.rpm, t.proxy, t.status, t.actions]}
-        rows={backups.map((route, index) => [
-          <span key="vendor" className="font-medium">{route.name}</span>,
-          <code key="secret" className="text-xs">
-            {route.credential?.masked_key || t.emptyValue}
-          </code>,
-          <BackupBalanceCell key="balance" balance={balances[route.vendor]} loading={balancesLoading && !balances[route.vendor]} />,
-          <span key="order" className="tabular-nums">{index + 1}</span>,
-          count(route.credential?.rpm ?? 0),
-          state.proxies?.find((p) => p.id === route.credential?.proxy_id)?.name || t.direct,
-          <Status key="enabled" {...resourceStatus(!!route.credential?.enabled && route.endpoint.enabled)} />,
-          <div key="actions" className="flex">
-            <IconButton label={t.edit} onPress={() => setBackupDialog({ backup: route })}>
-              <Edit3 size={16} />
+        <div
+          className={`rp-upstream-table${
+            deepSeekCredentials.length ? " rp-upstream-table-balance" : ""
+          }`}
+        >
+        <DataTable
+          caption={t.credentials}
+          dense
+          resetKey={`${filter}:${filters.q}`}
+          columns={[
+            t.name,
+            t.endpoint,
+            u.healthColumn,
+            u.localBudget,
+            ...(deepSeekCredentials.length ? [ds.balanceLabel] : []),
+            lm.limits,
+            { key: "priority", label: t.priority, align: "right" },
+            t.status,
+            { key: "actions", label: t.actions, className: "rp-upstream-actions-cell" },
+          ]}
+          rows={visibleRows.map(credentialCells)}
+          mobileCard={(_row, index) => {
+            const row = visibleRows[index];
+            const { credential, host, proxy } = row;
+            return (
+              <div className="rp-upstream-card">
+                <div className="rp-upstream-card-head">
+                  <p className="rp-upstream-card-title">
+                    <Segments text={credential.name} />
+                  </p>
+                  {credentialActions(row)}
+                </div>
+                <p className="rp-upstream-card-meta">
+                  <Segments text={host?.name ?? credential.endpoint_id} />
+                  {" · "}
+                  <code>{credential.masked_key}</code>
+                </p>
+                <div className="rp-upstream-chips">
+                  {credential.quota_group ? (
+                    <span className="rp-upstream-chip" title={credential.quota_group}>
+                      <b>{u.groupChip}</b>
+                      <span>{credential.quota_group}</span>
+                    </span>
+                  ) : (
+                    <span className="rp-upstream-chip rp-upstream-chip-empty">
+                      {t.emptyValue}
+                    </span>
+                  )}
+                  <span className="rp-upstream-chip" title={proxy?.name ?? t.direct}>
+                    <b>{u.egressChip}</b>
+                    <span>{proxy?.name ?? t.direct}</span>
+                  </span>
+                  {host && !host.enabled && (
+                    <span className="rp-upstream-chip rp-upstream-chip-warn">
+                      {u.hostDisabledChip}
+                    </span>
+                  )}
+                  {proxy && !proxy.enabled && (
+                    <span className="rp-upstream-chip rp-upstream-chip-warn">
+                      {u.proxyDisabledChip}
+                    </span>
+                  )}
+                </div>
+                <div className="rp-upstream-limit-line">
+                  <span>
+                    <b>{count(credential.rpm)}</b> RPM
+                  </span>
+                  <span>
+                    <b>{compactTokens(credential.tpm)}</b> TPM
+                  </span>
+                  <span>
+                    <b>{count(credential.max_concurrency)}</b> {u.concurrencyShort}
+                  </span>
+                  <span>
+                    {t.priority} <b>{count(credential.priority)}</b>
+                  </span>
+                </div>
+                <div className="rp-upstream-card-foot">
+                  <HealthCell row={row} onOpen={setRequestsDialog} />
+                  <BudgetCell credential={credential} />
+                </div>
+              </div>
+            );
+          }}
+          footer={u.credentialsScope}
+          empty={
+            <Empty
+              title={rows.length ? u.noMatches : t.noCredentials}
+              body={rows.length ? u.noMatchesBody : t.noCredentialsBody}
+              action={
+                rows.length ? (
+                  <Button
+                    variant="bordered"
+                    onPress={() => setFilters({ filter: "all", q: "" })}
+                  >
+                    {u.clearFilters}
+                  </Button>
+                ) : (
+                  <Button color="primary" onPress={() => credentialForm()}>
+                    {t.addCredential}
+                  </Button>
+                )
+              }
+            />
+          }
+        />
+        </div>
+      </section>
+
+      <section id="rp-upstream-hosts" className="rp-upstream-section">
+        <div className="rp-management-section-heading rp-upstream-section-heading">
+          <h2>
+            {t.hosts}
+            <span>{count(visibleHosts.length)}</span>
+          </h2>
+          <div className="rp-upstream-heading-tools">
+            <IconButton label={t.addHost} onPress={() => hostForm()}>
+              <Plus size={18} />
             </IconButton>
-            <IconButton
-              label={route.credential?.enabled && route.endpoint.enabled ? t.disable : t.enable}
-              busy={busy === route.endpoint.id}
-              onPress={() => void toggleBackup(route)}
-            >
-              <Power size={16} />
-            </IconButton>
-          </div>,
-        ])}
-        empty={
-          <Empty
-            title={b.emptyTitle}
-            body={b.emptyBody}
-            action={
-              <Button variant="flat" onPress={() => setBackupDialog({})}>
-                {b.add}
-              </Button>
-            }
+          </div>
+        </div>
+        <div className="rp-upstream-table">
+        <DataTable
+          caption={t.hosts}
+          resetKey={`${filter}:${filters.q}`}
+          columns={[
+            t.name,
+            t.provider,
+            u.auth,
+            t.status,
+            { key: "credentials", label: u.credentialsColumn, align: "right" },
+            { key: "actions", label: t.actions, className: "rp-upstream-actions-cell" },
+          ]}
+          rows={visibleHosts.map((endpoint) => {
+            const own = credentials.filter(
+              (credential) => credential.endpoint_id === endpoint.id,
+            );
+            return [
+              <div key="name" className="rp-upstream-host-name">
+                <p className="rp-upstream-name-text">
+                  <Truncated text={endpoint.name} />
+                </p>
+                {isDeepSeekEndpoint(endpoint) ? (
+                  <div className="rp-upstream-urls">
+                    <p>
+                      <span>{u.urlOpenAIFormat}</span>
+                      <code>{deepSeekAddresses.openai}</code>
+                    </p>
+                    <p>
+                      <span>{u.urlAnthropicFormat}</span>
+                      <code>{deepSeekAddresses.anthropic}</code>
+                    </p>
+                  </div>
+                ) : (
+                  <code className="rp-upstream-url">{endpoint.base_url}</code>
+                )}
+              </div>,
+              <div key="provider">
+                <VendorCell
+                  provider={endpoint.provider}
+                  detail={isDeepSeekEndpoint(endpoint) ? ds.hostFormats : undefined}
+                />
+                {isLegacyDeepSeekHost(endpoint) && (
+                  <div className="mt-2">
+                    <Chip radius="sm" size="sm" variant="flat" color="warning">
+                      {ds.legacyHost}
+                    </Chip>
+                  </div>
+                )}
+              </div>,
+              <span key="auth">
+                {endpoint.auth_mode === "x-api-key" ? t.apiKeyHeader : t.bearer}
+              </span>,
+              <Status key="enabled" {...resourceStatus(endpoint.enabled)} />,
+              <span key="credentials" className="rp-upstream-count tabular-nums">
+                {count(own.length)}
+                {own.some((credential) => !credential.enabled) && (
+                  <small>
+                    {u.enabledOf
+                      .replace(
+                        "{enabled}",
+                        count(own.filter((credential) => credential.enabled).length),
+                      )
+                      .replace("{total}", count(own.length))}
+                  </small>
+                )}
+              </span>,
+              <div key="actions">{hostActions(endpoint)}</div>,
+            ];
+          })}
+          mobileCard={(_row, index) => {
+            const endpoint = visibleHosts[index];
+            const own = credentials.filter(
+              (credential) => credential.endpoint_id === endpoint.id,
+            );
+            return (
+              <div className="rp-upstream-card">
+                <div className="rp-upstream-card-head">
+                  <p className="rp-upstream-card-title">
+                    <Segments text={endpoint.name} />
+                  </p>
+                  {hostActions(endpoint)}
+                </div>
+                <p className="rp-upstream-card-meta">
+                  {vendorLabel(endpoint.provider)}
+                  {isDeepSeekEndpoint(endpoint) ? ` · ${ds.hostFormats}` : ""}
+                  {" · "}
+                  {endpoint.auth_mode === "x-api-key" ? t.apiKeyHeader : t.bearer}
+                </p>
+                <p className="rp-upstream-card-meta">
+                  <code>
+                    {isDeepSeekEndpoint(endpoint)
+                      ? deepSeekAddresses.openai
+                      : endpoint.base_url}
+                  </code>
+                </p>
+                <div className="rp-upstream-card-foot">
+                  <Status {...resourceStatus(endpoint.enabled)} />
+                  <span className="rp-upstream-count tabular-nums">
+                    {plural(u.credentialCountOne, u.credentialCount, own.length)}
+                  </span>
+                </div>
+              </div>
+            );
+          }}
+          empty={
+            <Empty
+              title={endpoints.length ? u.noHostMatches : t.noHosts}
+              body={endpoints.length ? u.noHostMatchesBody : t.noHostsBody}
+              action={
+                endpoints.length ? (
+                  <Button
+                    variant="bordered"
+                    onPress={() => setFilters({ filter: "all", q: "" })}
+                  >
+                    {u.clearFilters}
+                  </Button>
+                ) : (
+                  <Button color="primary" onPress={() => hostForm()}>
+                    {t.addHost}
+                  </Button>
+                )
+              }
+            />
+          }
+        />
+        </div>
+      </section>
+
+      <section id="rp-upstream-backups" className="rp-upstream-section">
+        <div className="rp-management-section-heading rp-upstream-section-heading">
+          <h2>
+            {b.section}
+            <span>{count(backups.length)}</span>
+          </h2>
+          <div className="rp-upstream-heading-tools">
+            {backups.length > 0 && (
+              <IconButton
+                label={b.refreshBalances}
+                busy={refreshingBalances}
+                onPress={() => void refreshBalances()}
+              >
+                <RefreshCw size={16} />
+              </IconButton>
+            )}
+            {/* The empty state carries the one add action; a second one here
+                would be the same button twice. */}
+            {backups.length > 0 && backups.length < 2 && (
+              <IconButton label={b.add} onPress={() => setBackupDialog({})}>
+                <Plus size={18} />
+              </IconButton>
+            )}
+          </div>
+        </div>
+        <p className="rp-upstream-backup-help">{b.sectionHelp}</p>
+        {backups.length ? (
+          <div className="rp-upstream-table">
+          <DataTable
+            caption={b.section}
+            columns={[
+              t.provider,
+              u.upstreamSecret,
+              b.balance,
+              { key: "order", label: b.order, align: "right" },
+              { key: "rpm", label: t.rpm, align: "right" },
+              t.proxy,
+              t.status,
+              { key: "actions", label: t.actions, className: "rp-upstream-actions-cell" },
+            ]}
+            rows={backups.map((route, index) => [
+              <span key="vendor" className="font-medium">{route.name}</span>,
+              <code key="secret" className="text-xs">
+                {route.credential?.masked_key || t.emptyValue}
+              </code>,
+              <BackupBalanceCell key="balance" balance={balances[route.vendor]} loading={balancesLoading && !balances[route.vendor]} />,
+              <span key="order" className="tabular-nums">{index + 1}</span>,
+              count(route.credential?.rpm ?? 0),
+              proxies.find((p) => p.id === route.credential?.proxy_id)?.name || t.direct,
+              <Status key="enabled" {...resourceStatus(!!route.credential?.enabled && route.endpoint.enabled)} />,
+              <div key="actions">{backupActions(route)}</div>,
+            ])}
+            mobileCard={(_row, index) => {
+              const route = backups[index];
+              return (
+                <div className="rp-upstream-card">
+                  <div className="rp-upstream-card-head">
+                    <p className="rp-upstream-card-title">{route.name}</p>
+                    {backupActions(route)}
+                  </div>
+                  <p className="rp-upstream-card-meta">
+                    <code>{route.credential?.masked_key || t.emptyValue}</code>
+                  </p>
+                  <div className="rp-upstream-card-foot">
+                    <Status
+                      {...resourceStatus(
+                        !!route.credential?.enabled && route.endpoint.enabled,
+                      )}
+                    />
+                    <BackupBalanceCell
+                      balance={balances[route.vendor]}
+                      loading={balancesLoading && !balances[route.vendor]}
+                    />
+                  </div>
+                </div>
+              );
+            }}
+            empty={<span />}
           />
-        }
-      />
+          </div>
+        ) : (
+          <div className="rp-upstream-backup-empty">
+            <div>
+              <h3>{u.backupsEmptyTitle}</h3>
+              <p>{u.backupsEmptyBody}</p>
+            </div>
+            <Button color="primary" startContent={<Plus size={15} />} onPress={() => setBackupDialog({})}>
+              {b.add}
+            </Button>
+          </div>
+        )}
+      </section>
+
       <div className="rp-console-inline-note">
         <LifeBuoy size={19} strokeWidth={1.6} />
         <div>
           <h2>{b.noteTitle}</h2>
-          <p>{b.scopeNote} {b.spendNote}</p>
+          <p>
+            {b.scopeNote} {b.spendNote}
+          </p>
         </div>
       </div>
       {backupDialog && (
         <BackupForm
           backup={backupDialog.backup}
           configured={backups.map((route) => route.vendor)}
-          proxies={state.proxies || []}
+          proxies={proxies}
           onClose={() => setBackupDialog(null)}
           onSave={async (body) => {
             await api("/api/admin/backups", body);
@@ -643,7 +1542,7 @@ export function Upstreams() {
           credential={credentialDialog.credential}
           credentials={credentials}
           endpoints={endpoints}
-          proxies={state.proxies || []}
+          proxies={proxies}
           onClose={() => setCredentialDialog(null)}
           onSave={(body) => save("credentials", body)}
           onAddHost={() => {
@@ -653,11 +1552,18 @@ export function Upstreams() {
         />
       )}
       {form && <ResourceForm {...form} onClose={() => setForm(null)} />}
+      {requestsDialog && (
+        <CredentialRequestsDialog
+          row={requestsDialog}
+          onClose={() => setRequestsDialog(null)}
+        />
+      )}
       {disable && (
-        <Confirm
-          title={`${t.disabledConfirmTitle}: ${disable.name}`}
-          body={t.disabledConfirmBody}
-          action={t.disable}
+        <DisableDialog
+          title={disable.title}
+          body={disable.body}
+          action={disable.action}
+          impact={disable.impact}
           onClose={() => setDisable(null)}
           onConfirm={disable.run}
         />
@@ -677,10 +1583,10 @@ export function BackupBalanceCell({ balance, loading }: { balance?: BackupBalanc
       ? b.keyLimitLeft.replace("{amount}", money(balance.key_limit_remaining_micros))
       : "";
   if (balance.error)
-    return <p className="w-56 whitespace-normal text-xs leading-5 text-warning-700 dark:text-warning-400">{balance.error}</p>;
+    return <p className="rp-upstream-balance-note text-warning-700 dark:text-warning-400">{balance.error}</p>;
   if (balance.balance_micros === undefined)
     return (
-      <div className="w-56 whitespace-normal text-xs leading-5 text-default-500">
+      <div className="rp-upstream-balance-note">
         {keyLimit && <p className="text-sm text-foreground tabular-nums">{keyLimit}</p>}
         <p>{b.balanceNeedsKey}</p>
       </div>
