@@ -298,3 +298,18 @@
     display: block;
   }
 }
+
+/* A charge's reference opens the request it settled. */
+.rp-billing-reference-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--rp-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (max-width: 719.98px) {
+  .rp-billing-card .rp-billing-reference-link {
+    min-height: 44px;
+  }
+}

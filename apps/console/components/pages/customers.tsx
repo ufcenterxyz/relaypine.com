@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { Button, Input, addToast } from "@heroui/react";
 import { Check, Copy, Wallet } from "lucide-react";
 import { en as t } from "@/i18n/en";
@@ -199,13 +200,23 @@ export function Customers() {
     </Button>
   );
 
-  // The request count stays text. Usage cannot filter by workspace yet, so a
-  // link to /app/usage?workspace=<id> would promise a view that does not
-  // exist. (Shared change request: land Usage's workspace filter, plan section
-  // 5.6, then restore the link from plan section 6.1.)
-  const requestsCell = (customer: Tenant) => (
-    <span key="requests">{count(activity.get(customer.id)?.requests ?? 0)}</span>
-  );
+  // The request count opens that workspace's requests in Usage. A workspace
+  // with none in the loaded history has nothing to show there.
+  const requestsCell = (customer: Tenant) => {
+    const requests = activity.get(customer.id)?.requests ?? 0;
+    return requests > 0 ? (
+      <Link
+        key="requests"
+        href={`/app/usage?workspace=${encodeURIComponent(customer.id)}`}
+        className="rp-customers-requests-link"
+        aria-label={`${t.requests}: ${customer.name}`}
+      >
+        {count(requests)}
+      </Link>
+    ) : (
+      <span key="requests">{count(requests)}</span>
+    );
+  };
 
   const cells = (customer: Tenant) => {
     const entry = activity.get(customer.id);

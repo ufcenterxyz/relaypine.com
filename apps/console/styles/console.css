@@ -340,8 +340,10 @@
 /* A list page (ListPage) fills the content area, which then does not scroll:
    the header and toolbar stay in place, only the list scrolls under its
    sticky column headers, and what follows the list stays below it. A short
-   window cannot hold that, so there the page scrolls as usual. */
-@media (min-height: 560px) {
+   window cannot hold that, so there the page scrolls as usual. Below 720px the
+   table is a card list with no scroller of its own, so a phone scrolls the
+   whole page. */
+@media (min-width: 720px) and (min-height: 560px) {
   .rp-console-content:has(> .rp-console-content-inner > .rp-list-page) {
     display: flex;
     flex-direction: column;
@@ -458,12 +460,12 @@
   line-height: 1.5;
   color: var(--rp-muted);
 }
-.rp-console-metric-help svg {
+.rp-console-metric-help > svg {
   flex-shrink: 0;
   opacity: 0;
   transition: opacity 0.16s;
 }
-.rp-console-metric:hover .rp-console-metric-help svg {
+.rp-console-metric:hover .rp-console-metric-help > svg {
   opacity: 1;
 }
 .rp-console-eyebrow {
@@ -1406,7 +1408,7 @@
     margin: 16px 0 12px;
   }
   .rp-console-metric-label svg,
-  .rp-console-metric-help svg {
+  .rp-console-metric-help > svg {
     display: none;
   }
   .rp-console-metric-help {
@@ -1502,7 +1504,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .rp-console-metric,
-  .rp-console-metric-help svg,
+  .rp-console-metric-help > svg,
   .rp-console-setup-step > svg,
   .rp-console-strategy-option {
     transition: none;

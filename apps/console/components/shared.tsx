@@ -121,7 +121,20 @@ export function usePageTitle(title: string) {
   );
   const admin = surface ? surface === "admin" : hostAdmin;
   useEffect(() => {
-    document.title = `${title} · RelayPine ${admin ? "Admin" : "Console"}`;
+    const next = `${title} · RelayPine ${admin ? "Admin" : "Console"}`;
+    const apply = () => {
+      if (document.title !== next) document.title = next;
+    };
+    apply();
+    // After a client navigation the router writes the route's own metadata
+    // title, which would replace the page title. Nothing else may own it.
+    const observer = new MutationObserver(apply);
+    observer.observe(document.head, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    return () => observer.disconnect();
   }, [title, admin]);
 }
 
@@ -139,16 +152,28 @@ export function useReducedMotion() {
   return useSyncExternalStore(subscribeToMotion, readMotion, () => false);
 }
 
-export function CopyButton({ value }: { value: string }) {
+// `label` names what is copied ("Copy base URL"); the tooltip stays "Copy".
+export function CopyButton({
+  value,
+  label,
+  className = "",
+  size = "md",
+}: {
+  value: string;
+  label?: string;
+  className?: string;
+  size?: "sm" | "md";
+}) {
   const [copied, setCopied] = useState(false);
+  const box = size === "sm" ? "min-h-8 min-w-8" : "min-h-11 min-w-11";
   return (
     <Tooltip content={t.copy}>
       <Button
-        aria-label={t.copy}
+        aria-label={label ?? t.copy}
         isIconOnly
         variant="light"
         size="sm"
-        className="min-h-11 min-w-11"
+        className={`${box} ${className}`}
         onPress={async () => {
           try {
             await navigator.clipboard.writeText(value);
@@ -167,10 +192,12 @@ export function CopyButton({ value }: { value: string }) {
 }
 
 // A 32px box inside a 44px hit area, so a row action never sets the row
-// height. `label` is the accessible name: callers name the row's resource
-// ("Revoke Production app"), never the icon.
+// height. `label` is the tooltip and the accessible name; `ariaLabel` names
+// the row's resource for assistive technology ("Revoke Production app")
+// when the tooltip should stay short.
 export function IconButton({
   label,
+  ariaLabel,
   children,
   onPress,
   busy = false,
@@ -178,6 +205,7 @@ export function IconButton({
   className = "",
 }: {
   label: string;
+  ariaLabel?: string;
   children: ReactNode;
   onPress: () => void;
   busy?: boolean;
@@ -187,7 +215,7 @@ export function IconButton({
   return (
     <Tooltip content={label}>
       <Button
-        aria-label={label}
+        aria-label={ariaLabel ?? label}
         isIconOnly
         variant="light"
         size="sm"
@@ -212,8 +240,11 @@ export function IconButton({
 // A submit or action button that never loses focus. HeroUI's isLoading
 // disables the button, and a disabled button cannot keep focus, so a busy
 // control here stays focusable, says it is busy, and ignores presses.
+// `disabled` is the same without the spinner: a control that is unavailable
+// for another reason, such as a form with nothing to save.
 export function BusyButton({
   busy = false,
+  disabled = false,
   children,
   onPress,
   onClick,
@@ -227,6 +258,7 @@ export function BusyButton({
   ...rest
 }: {
   busy?: boolean;
+  disabled?: boolean;
   children: ReactNode;
   onPress?: () => void;
   onClick?: React.ComponentProps<typeof Button>["onClick"];
@@ -238,6 +270,7 @@ export function BusyButton({
   startContent?: ReactNode;
   endContent?: ReactNode;
 } & Omit<React.ComponentProps<typeof Button>, "isLoading" | "isDisabled" | "onPress" | "onClick" | "children" | "color" | "variant" | "size" | "className" | "startContent" | "endContent" | "type">) {
+  const off = busy || disabled;
   return (
     <Button
       {...rest}
@@ -247,17 +280,18 @@ export function BusyButton({
       size={size}
       className={className}
       aria-busy={busy || undefined}
-      aria-disabled={busy || undefined}
+      aria-disabled={off || undefined}
+      data-disabled={off || undefined}
       startContent={
         busy ? <Spinner size="sm" color="current" aria-hidden="true" /> : startContent
       }
       endContent={busy ? undefined : endContent}
       onPress={() => {
-        if (!busy) onPress?.();
+        if (!off) onPress?.();
       }}
       onClick={(event) => {
         // A submit button pressed while busy must not submit the form.
-        if (busy) event.preventDefault();
+        if (off) event.preventDefault();
         onClick?.(event);
       }}
     >
@@ -272,7 +306,7 @@ export function InfoTip({ label, title, children }: { label: string; title?: str
   return (
     <Popover placement="bottom" showArrow>
       <PopoverTrigger>
-        <Button isIconOnly variant="light" size="sm" aria-label={label} className="h-7 min-h-7 w-7 min-w-7 align-middle text-default-500">
+        <Button isIconOnly variant="light" size="sm" aria-label={label} className="rp-info-tip h-7 min-h-7 w-7 min-w-7 align-middle text-default-500">
           <Info size={14} />
         </Button>
       </PopoverTrigger>
@@ -308,7 +342,7 @@ export function Empty({
   icon,
 }: {
   title: string;
-  body: string;
+  body: ReactNode;
   action?: ReactNode;
   icon?: ReactNode;
 }) {
@@ -324,15 +358,22 @@ export function Empty({
   );
 }
 
+// A failed write moves focus here: pass tabIndex={-1} and a ref.
 export function ErrorBox({
   message,
   retry,
+  tabIndex,
+  ref,
 }: {
   message: string;
   retry?: () => void;
+  tabIndex?: number;
+  ref?: React.Ref<HTMLDivElement>;
 }) {
   return (
     <div
+      ref={ref}
+      tabIndex={tabIndex}
       role="alert"
       className="rounded-[3px] border border-danger-200 bg-danger-50 p-4 text-sm text-danger-700 dark:text-danger-300"
     >
@@ -507,8 +548,14 @@ export function PageHeader({
 // A page whose main content is one list: the page itself does not scroll.
 // Its header and toolbar stay in place, only the list scrolls, and anything
 // after the list (such as a count) stays below it.
-export function ListPage({ children }: { children: ReactNode }) {
-  return <div className="rp-list-page">{children}</div>;
+export function ListPage({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return <div className={`rp-list-page ${className}`}>{children}</div>;
 }
 
 // The bordered band above a list: filters and search on the left, the count
@@ -543,7 +590,8 @@ export function FilterTabs({
   label: string;
   value: string;
   onChange: (key: string) => void;
-  options: { key: string; label: string; count?: number }[];
+  // `title` says what the count counts when that is not the rows themselves.
+  options: { key: string; label: string; count?: number; title?: string }[];
 }) {
   return (
     <div className="rp-filter-tabs" role="group" aria-label={label}>
@@ -552,6 +600,7 @@ export function FilterTabs({
           key={option.key}
           type="button"
           aria-pressed={value === option.key}
+          title={option.title}
           onClick={() => onChange(option.key)}
         >
           {option.label}
@@ -727,6 +776,9 @@ export interface Column {
   width?: string;
   className?: string;
   sortKey?: string;
+  // An explanation beside the header, such as an InfoTip. It is not part of
+  // the sort button, so it can hold its own control.
+  hint?: ReactNode;
 }
 
 const normalizeColumns = (columns: (string | Column)[]): Column[] =>
@@ -753,11 +805,13 @@ export function DataTable({
   mobileCard,
   pageSize,
   footer,
+  className = "",
 }: {
   columns: (string | Column)[];
   rows: ReactNode[][];
   empty: ReactNode;
   caption: string;
+  className?: string;
   // Narrower gutters between columns, for tables with many of them.
   dense?: boolean;
   // A list that scrolls on its own returns to its top when this changes,
@@ -842,7 +896,7 @@ export function DataTable({
       .join(" ");
 
   return (
-    <div className={dense ? "rp-data-table rp-data-table-dense" : "rp-data-table"}>
+    <div className={`rp-data-table ${dense ? "rp-data-table-dense " : ""}${className}`}>
       {total ? (
         <>
           <div className="rp-data-table-scroll">
@@ -899,6 +953,7 @@ export function DataTable({
                           ) : (
                             column.label
                           )}
+                          {column.hint}
                         </th>
                       );
                     })}
@@ -1018,6 +1073,19 @@ const inPortalledOverlay = (dialog: HTMLElement, element: Element | null) => {
   return !!overlay && !dialog.contains(overlay);
 };
 
+// Whether an overlay is showing that belongs to this dialog but is not part
+// of it: a tooltip, a select listbox, a menu, a popover, or a dialog stacked
+// on top. It takes the first Escape.
+const overlaySelectorForEscape =
+  "[role='listbox'],[role='tooltip'],[role='menu'],[role='dialog'],[data-slot='popover-content'],[data-slot='select-popover']";
+const overlayOpen = (dialog: HTMLElement) =>
+  [...document.querySelectorAll<HTMLElement>(overlaySelectorForEscape)].some(
+    (overlay) =>
+      !dialog.contains(overlay) &&
+      overlay.getAttribute("aria-hidden") !== "true" &&
+      overlay.getClientRects().length > 0,
+  );
+
 // One dialog for the whole console: HeroUI's Modal with the accessible name
 // and description, focus kept inside, Escape always available, and a header
 // and footer that do not scroll.
@@ -1051,6 +1119,7 @@ export function Dialog({
     base?: string;
     wrapper?: string;
     backdrop?: string;
+    closeButton?: string;
     header?: string;
     body?: string;
     footer?: string;
@@ -1099,13 +1168,17 @@ export function Dialog({
       if (!dialog || event.defaultPrevented) return;
       const active = document.activeElement;
       if (inPortalledOverlay(dialog, active)) return;
-      const inside = !!active && dialog.contains(active);
       if (event.key === "Escape") {
-        // Escape inside the dialog is HeroUI's own; outside it nothing else
-        // would close the dialog.
-        if (!inside) onClose();
+        if (overlayOpen(dialog)) return;
+        // Otherwise the dialog closes here. react-aria's tooltip trigger stops
+        // Escape while its tooltip state is open, which left a dialog
+        // unclosable from any control that carries a tooltip.
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
         return;
       }
+      const inside = !!active && dialog.contains(active);
       if (event.key !== "Tab") return;
       const items = focusableElements(dialog);
       const take = (target?: HTMLElement) => {
@@ -1170,6 +1243,7 @@ export function Dialog({
         base: `rp-dialog ${className} ${classNames?.base ?? ""}`,
         wrapper: classNames?.wrapper,
         backdrop: classNames?.backdrop,
+        closeButton: classNames?.closeButton,
       }}
     >
       <ModalContent>
@@ -1208,12 +1282,14 @@ export function Confirm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  // Strict Mode runs a cleanup once before the effect it belongs to, so the
+  // flag is set again on every mount.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   return (
     <Dialog
       isOpen

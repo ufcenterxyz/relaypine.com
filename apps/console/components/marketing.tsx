@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, Tabs, Tab } from "@heroui/react";
@@ -166,11 +166,17 @@ export function Integration({
   models,
   appURL = "https://relaypine.com",
   copy = landingCopy,
+  footer,
+  description,
 }: {
   onClose: () => void;
   models?: Model[];
   appURL?: string;
   copy?: LandingCopy;
+  // The page that opens the dialog gives it a footer, and may describe it
+  // in its own words.
+  footer?: ReactNode;
+  description?: ReactNode;
 }) {
   const { t, m, ds } = copy;
   const available = models && sdkModels(models);
@@ -186,13 +192,16 @@ export function Integration({
       onClose={onClose}
       size="2xl"
       title={t.integrationTitle}
-      description={example ? t.integrationBodyModels : t.integrationBody}
+      description={
+        description ?? (example ? t.integrationBodyModels : t.integrationBody)
+      }
       className="rp-modal rp-landing-dialog max-h-[85dvh]"
       classNames={{
         backdrop: "bg-black/40",
         header: "pt-7",
         body: "gap-4 pb-6",
       }}
+      footer={footer}
     >
           <Tabs
             role="group"

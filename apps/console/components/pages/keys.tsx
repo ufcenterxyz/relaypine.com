@@ -411,13 +411,18 @@ export function Keys() {
       </IconButton>
     ) : null;
 
-  // The newest request of a key in the loaded history. Usage does not read a
-  // `?key=` parameter yet, so this is text: a link here would open the
-  // unfiltered list of 100 requests with nothing saying the key was dropped.
+  // The newest request of a key in the loaded history. It opens that key's
+  // requests in Usage.
   const lastUsedCell = (key: AccessKey) => {
     const last = lastUsed.get(key.id);
     return last ? (
-      <DateText value={last} />
+      <Link
+        href={`/app/usage?key=${encodeURIComponent(key.id)}`}
+        className="rp-keys-last-used"
+        aria-label={`${k.lastUsed}: ${key.name}`}
+      >
+        <DateText value={last} />
+      </Link>
     ) : (
       <span className="rp-keys-never">{k.noRequestsLoaded}</span>
     );

@@ -179,3 +179,19 @@
   display: grid;
   gap: 18px;
 }
+
+/* A workspace's request count opens its requests. */
+.rp-customers-requests-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 24px;
+  color: var(--rp-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (max-width: 719.98px) {
+  .rp-customers-requests-link {
+    min-height: 44px;
+  }
+}

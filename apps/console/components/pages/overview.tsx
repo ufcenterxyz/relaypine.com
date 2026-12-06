@@ -1,6 +1,5 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button, Tooltip } from "@heroui/react";
 import {
@@ -746,37 +745,6 @@ function SetupChecklist({
   );
 }
 
-// The integration dialog is shared with the landing page and renders no
-// footer of its own, and it may not be changed here. The dialog keeps its
-// header and body fixed, so this page's footer is portalled into the open
-// dialog as its last child: Tab reaches it and Escape still closes.
-function DialogFooter({ children }: { children: ReactNode }) {
-  const [dialog, setDialog] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    let frame = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const find = () => {
-      const element = document.querySelector<HTMLElement>(".rp-dialog");
-      if (element || frame >= 40) {
-        setDialog(element);
-        return;
-      }
-      frame += 1;
-      timer = setTimeout(find, 50);
-    };
-    find();
-    return () => {
-      frame = 40;
-      if (timer) clearTimeout(timer);
-    };
-  }, []);
-  if (!dialog) return null;
-  return createPortal(
-    <footer className="rp-dialog-footer">{children}</footer>,
-    dialog,
-  );
-}
-
 export function Overview() {
   const { state } = useConsole();
   const isOperator = state.surface === "admin" && state.user.operator;
@@ -1005,28 +973,37 @@ export function Overview() {
         </section>
       )}
       {docs && (
-        <>
-          <Integration
-            models={state.models}
-            appURL={baseURL}
-            onClose={() => setDocs(false)}
-          />
-          <DialogFooter>
-            <Button variant="bordered" onPress={() => setDocs(false)}>
-              {t.close}
-            </Button>
-            {state.keys.length === 0 && (
-              <Button
-                color="primary"
-                as={Link}
-                href="/app/keys"
-                startContent={<Plus size={16} />}
-              >
-                {t.createKey}
+        <Integration
+          models={state.models}
+          appURL={baseURL}
+          onClose={() => setDocs(false)}
+          footer={
+            <>
+              <Button variant="bordered" onPress={() => setDocs(false)}>
+                {t.close}
               </Button>
-            )}
-          </DialogFooter>
-        </>
+              {state.keys.length === 0 ? (
+                <Button
+                  color="primary"
+                  as={Link}
+                  href="/app/keys"
+                  startContent={<Plus size={16} />}
+                >
+                  {t.createKey}
+                </Button>
+              ) : (
+                <Button
+                  color="primary"
+                  as={Link}
+                  href="/app/models"
+                  endContent={<ArrowRight size={14} />}
+                >
+                  {t.viewModels}
+                </Button>
+              )}
+            </>
+          }
+        />
       )}
       {detail && (
         <RequestDetailModal

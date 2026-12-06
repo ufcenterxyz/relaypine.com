@@ -490,7 +490,6 @@ export function CredentialForm({
       onChange={(event) => update("workspace_id", event.target.value)}
       description={t.credentialWorkspaceSelect}
       disallowEmptySelection
-      isDisabled={saving}
       isInvalid={!!errors.workspace_id}
       errorMessage={errors.workspace_id}
     >
@@ -511,7 +510,7 @@ export function CredentialForm({
       onValueChange={(value) => update("workspace_id", value)}
       placeholder="wrkspc_…"
       description={t.anthropicWorkspaceHelp}
-      isDisabled={saving}
+      isReadOnly={saving}
       isInvalid={!!errors.workspace_id}
       errorMessage={errors.workspace_id}
     />
@@ -837,7 +836,7 @@ export function CredentialForm({
                         value={values.name}
                         onValueChange={(value) => update("name", value)}
                         description={t.credentialAutoName}
-                        isDisabled={saving}
+                        isReadOnly={saving}
                         isInvalid={!!errors.name}
                         errorMessage={errors.name}
                       />
@@ -847,7 +846,7 @@ export function CredentialForm({
                         value={values.quota_group}
                         onValueChange={(value) => update("quota_group", value)}
                         description={deepSeek ? ds.quotaGroupHelp : t.credentialAutoQuota}
-                        isDisabled={saving}
+                        isReadOnly={saving}
                         isInvalid={!!errors.quota_group}
                         errorMessage={errors.quota_group}
                       />
@@ -875,7 +874,7 @@ export function CredentialForm({
                             min={field.min}
                             max={field.max}
                             step={1}
-                            isDisabled={saving}
+                            isReadOnly={saving}
                             isInvalid={!!errors[field.key]}
                             errorMessage={errors[field.key]}
                           />
@@ -888,11 +887,14 @@ export function CredentialForm({
                         onChange={(event) =>
                           update("proxy_id", event.target.value || "direct")
                         }
-                        isDisabled={saving}
                       >
                         {[{ id: "direct", name: t.direct }, ...proxies].map(
                           (item) => (
-                            <SelectItem key={item.id}>{item.name}</SelectItem>
+                            <SelectItem key={item.id}>
+                              {"enabled" in item && !item.enabled
+                                ? `${item.name} (${t.disabled})`
+                                : item.name}
+                            </SelectItem>
                           ),
                         )}
                       </Select>
@@ -934,7 +936,6 @@ export function CredentialForm({
                     <Switch
                       isSelected={values.enabled}
                       onValueChange={(value) => update("enabled", value)}
-                      isDisabled={saving}
                     >
                       {t.enabled}
                     </Switch>

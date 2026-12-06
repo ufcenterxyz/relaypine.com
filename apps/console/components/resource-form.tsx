@@ -73,12 +73,14 @@ export function ResourceForm({
   const fieldsElement = useRef<HTMLDivElement | null>(null);
   // A dialog closed while its request is in flight still reports a failure.
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  // Strict Mode runs a cleanup once before the effect it belongs to, so the
+  // flag is set again on every mount.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     if (!Object.keys(errors).length) return;
     const invalid = fieldsElement.current?.querySelector<HTMLElement>(

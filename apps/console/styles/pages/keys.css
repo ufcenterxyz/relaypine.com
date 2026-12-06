@@ -432,3 +432,18 @@
   color: hsl(var(--heroui-danger));
   font-size: 12px;
 }
+
+/* The last use of a key opens that key's requests. */
+.rp-keys-last-used {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--rp-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (max-width: 719.98px) {
+  .rp-keys-card-last .rp-keys-last-used {
+    min-height: 44px;
+  }
+}

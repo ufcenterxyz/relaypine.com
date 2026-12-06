@@ -11,6 +11,15 @@ export interface StatusValue {
 }
 
 export function requestStatus(request: RequestLog): StatusValue {
+  // An error code makes the request a failure even while its usage is still
+  // being settled; the Errors filter counts it, so the chip says so too.
+  if (
+    request.error_code &&
+    ["pending_usage", "usage_unavailable", "in_progress", "unknown"].includes(
+      request.status,
+    )
+  )
+    return { tone: "danger", label: s.failed };
   switch (request.status) {
     case "completed":
     case "success":

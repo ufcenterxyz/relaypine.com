@@ -53,6 +53,12 @@ const shortId = (id: string) =>
 
 // The gateway writes two kinds. A kind it adds later is an adjustment, never
 // a raw value on the screen.
+// A reference is long and shares its head with every other one, so the head
+// and the tail are kept and two references can be told apart.
+function shortReference(value: string) {
+  return value.length > 24 ? `${value.slice(0, 14)}…${value.slice(-6)}` : value;
+}
+
 function entryKind(entry: LedgerEntry): "charge" | "credit" | "adjustment" {
   if (entry.kind === "charge" || entry.kind === "credit") return entry.kind;
   return "adjustment";
@@ -153,6 +159,12 @@ export function Billing() {
     },
   ];
 
+  // The request a charge settled, from its "request:<id>" reference.
+  const requestId = (entry: LedgerEntry) =>
+    entry.kind === "charge" && entry.reference.startsWith("request:")
+      ? entry.reference.slice("request:".length)
+      : null;
+
   const rows = pager.items.map((entry) => {
     const type = entryKind(entry);
     const reason = readReason(entry.reason);
@@ -163,15 +175,23 @@ export function Billing() {
         tone={type === "credit" ? "positive" : "neutral"}
         label={kindLabel(entry)}
       />,
-      // A charge names the request it settled, and Usage will open it once it
-      // reads ?request= from the address. Until then the reference is plain
-      // text: a link would land on the unfiltered list and promise a deep
-      // link that does nothing.
-      <Truncated
-        key="reference"
-        text={entry.reference || t.emptyValue}
-        className="rp-billing-reference"
-      />,
+      // A charge names the request it settled and opens it in Usage.
+      requestId(entry) ? (
+        <Link
+          key="reference"
+          href={`/app/usage?request=${encodeURIComponent(requestId(entry) ?? "")}`}
+          className="rp-billing-reference rp-billing-reference-link"
+          title={entry.reference}
+        >
+          {shortReference(requestId(entry) ?? entry.reference)}
+        </Link>
+      ) : (
+        <Truncated
+          key="reference"
+          text={entry.reference || t.emptyValue}
+          className="rp-billing-reference"
+        />
+      ),
       // The cell holds one line of the reason and, for a credit, the operator
       // on a second line; the whole stored reason is the cell's tooltip.
       <span

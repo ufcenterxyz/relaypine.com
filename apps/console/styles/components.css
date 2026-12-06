@@ -123,6 +123,14 @@
 }
 
 /* --- Table -------------------------------------------------------------- */
+/* One line makes a 44px row and two lines a 54px row. A page that needs another
+   density sets --rp-cell-pad-y on its table. */
+.rp-data-table {
+  --rp-cell-pad-y: 7px;
+}
+:where(.route-table) tbody :where(th, td) {
+  height: 44px;
+}
 .rp-data-table-scroll {
   position: relative;
   display: flex;
@@ -221,6 +229,22 @@
   .rp-data-card-value {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+}
+
+/* Touch targets: every shared control is at least 44px on a coarse pointer. */
+@media (pointer: coarse) {
+  .rp-filter-tabs > button {
+    height: 44px;
+  }
+  .rp-pager-button {
+    min-height: 44px;
+  }
+  :where(.rp-dialog-footer) > button,
+  :where(.rp-dialog) > button[aria-label="Close"],
+  .rp-info-tip {
+    min-height: 44px;
+    min-width: 44px;
   }
 }
 
