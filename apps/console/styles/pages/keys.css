@@ -1,2 +1,410 @@
 /* Styles that belong to the keys area only. Tokens and shared primitives
-   live in globals.css and components.css. */
+   live in globals.css and components.css. globals.css's own rules are written
+   after every import, so a rule here that overrides one of them needs a
+   higher specificity, not only a later position. */
+
+/* --- The keys table ---------------------------------------------------- */
+/* The shared table pads its cells 15px 20px and never wraps; seven columns
+   need narrower gutters and a row height the row action does not set. */
+.rp-data-table:has(.rp-keys-name) .route-table th,
+.rp-data-table:has(.rp-keys-name) .route-table td {
+  padding-block: 10px;
+  padding-inline: 12px;
+}
+.rp-data-table:has(.rp-keys-name) .route-table th:first-child,
+.rp-data-table:has(.rp-keys-name) .route-table td:first-child {
+  padding-left: 20px;
+}
+.rp-data-table:has(.rp-keys-name) .route-table th:last-child,
+.rp-data-table:has(.rp-keys-name) .route-table td:last-child {
+  padding-right: 20px;
+}
+/* The 44px hit area of the row action stays; the cell no longer adds to it. */
+.route-table th.rp-keys-col-actions,
+.route-table td.rp-keys-col-actions {
+  padding-block: 6px;
+  text-align: right;
+}
+
+/* Name: two lines at most, with the key prefix in mono beneath it. */
+.rp-keys-name {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 200px;
+  white-space: normal;
+}
+.rp-keys-name-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.4;
+}
+.rp-keys-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.rp-keys-prefix {
+  color: var(--rp-muted);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+/* Created is its own column on a wide screen and a line under the name on a
+   narrower one, so the table never has to scroll sideways. */
+.rp-keys-created-meta {
+  display: none;
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+@media (max-width: 1279.98px) {
+  .route-table th.rp-keys-col-created,
+  .route-table td.rp-keys-col-created {
+    display: none;
+  }
+  .rp-keys-created-meta {
+    display: inline;
+  }
+}
+
+/* Model access: the count, with every ID in a popover. */
+.rp-keys-all {
+  color: var(--rp-muted);
+}
+.rp-keys-models {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rp-accent);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.rp-keys-models:hover,
+.rp-keys-models:focus-visible {
+  text-decoration-color: currentColor;
+}
+.rp-keys-models-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rp-keys-models-list code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+}
+
+/* Last used: the newest request in the loaded history, or why there is none.
+   The width is a maximum: a narrow table wraps the sentence instead of
+   scrolling sideways. */
+.rp-keys-last {
+  max-width: 180px;
+  white-space: normal;
+}
+.rp-keys-last-used,
+.rp-keys-link {
+  color: var(--rp-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* A date is never broken over two lines; the column takes the width. */
+.rp-keys-last-used {
+  white-space: nowrap;
+}
+.rp-keys-never {
+  color: var(--rp-muted);
+}
+
+/* A revoked key is muted; its status chip keeps its own contrast. */
+.route-table tbody tr.rp-keys-row-revoked > th[scope="row"],
+.route-table tbody tr.rp-keys-row-revoked > td:first-child {
+  color: var(--rp-muted);
+  font-weight: 400;
+}
+.route-table tbody tr.rp-keys-row-revoked code,
+.route-table tbody tr.rp-keys-row-revoked .rp-keys-models {
+  color: var(--rp-muted);
+}
+
+@media (max-width: 899.98px) {
+  .rp-keys-name {
+    max-width: 180px;
+  }
+  .route-table th.rp-keys-col-rpm {
+    white-space: normal;
+  }
+}
+
+/* --- Header and toolbar ------------------------------------------------ */
+.rp-keys-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  /* Two header actions share the width; a single one takes all of it. */
+  .rp-keys-header-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .rp-keys-header-actions:has(> button:only-child) {
+    grid-template-columns: 1fr;
+  }
+  .rp-keys-header-actions > button {
+    width: 100%;
+  }
+}
+.rp-keys-admin-note {
+  margin-bottom: 20px;
+}
+.rp-keys-search {
+  flex: 1 1 220px;
+  max-width: 370px;
+}
+
+/* --- Phone cards ------------------------------------------------------- */
+/* Below 720px the shared table swaps its rows for cards. On a list page the
+   cards are then the only thing that can scroll, so they have to be the
+   scroller: without this the rows past the fold are clipped by the table's
+   own overflow and cannot be reached. */
+@media (max-width: 719.98px) {
+  .rp-data-table:has(.rp-keys-name) > .rp-data-table-cards {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .rp-data-table:has(.rp-keys-name) > .rp-pager,
+  .rp-data-table:has(.rp-keys-name) > .rp-data-table-footer {
+    flex-shrink: 0;
+  }
+}
+.rp-keys-card {
+  display: grid;
+  gap: 10px;
+}
+.rp-keys-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rp-keys-card-head .rp-keys-name {
+  min-width: 0;
+  max-width: none;
+}
+.rp-keys-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 0;
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-keys-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+.rp-keys-card-last {
+  min-width: 0;
+  font-size: 12px;
+}
+/* On a phone the Last used column is a card line, so the note that explains
+   the column would only take room away from the rows. */
+@media (max-width: 719.98px) {
+  .rp-keys-footer-lastused {
+    display: none;
+  }
+}
+
+/* --- The secret dialog ------------------------------------------------- */
+.rp-keys-secret-name {
+  font-size: 15px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.rp-keys-label {
+  color: var(--rp-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.rp-keys-help {
+  color: var(--rp-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rp-keys-secret,
+.rp-keys-endpoints,
+.rp-keys-scope {
+  display: grid;
+  gap: 8px;
+}
+.rp-keys-secret-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--rp-line);
+  border-radius: 3px;
+  background: var(--rp-paper);
+}
+.rp-keys-secret-value {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+}
+.rp-keys-copy {
+  flex-shrink: 0;
+  min-height: 44px;
+}
+.rp-keys-endpoint {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--rp-line);
+  border-radius: 3px;
+}
+.rp-keys-endpoint-label {
+  grid-column: 1 / -1;
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-keys-endpoint code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+}
+.rp-keys-scope dl,
+.rp-keys-facts {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.rp-keys-scope dl > div,
+.rp-keys-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 140px) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.rp-keys-scope dt,
+.rp-keys-facts dt {
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-keys-scope dd,
+.rp-keys-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.rp-keys-scope-models {
+  display: block;
+  margin-top: 2px;
+  color: var(--rp-muted);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rp-keys-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid hsl(var(--heroui-danger) / 0.4);
+  border-radius: 3px;
+  background: hsl(var(--heroui-danger) / 0.06);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.rp-keys-warning > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: hsl(var(--heroui-danger));
+}
+.rp-keys-warning > div {
+  min-width: 0;
+}
+.rp-keys-warning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* --- The create dialog ------------------------------------------------- */
+.rp-key-form-fields {
+  display: grid;
+  gap: 18px;
+}
+.rp-key-form-help {
+  color: var(--rp-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rp-key-form-label {
+  font-size: 13px;
+  font-weight: 500;
+}
+.rp-key-form-models {
+  display: grid;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rp-line);
+}
+.rp-key-form-switch {
+  display: grid;
+  gap: 6px;
+}
+.rp-key-form-picker {
+  display: grid;
+  gap: 10px;
+}
+.rp-key-form-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rp-key-form-list li {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.rp-key-form-model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.rp-key-form-model code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+}
+.rp-key-form-model span {
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-key-form-error {
+  color: hsl(var(--heroui-danger));
+  font-size: 12px;
+}

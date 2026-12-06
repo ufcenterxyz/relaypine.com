@@ -1,131 +1,419 @@
 "use client";
-import { useState } from "react";
-import { Button, addToast } from "@heroui/react";
-import { Plus, Trash2 } from "lucide-react";
+import { useMemo, useRef, useState, useEffect } from "react";
+import { Button, Popover, PopoverContent, PopoverTrigger, addToast } from "@heroui/react";
+import { AlertTriangle, Check, Copy, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { en as t } from "@/i18n/en";
-import { consoleEn as c } from "@/i18n/console-en";
-import { api } from "@/lib/api";
-import { count, dateShort } from "@/lib/format";
+import { keysEn as k } from "@/i18n/areas/keys-en";
+import { api, errorMessage } from "@/lib/api";
+import { count } from "@/lib/format";
 import { resourceStatus } from "@/lib/status";
 import type { AccessKey } from "@/lib/types";
 import { useConsole } from "../console-provider";
 import {
-  CodeBlock,
-  Confirm,
+  BusyButton,
   CopyButton,
   DataTable,
+  DateText,
   Dialog,
   Empty,
+  ErrorBox,
+  FilterTabs,
   IconButton,
+  InfoLine,
+  ListPage,
+  ListToolbar,
   PageHeader,
+  SearchInput,
   Status,
-  Truncated,
+  type Column,
 } from "../shared";
-import { ResourceForm, type Field } from "../resource-form";
-import {
-  Integration,
-  modelCount,
-  sdkBaseURL,
-  sdkLabel,
-  sdkModels,
-  sdkOrder,
-} from "../marketing";
+import { Integration, modelCount, sdkBaseURL, sdkLabel } from "../marketing";
+import { KeyForm } from "../forms/key-form";
+
+// The snapshot returns at most this many keys.
+const keyCap = 500;
+const pageSize = 25;
+
+// A name is cut for a dialog title, at a word when there is one; the whole
+// name stays in the tooltip.
+const shorten = (value: string, max = 40) => {
+  if (value.length <= max) return value;
+  const cut = value.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+};
+
+// The models a key may call: the count, with every ID in a popover.
+function ModelAccess({ models }: { models: string[] }) {
+  if (!models.length) return <span className="rp-keys-all">{t.allModels}</span>;
+  return (
+    <Popover placement="bottom" showArrow>
+      <PopoverTrigger>
+        <button type="button" className="rp-keys-models">
+          {modelCount(models.length)}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="max-w-[min(22rem,calc(100vw-2rem))] items-start px-4 py-3 text-left">
+        <p className="mb-2 text-sm font-medium">{k.modelsListTitle}</p>
+        <ul className="rp-keys-models-list">
+          {models.map((id) => (
+            <li key={id}>
+              <code>{id}</code>
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// The secret of a new key. It is shown once: closing without copying asks
+// for a confirmation first.
+function SecretDialog({
+  name,
+  secret,
+  models,
+  rpm,
+  baseURL,
+  onClose,
+}: {
+  name: string;
+  secret: string;
+  models: string[];
+  rpm: number;
+  baseURL: string;
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [warning, setWarning] = useState(false);
+  const warningRef = useRef<HTMLDivElement>(null);
+  const secretId = "rp-keys-secret-label";
+  // The warning takes focus when it appears, so the reason the dialog is
+  // still open is where the keyboard is.
+  useEffect(() => {
+    if (warning) warningRef.current?.focus({ preventScroll: true });
+  }, [warning]);
+  const close = () => {
+    if (copied || warning) onClose();
+    else setWarning(true);
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(secret);
+      setCopied(true);
+      setWarning(false);
+      addToast({ title: k.keyCopied, color: "success" });
+    } catch {
+      addToast({ title: t.copyFailed, color: "danger" });
+    }
+  };
+  return (
+    <Dialog
+      isOpen
+      onClose={close}
+      eyebrow={k.secretEyebrow}
+      title={t.secretTitle}
+      description={t.secretBody}
+      size="lg"
+      className="rp-modal max-h-[85dvh]"
+      footer={
+        <Button variant="bordered" onPress={onClose}>
+          {k.savedIt}
+        </Button>
+      }
+    >
+      <p className="rp-keys-secret-name">{name}</p>
+      <div className="rp-keys-secret">
+        <p id={secretId} className="rp-keys-label">
+          {k.secretLabel}
+        </p>
+        <div className="rp-keys-secret-row">
+          <code aria-describedby={secretId} className="rp-keys-secret-value">
+            {secret}
+          </code>
+          <Button
+            color="primary"
+            className="rp-keys-copy"
+            startContent={
+              copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />
+            }
+            onPress={copy}
+          >
+            {k.copyKey}
+          </Button>
+        </div>
+        {warning && (
+          <div
+            className="rp-keys-warning"
+            role="alert"
+            tabIndex={-1}
+            ref={warningRef}
+          >
+            <AlertTriangle size={16} strokeWidth={1.7} aria-hidden="true" />
+            <div>
+              <p>{k.closeConfirmBody}</p>
+              <div className="rp-keys-warning-actions">
+                <Button color="danger" size="sm" onPress={onClose}>
+                  {k.closeWithoutCopying}
+                </Button>
+                <Button variant="light" size="sm" onPress={() => setWarning(false)}>
+                  {k.back}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="rp-keys-endpoints">
+        <p className="rp-keys-label">{t.integrationBase}</p>
+        <p className="rp-keys-help">{k.baseURLsHelp}</p>
+        {(["openai", "anthropic"] as const).map((provider) => (
+          <div className="rp-keys-endpoint" key={provider}>
+            <span className="rp-keys-endpoint-label">{sdkLabel(provider)}</span>
+            <code>{sdkBaseURL(baseURL, provider)}</code>
+            <CopyButton value={sdkBaseURL(baseURL, provider)} />
+          </div>
+        ))}
+      </div>
+      <div className="rp-keys-scope">
+        <p className="rp-keys-label">{k.scopeTitle}</p>
+        <dl>
+          <div>
+            <dt>{t.keyModels}</dt>
+            <dd>
+              {models.length ? (
+                <>
+                  {modelCount(models.length)}
+                  <span className="rp-keys-scope-models">{models.join(", ")}</span>
+                </>
+              ) : (
+                t.allModels
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>{t.rpm}</dt>
+            <dd>{count(rpm)}</dd>
+          </div>
+        </dl>
+      </div>
+    </Dialog>
+  );
+}
+
+// Revoking is irreversible, so the dialog names the key and says what it is.
+function RevokeDialog({
+  target,
+  onClose,
+  onRevoke,
+}: {
+  target: AccessKey;
+  onClose: () => void;
+  onRevoke: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const errorBlock = useRef<HTMLDivElement>(null);
+  // A failed revoke keeps the dialog open and moves focus to the message.
+  useEffect(() => {
+    if (error) errorBlock.current?.focus({ preventScroll: true });
+  }, [error]);
+  // The flag is set again on every mount: React's strict mode runs the
+  // cleanup of an effect once before the effect it belongs to.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return (
+    <Dialog
+      isOpen
+      onClose={onClose}
+      eyebrow={k.revokeEyebrow}
+      title={
+        <span title={target.name}>
+          {k.revokeName.replace("{name}", shorten(target.name))}
+        </span>
+      }
+      size="md"
+      className="rp-modal max-h-[85dvh]"
+      footer={
+        <>
+          <Button variant="light" onPress={onClose}>
+            {t.cancel}
+          </Button>
+          <BusyButton
+            color="danger"
+            busy={busy}
+            onPress={async () => {
+              if (busy) return;
+              setBusy(true);
+              setError("");
+              try {
+                await onRevoke();
+                if (mounted.current) onClose();
+              } catch (e) {
+                if (mounted.current) setError(errorMessage(e));
+                else addToast({ title: errorMessage(e), color: "danger" });
+              } finally {
+                if (mounted.current) setBusy(false);
+              }
+            }}
+          >
+            {t.revoke}
+          </BusyButton>
+        </>
+      }
+    >
+      {error && (
+        <div ref={errorBlock} tabIndex={-1}>
+          <ErrorBox message={error} />
+        </div>
+      )}
+      <dl className="rp-keys-facts">
+        <div>
+          <dt>{k.revokeDetailPrefix}</dt>
+          <dd>
+            <code>{target.prefix}••••</code>
+          </dd>
+        </div>
+        <div>
+          <dt>{k.revokeDetailModels}</dt>
+          <dd>
+            {target.models.length ? (
+              <>
+                {modelCount(target.models.length)}
+                <span className="rp-keys-scope-models">
+                  {target.models.join(", ")}
+                </span>
+              </>
+            ) : (
+              t.allModels
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>{k.revokeDetailRpm}</dt>
+          <dd>{count(target.rpm)}</dd>
+        </div>
+        <div>
+          <dt>{k.revokeDetailCreated}</dt>
+          <dd>
+            <DateText value={target.created_at} />
+          </dd>
+        </div>
+      </dl>
+      <p className="rp-keys-warning">
+        <AlertTriangle size={16} strokeWidth={1.7} aria-hidden="true" />
+        <span>{t.revokeBody}</span>
+      </p>
+      <InfoLine>{k.rotateNote}</InfoLine>
+    </Dialog>
+  );
+}
 
 export function Keys() {
   const { state, refresh } = useConsole();
   const [adding, setAdding] = useState(false);
-  const [secret, setSecret] = useState("");
-  const [revoke, setRevoke] = useState<AccessKey | null>(null);
   const [docs, setDocs] = useState(false);
+  const [revoke, setRevoke] = useState<AccessKey | null>(null);
+  const [created, setCreated] = useState<{
+    name: string;
+    secret: string;
+    models: string[];
+    rpm: number;
+  } | null>(null);
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<"all" | "active" | "revoked">("all");
   const baseURL = state.app_url.replace(/\/$/, "");
-  const byApi = sdkModels(state.models);
-  const fields: Field[] = [
-    {
-      key: "name",
-      label: t.name,
-      placeholder: t.keyNamePlaceholder,
-      required: true,
-    },
-    { key: "rpm", label: t.rpm, type: "number", min: 1, required: true },
-    { key: "models", label: t.allowedModels, description: t.modelAccessHelp },
+  const isAdmin = state.surface === "admin" && state.user.operator;
+
+  // The newest request of every key, from the requests this snapshot loaded.
+  const lastUsed = useMemo(() => {
+    const newest = new Map<string, string>();
+    for (const request of state.requests) {
+      const current = newest.get(request.access_key_id);
+      if (!current || Date.parse(request.created_at) > Date.parse(current))
+        newest.set(request.access_key_id, request.created_at);
+    }
+    return newest;
+  }, [state.requests]);
+
+  // Active keys first; inside a group the snapshot's newest-first order stays.
+  const ordered = useMemo(
+    () =>
+      [...state.keys].sort(
+        (a, b) => Number(b.enabled) - Number(a.enabled),
+      ),
+    [state.keys],
+  );
+  const filtered = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return ordered.filter((key) => {
+      const matchesStatus =
+        status === "all" ||
+        (status === "active" ? key.enabled : !key.enabled);
+      const matchesSearch =
+        !needle ||
+        `${key.name} ${key.prefix}`.toLowerCase().includes(needle);
+      return matchesStatus && matchesSearch;
+    });
+  }, [ordered, search, status]);
+
+  const activeCount = state.keys.filter((key) => key.enabled).length;
+  const revokedCount = state.keys.length - activeCount;
+  const noKeys = state.keys.length === 0;
+
+  const columns: Column[] = [
+    { key: "name", label: t.name },
+    { key: "models", label: t.keyModels },
+    { key: "rpm", label: t.rpm, align: "right", className: "rp-keys-col-rpm" },
+    { key: "status", label: t.status },
+    { key: "lastUsed", label: k.lastUsed },
+    { key: "created", label: t.createdAt, className: "rp-keys-col-created" },
+    { key: "actions", label: t.actions, className: "rp-keys-col-actions" },
   ];
+
+  const action = (key: AccessKey) =>
+    key.enabled ? (
+      <IconButton
+        label={`${t.revoke}: ${key.name}`}
+        color="danger"
+        onPress={() => setRevoke(key)}
+      >
+        <Trash2 size={16} />
+      </IconButton>
+    ) : null;
+
+  const lastUsedCell = (key: AccessKey) => {
+    const last = lastUsed.get(key.id);
+    return last ? (
+      <Link href={`/app/usage?key=${key.id}`} className="rp-keys-last-used">
+        <DateText value={last} />
+      </Link>
+    ) : (
+      <span className="rp-keys-never">{k.noRequestsLoaded}</span>
+    );
+  };
+
   return (
-    <>
+    <ListPage>
       <PageHeader
         title={t.keys}
-        description={t.keysDescription}
-        action={
-          <Button
-            color="primary"
-            startContent={<Plus size={16} />}
-            onPress={() => setAdding(true)}
-          >
-            {t.createKey}
-          </Button>
+        description={
+          isAdmin
+            ? k.adminDescription.replace("{project}", state.project.name)
+            : t.keysDescription
         }
-      />
-      <div className="rp-console-resource-summary">
-        <div>
-          <span>{c.keysConfigured}</span>
-          <strong>{count(state.keys.length)}</strong>
-        </div>
-        <div>
-          <span>{c.activeKeys}</span>
-          <strong>
-            {count(state.keys.filter((key) => key.enabled).length)}
-          </strong>
-        </div>
-        <div>
-          <span>{c.keyRevokedCount}</span>
-          <strong>
-            {count(state.keys.filter((key) => !key.enabled).length)}
-          </strong>
-        </div>
-      </div>
-      <DataTable
-        caption={t.keys}
-        columns={[
-          t.name,
-          t.prefix,
-          t.model,
-          t.rpm,
-          t.status,
-          t.createdAt,
-          t.actions,
-        ]}
-        rows={state.keys.map((key) => [
-          <Truncated key="name" text={key.name} className="max-w-52" />,
-          <code key="prefix" className="text-xs">
-            {key.prefix}••••
-          </code>,
-          // The full list stays readable in the tooltip; a long list of model
-          // IDs would otherwise push every other column off the table.
-          <Truncated
-            key="models"
-            text={key.models.length ? key.models.join(", ") : t.allModels}
-            className="max-w-40"
-          />,
-          count(key.rpm),
-          <Status key="enabled" {...resourceStatus(key.enabled, "key")} />,
-          dateShort(key.created_at),
-          key.enabled ? (
-            <IconButton
-              key="revoke"
-              label={t.revoke}
-              color="danger"
-              onPress={() => setRevoke(key)}
-            >
-              <Trash2 size={16} />
-            </IconButton>
-          ) : (
-            t.emptyValue
-          ),
-        ])}
-        empty={
-          <Empty
-            title={t.noKeys}
-            body={t.noKeysBody}
-            action={
+        action={
+          <div className="rp-keys-header-actions">
+            <Button variant="bordered" onPress={() => setDocs(true)}>
+              {t.integration}
+            </Button>
+            {!noKeys && (
               <Button
                 color="primary"
                 startContent={<Plus size={16} />}
@@ -133,83 +421,186 @@ export function Keys() {
               >
                 {t.createKey}
               </Button>
-            }
-          />
+            )}
+          </div>
         }
       />
-      <section className="rp-console-key-guide">
-        <div className="rp-console-section-heading">
-          <div>
-            <p className="rp-console-eyebrow">{c.developerResources}</p>
-            <h2>{t.integrationBase}</h2>
-          </div>
-          <Button variant="light" size="sm" onPress={() => setDocs(true)}>
-            {t.integration}
-          </Button>
+      {isAdmin && (
+        <div className="rp-keys-admin-note">
+          <InfoLine>
+            {k.adminScope}{" "}
+            <Link href="/app/customers" className="rp-keys-link">
+              {k.reviewWorkspaces}
+            </Link>
+          </InfoLine>
         </div>
-        <div className="grid gap-4 lg:grid-cols-2">
-          {sdkOrder(byApi).map((provider) => (
-            <CodeBlock
-              key={provider}
-              label={`${sdkLabel(provider)} · ${modelCount(byApi[provider].length)}`}
-              code={sdkBaseURL(baseURL, provider)}
+      )}
+      {!noKeys && (
+        <ListToolbar
+          summary={t.showingOf
+            .replace("{shown}", count(filtered.length))
+            .replace("{total}", count(state.keys.length))}
+        >
+          <FilterTabs
+            label={k.filterKeys}
+            value={status}
+            onChange={(next) => setStatus(next as "all" | "active" | "revoked")}
+            options={[
+              { key: "all", label: t.all, count: state.keys.length },
+              { key: "active", label: k.filterActive, count: activeCount },
+              { key: "revoked", label: k.filterRevoked, count: revokedCount },
+            ]}
+          />
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            label={k.searchKeys}
+            placeholder={k.searchKeys}
+            className="rp-keys-search"
+          />
+        </ListToolbar>
+      )}
+      <DataTable
+        caption={t.keys}
+        columns={columns}
+        dense
+        resetKey={`${status}|${search}`}
+        rowKeys={filtered.map((key) => key.id)}
+        rowClassName={(index) =>
+          filtered[index] && !filtered[index].enabled
+            ? "rp-keys-row-revoked"
+            : undefined
+        }
+        rows={filtered.map((key) => [
+          <div className="rp-keys-name" key="name">
+            <span className="rp-keys-name-text" title={key.name}>
+              {key.name}
+            </span>
+            <span className="rp-keys-meta">
+              <code className="rp-keys-prefix">{key.prefix}••••</code>
+              <span className="rp-keys-created-meta">
+                <DateText value={key.created_at} />
+              </span>
+            </span>
+          </div>,
+          <ModelAccess key="models" models={key.models} />,
+          count(key.rpm),
+          <Status key="status" {...resourceStatus(key.enabled, "key")} />,
+          <div className="rp-keys-last" key="last">
+            {lastUsedCell(key)}
+          </div>,
+          <DateText key="created" value={key.created_at} />,
+          action(key),
+        ])}
+        mobileCard={(_row, index) => {
+          const key = filtered[index];
+          if (!key) return null;
+          return (
+            <div className="rp-keys-card">
+              <div className="rp-keys-card-head">
+                <div className="rp-keys-name">
+                  <span className="rp-keys-name-text" title={key.name}>
+                    {key.name}
+                  </span>
+                  <span className="rp-keys-meta">
+                    <code className="rp-keys-prefix">{key.prefix}••••</code>
+                  </span>
+                </div>
+                <Status {...resourceStatus(key.enabled, "key")} />
+              </div>
+              <p className="rp-keys-card-meta">
+                <span>
+                  {key.models.length ? modelCount(key.models.length) : t.allModels}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {count(key.rpm)} {t.rpm.toLowerCase()}
+                </span>
+              </p>
+              <div className="rp-keys-card-foot">
+                <span className="rp-keys-card-last">{lastUsedCell(key)}</span>
+                {action(key)}
+              </div>
+            </div>
+          );
+        }}
+        pageSize={pageSize}
+        footer={
+          <span>
+            <span className="rp-keys-footer-lastused">{k.lastUsedScope} </span>
+            {state.keys.length >= keyCap
+              ? k.keysCap
+              : k.keysScope.replace("{count}", count(state.keys.length))}
+          </span>
+        }
+        empty={
+          noKeys ? (
+            <Empty
+              title={t.noKeys}
+              body={t.noKeysBody}
+              action={
+                <Button
+                  color="primary"
+                  startContent={<Plus size={16} />}
+                  onPress={() => setAdding(true)}
+                >
+                  {t.createKey}
+                </Button>
+              }
             />
-          ))}
-        </div>
-      </section>
+          ) : (
+            <Empty
+              title={t.noResults}
+              body={`${t.resetSearch} ${k.searchScope}`}
+              action={
+                <Button
+                  variant="bordered"
+                  onPress={() => {
+                    setSearch("");
+                    setStatus("all");
+                  }}
+                >
+                  {k.clearFilters}
+                </Button>
+              }
+            />
+          )
+        }
+      />
       {adding && (
-        <ResourceForm
-          title={t.createKey}
-          fields={fields}
-          initial={{ name: "", rpm: 60, models: "" }}
-          submitLabel={t.createKey}
+        <KeyForm
+          models={state.models}
           onClose={() => setAdding(false)}
           onSubmit={async (values) => {
-            const result = await api<{ secret: string }>("/api/keys", {
-              name: values.name,
-              rpm: Number(values.rpm),
-              models: String(values.models)
-                .split(",")
-                .map((s) => s.trim())
-                .filter(Boolean),
+            const result = await api<{ key?: AccessKey; secret: string }>(
+              "/api/keys",
+              values,
+            );
+            setCreated({
+              name: result.key?.name ?? values.name,
+              secret: result.secret,
+              models: result.key?.models ?? values.models,
+              rpm: result.key?.rpm ?? values.rpm,
             });
-            setSecret(result.secret);
             await refresh();
           }}
         />
       )}
-      {secret && (
-        <Dialog
-          isOpen
-          onClose={() => setSecret("")}
-          title={t.secretTitle}
-          size="lg"
-          className="rp-modal max-h-[85dvh]"
-          footer={
-            <Button color="primary" onPress={() => setSecret("")}>
-              {t.close}
-            </Button>
-          }
-        >
-          <p className="text-sm leading-6 text-default-500">{t.secretBody}</p>
-          <div className="mt-3 flex items-center gap-3 rounded-[3px] border border-default-200 p-3">
-            <code
-              aria-label={t.keySecretLabel}
-              className="min-w-0 flex-1 break-all text-xs"
-            >
-              {secret}
-            </code>
-            <CopyButton value={secret} />
-          </div>
-        </Dialog>
+      {created && (
+        <SecretDialog
+          name={created.name}
+          secret={created.secret}
+          models={created.models}
+          rpm={created.rpm}
+          baseURL={baseURL}
+          onClose={() => setCreated(null)}
+        />
       )}
       {revoke && (
-        <Confirm
-          title={`${t.revokeTitle}: ${revoke.name}`}
-          body={t.revokeBody}
-          action={t.revoke}
+        <RevokeDialog
+          target={revoke}
           onClose={() => setRevoke(null)}
-          onConfirm={async () => {
+          onRevoke={async () => {
             await api(`/api/keys/${revoke.id}`, undefined, "DELETE");
             await refresh();
             addToast({ title: t.keyRevoked, color: "success" });
@@ -217,8 +608,12 @@ export function Keys() {
         />
       )}
       {docs && (
-        <Integration models={state.models} appURL={baseURL} onClose={() => setDocs(false)} />
+        <Integration
+          models={state.models}
+          appURL={baseURL}
+          onClose={() => setDocs(false)}
+        />
       )}
-    </>
+    </ListPage>
   );
 }
