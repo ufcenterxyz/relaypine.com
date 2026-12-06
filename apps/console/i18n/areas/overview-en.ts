@@ -26,7 +26,7 @@ export const overviewEn = {
   tableScope: "Showing the latest {shown} of {total} requests in this snapshot.",
   tableScopeAll:
     "Showing the latest {shown} of {total} requests across all workspaces.",
-  detailsFor: "Details: {model}, {time}",
+  detailsFor: "Details: {model}, {time}, {id}",
   // The operator's gateway overview.
   gatewayEyebrow: "GATEWAY",
   gatewayTitle: "Gateway overview",
@@ -49,14 +49,11 @@ export const overviewEn = {
   modelMany: "{count} models are not priced.",
   proxyOne: "1 egress proxy is disabled.",
   proxyMany: "{count} egress proxies are disabled.",
-  workspaceOne: "1 workspace has no requests in the loaded history.",
-  workspaceMany: "{count} workspaces have no requests in the loaded history.",
   errorsRate: "{rate} of the latest {count} requests have errors.",
   reviewCredentials: "Review credentials",
   reviewHosts: "Review hosts",
   setRates: "Set rates",
   reviewProxies: "Review proxies",
-  viewWorkspaces: "View workspaces",
   viewErrors: "View errors",
   // The operator's own workspace.
   ownEyebrow: "YOUR WORKSPACE",

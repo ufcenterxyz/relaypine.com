@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Button } from "@heroui/react";
+import { Button, Tooltip } from "@heroui/react";
 import {
   Activity,
   AlertTriangle,
@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { en as t } from "@/i18n/en";
 import { consoleEn as c } from "@/i18n/console-en";
+import { statusEn } from "@/i18n/status-en";
 import { overviewEn as o } from "@/i18n/areas/overview-en";
 import { count, dateShort, money, moneyExact, percent } from "@/lib/format";
 import { isErrorRequest, requestStatus } from "@/lib/status";
@@ -34,7 +35,6 @@ import {
   DataTable,
   DateText,
   Empty,
-  IconButton,
   Metric,
   MetricStrip,
   PageHeader,
@@ -74,6 +74,49 @@ const plural = (one: string, many: string, n: number) =>
 const isCompleted = (request: RequestLog) =>
   !isErrorRequest(request) &&
   (request.status === "completed" || request.status === "success");
+
+// A model the gateway can serve but that has no rates to charge with. A
+// usage-only model is billed by its upstream, so it never needs rates here:
+// the Models page's "Needs pricing" tab counts the same thing.
+const needsPricing = (model: Model) =>
+  model.billing_mode !== "usage_only" && !isPriced(model);
+
+// The tokens of a request as text. "Usage unknown" is printed once per row:
+// the status says it when the request's own status is unknown, so the tokens
+// text says it otherwise.
+const tokensText = (request: RequestLog) =>
+  request.usage.known
+    ? `${count(requestTokens(request.usage))} ${t.tokens}`
+    : request.status === "unknown"
+      ? "—"
+      : statusEn.usageUnknown;
+
+// The row's keyboard control. IconButton gives one string to both the tooltip
+// and the accessible name, and the name has to carry the request id to be
+// unique per row. Until IconButton takes an ariaLabel of its own (shared
+// change request), the page renders the same button with a short tooltip.
+function DetailsButton({
+  label,
+  onPress,
+}: {
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Tooltip content={t.details}>
+      <Button
+        aria-label={label}
+        isIconOnly
+        variant="light"
+        size="sm"
+        className="rp-icon-button"
+        onPress={onPress}
+      >
+        <Eye size={16} />
+      </Button>
+    </Tooltip>
+  );
+}
 
 // The hosts and credentials of the Upstreams page's own tables. Backup routes
 // are listed there in a section of their own, so the counts here match it.
@@ -156,10 +199,6 @@ function RequestActivity({
       ? `; ${count(withoutUsage)} requests have no usage`
       : "",
   });
-  const tokensText = (request: RequestLog) =>
-    request.usage.known
-      ? `${count(requestTokens(request.usage))} ${t.tokens}`
-      : c.unknownUsage;
   return (
     <section
       className="rp-console-activity-panel"
@@ -290,22 +329,17 @@ function RecentRequests({
   workspaceName: (id: string) => string;
   onOpen: (request: RequestLog) => void;
 }) {
-  // "Usage unknown" is printed once per row: the status chip says it when the
-  // request's own status is unknown, and the tokens cell says it otherwise.
-  const tokensText = (request: RequestLog) =>
-    request.usage.known
-      ? `${count(requestTokens(request.usage))} ${t.tokens}`
-      : request.status === "unknown"
-        ? "—"
-        : c.unknownUsage;
   const tokensCell = (request: RequestLog) =>
     request.usage.known
       ? count(requestTokens(request.usage))
       : tokensText(request);
+  // The name of the row action is unique per row: two requests of one model in
+  // the same minute are told apart by the request id.
   const detailsLabel = (request: RequestLog) =>
     fill(o.detailsFor, {
       model: request.model,
       time: dateShort(request.created_at),
+      id: request.id,
     });
   return (
     <DataTable
@@ -340,11 +374,15 @@ function RecentRequests({
             ]
           : []),
         <span key="model" className="rp-overview-model">
-          <span className="font-mono text-xs">{request.model}</span>
+          {/* A long model id, and the workspace printed under it at the narrow
+              widths, are cut short with the whole value in the tooltip, so the
+              Details column never leaves the table. */}
+          <Truncated text={request.model} className="rp-overview-model-name" />
           {allWorkspaces && (
-            <span className="rp-overview-model-workspace">
-              {workspaceName(request.tenant_id)}
-            </span>
+            <Truncated
+              text={workspaceName(request.tenant_id)}
+              className="rp-overview-model-workspace"
+            />
           )}
         </span>,
         <RequestStatus key="status" request={request} />,
@@ -354,13 +392,11 @@ function RecentRequests({
         <span key="charge" className="font-mono text-xs">
           {requestCharge(request)}
         </span>,
-        <IconButton
+        <DetailsButton
           key="details"
           label={detailsLabel(request)}
           onPress={() => onOpen(request)}
-        >
-          <Eye size={16} />
-        </IconButton>,
+        />,
       ])}
       rowKeys={requests.map((request) => request.id)}
       onRowClick={(index) => onOpen(requests[index])}
@@ -384,12 +420,10 @@ function RecentRequests({
                 <span>{requestCharge(request)}</span>
               </div>
             </div>
-            <IconButton
+            <DetailsButton
               label={detailsLabel(request)}
               onPress={() => onOpen(request)}
-            >
-              <Eye size={16} />
-            </IconButton>
+            />
           </div>
         );
       }}
@@ -471,23 +505,18 @@ function GatewayOverview({ state }: { state: Snapshot }) {
   ).length;
   const enabledModels = state.models.filter((model) => model.enabled).length;
   const enabledProxies = proxies.filter((proxy) => proxy.enabled).length;
-  const notPriced = state.models.filter((model) => !isPriced(model)).length;
+  const notPriced = state.models.filter(needsPricing).length;
   const suspended = customers.filter(
     (customer) => customer.status !== "active",
   ).length;
   // A zero budget disables the local cap, so only a positive budget can be
-  // used up. Workspaces that sent nothing in the loaded history are the ones
-  // the Workspaces page calls inactive.
+  // used up. What a credential holds for requests in flight counts against the
+  // cap as well, which is what the Upstreams page's budget filter does.
   const budgetUsed = credentials.filter(
     (credential) =>
       credential.budget_micros > 0 &&
-      credential.spent_micros >= credential.budget_micros,
-  ).length;
-  const activeTenants = new Set(
-    state.requests.map((request) => request.tenant_id),
-  );
-  const inactive = customers.filter(
-    (customer) => !activeTenants.has(customer.id),
+      credential.spent_micros + credential.held_micros >=
+        credential.budget_micros,
   ).length;
   const errorRate = state.requests.length
     ? state.requests.filter(isErrorRequest).length / state.requests.length
@@ -525,13 +554,6 @@ function GatewayOverview({ state }: { state: Snapshot }) {
       text: plural(o.proxyOne, o.proxyMany, proxies.length - enabledProxies),
       link: o.reviewProxies,
       href: "/app/proxies?filter=disabled",
-    });
-  if (inactive)
-    attention.push({
-      key: "workspaces",
-      text: plural(o.workspaceOne, o.workspaceMany, inactive),
-      link: o.viewWorkspaces,
-      href: "/app/customers?filter=inactive",
     });
   if (errorRate > ERROR_RATE_LIMIT)
     attention.push({
@@ -760,6 +782,29 @@ export function Overview() {
   const isOperator = state.surface === "admin" && state.user.operator;
   const [docs, setDocs] = useState(false);
   const [detail, setDetail] = useState<RequestLog | null>(null);
+  // Escape with the focus on a control that carries a tooltip closes the
+  // tooltip, and the shared Dialog then leaves every later Escape to HeroUI,
+  // which stops closing the dialog for as long as the focus stays there. The
+  // page closes its own dialog on an Escape that has no nested overlay left to
+  // close; the fix itself belongs in the shared Dialog (change request filed).
+  useEffect(() => {
+    if (!docs && !detail) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const dialog = document.querySelector<HTMLElement>("[role='dialog']");
+      const active = document.activeElement;
+      if (!dialog || !active || !dialog.contains(active)) return;
+      // A tooltip, listbox or menu inside the dialog closes first.
+      if (
+        document.querySelector("[role='tooltip'], [role='listbox'], [role='menu']")
+      )
+        return;
+      setDocs(false);
+      setDetail(null);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [docs, detail]);
   const requests = state.requests;
   const hasActivity = requests.length > 0;
   const available = state.wallet.balance_micros - state.wallet.held_micros;

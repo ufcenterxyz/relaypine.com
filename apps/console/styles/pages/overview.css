@@ -245,12 +245,25 @@
 .rp-overview-model-workspace {
   display: none;
 }
+/* The model id is cut short at a width the columns can spare, with the whole
+   id in the tooltip, so a long id never pushes the Details column out of the
+   table. The workspace printed under it at the narrow widths is cut the same
+   way. */
+.rp-overview-model-name {
+  max-width: 26ch;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+}
 @media (max-width: 1163px) {
   .rp-overview .rp-overview-col-workspace {
     display: none;
   }
+  .rp-overview-model-name {
+    max-width: 18ch;
+  }
   .rp-overview-model-workspace {
     display: block;
+    max-width: 18ch;
     margin-top: 3px;
     font-size: 12px;
     color: var(--rp-muted);
