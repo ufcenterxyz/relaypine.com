@@ -5,10 +5,11 @@
 
 /* --- The keys table ---------------------------------------------------- */
 /* The shared table pads its cells 15px 20px and never wraps; seven columns
-   need narrower gutters and a row height the row action does not set. */
+   need narrower gutters and a row height the row action does not set. The
+   block padding is 5px, so a row of a name over its prefix is 49px. */
 .rp-data-table:has(.rp-keys-name) .route-table th,
 .rp-data-table:has(.rp-keys-name) .route-table td {
-  padding-block: 10px;
+  padding-block: 5px;
   padding-inline: 12px;
 }
 .rp-data-table:has(.rp-keys-name) .route-table th:first-child,
@@ -26,12 +27,15 @@
   text-align: right;
 }
 
-/* Name: two lines at most, with the key prefix in mono beneath it. */
+/* Name: two lines at most, with the key prefix in mono beneath it. The name
+   breaks anywhere, so a 100-character name with no space in it wraps inside
+   its own box instead of widening the column or the card. */
 .rp-keys-name {
   display: flex;
   flex-direction: column;
   gap: 3px;
   max-width: 200px;
+  min-width: 0;
   white-space: normal;
 }
 .rp-keys-name-text {
@@ -39,6 +43,8 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  min-width: 0;
+  overflow-wrap: anywhere;
   line-height: 1.4;
 }
 .rp-keys-meta {
@@ -75,6 +81,7 @@
   color: var(--rp-muted);
 }
 .rp-keys-models {
+  position: relative;
   padding: 0;
   border: 0;
   background: none;
@@ -85,6 +92,13 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
+/* The trigger is a line of text; its hit area is 44px tall on a touch screen
+   without the row or the card line growing. */
+.rp-keys-models::after {
+  content: "";
+  position: absolute;
+  inset: -13px 0;
+}
 .rp-keys-models:hover,
 .rp-keys-models:focus-visible {
   text-decoration-color: currentColor;
@@ -92,13 +106,17 @@
 .rp-keys-models-list {
   display: grid;
   gap: 5px;
+  max-height: min(60vh, 24rem);
   margin: 0;
   padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
 }
 .rp-keys-models-list code {
   font-family: var(--font-geist-mono), monospace;
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 /* Last used: the newest request in the loaded history, or why there is none.
@@ -108,18 +126,17 @@
   max-width: 180px;
   white-space: normal;
 }
-.rp-keys-last-used,
 .rp-keys-link {
   color: var(--rp-accent);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-/* A date is never broken over two lines; the column takes the width. */
-.rp-keys-last-used {
-  white-space: nowrap;
-}
 .rp-keys-never {
   color: var(--rp-muted);
+}
+/* A date is never broken over two lines; the column takes the width. */
+.rp-keys-last time {
+  white-space: nowrap;
 }
 
 /* A revoked key is muted; its status chip keeps its own contrast. */
@@ -201,9 +218,14 @@
   min-width: 0;
   max-width: none;
 }
+/* The status chip keeps its width; the name takes what is left. */
+.rp-keys-card-head .rp-status {
+  flex-shrink: 0;
+}
 .rp-keys-card-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 2px 8px;
   margin: 0;
   color: var(--rp-muted);
@@ -220,11 +242,13 @@
   min-width: 0;
   font-size: 12px;
 }
-/* On a phone the Last used column is a card line, so the note that explains
-   the column would only take room away from the rows. */
-@media (max-width: 719.98px) {
-  .rp-keys-footer-lastused {
-    display: none;
+
+/* The dialogs of this page: a touch target is 44px tall. The console-wide
+   rule belongs in styles/components.css; until it is there, this covers the
+   create, secret and revoke dialogs. */
+@media (max-width: 719.98px), (pointer: coarse) {
+  .rp-keys-dialog .rp-dialog-footer > button {
+    min-height: 44px;
   }
 }
 

@@ -128,7 +128,7 @@ export function KeyForm({
       title={t.createKey}
       description={k.createDescription}
       size="lg"
-      className="rp-modal max-h-[88dvh]"
+      className="rp-modal rp-keys-dialog max-h-[88dvh]"
       onSubmit={submit}
       footer={
         <>
@@ -226,9 +226,10 @@ export function KeyForm({
                       <Checkbox
                         isSelected={selected.includes(model.id)}
                         onValueChange={(on) => toggle(model.id, on)}
+                        aria-label={`${model.id} ${model.name}`}
                       >
                         <span className="rp-key-form-model">
-                          <code>{model.id}</code>
+                          <code>{model.id}</code>{" "}
                           <span>{model.name}</span>
                         </span>
                       </Checkbox>

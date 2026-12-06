@@ -20,7 +20,6 @@ export const keysEn = {
     "Last used is the newest request for the key among the 100 most recent requests in this snapshot. A key with no request there may still be in use.",
   noRequestsLoaded: "No requests in the loaded history",
   modelsListTitle: "Models this key can call",
-  allModelsShort: "All enabled models",
 
   // Create dialog
   createEyebrow: "API KEY",
@@ -49,7 +48,6 @@ export const keysEn = {
   baseURLsHelp: "Point your SDK at the endpoint of the API it calls.",
   scopeTitle: "What this key can do",
   savedIt: "I've saved it",
-  closeConfirmTitle: "Close without copying?",
   closeConfirmBody:
     "This secret will not be shown again. Copy it now, or close and create a new key.",
   closeWithoutCopying: "Close without copying",

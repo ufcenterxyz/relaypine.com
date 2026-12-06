@@ -1,12 +1,12 @@
 "use client";
-import { useMemo, useRef, useState, useEffect } from "react";
+import { useId, useMemo, useRef, useState, useEffect } from "react";
 import { Button, Popover, PopoverContent, PopoverTrigger, addToast } from "@heroui/react";
 import { AlertTriangle, Check, Copy, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { en as t } from "@/i18n/en";
 import { keysEn as k } from "@/i18n/areas/keys-en";
 import { api, errorMessage } from "@/lib/api";
-import { count } from "@/lib/format";
+import { count, dateTime } from "@/lib/format";
 import { resourceStatus } from "@/lib/status";
 import type { AccessKey } from "@/lib/types";
 import { useConsole } from "../console-provider";
@@ -44,8 +44,10 @@ const shorten = (value: string, max = 40) => {
   return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 };
 
-// The models a key may call: the count, with every ID in a popover.
+// The models a key may call: the count, with every ID in a popover. The list
+// scrolls inside the popover, so a key with 100 models stays readable.
 function ModelAccess({ models }: { models: string[] }) {
+  const titleId = useId();
   if (!models.length) return <span className="rp-keys-all">{t.allModels}</span>;
   return (
     <Popover placement="bottom" showArrow>
@@ -54,9 +56,15 @@ function ModelAccess({ models }: { models: string[] }) {
           {modelCount(models.length)}
         </button>
       </PopoverTrigger>
-      <PopoverContent className="max-w-[min(22rem,calc(100vw-2rem))] items-start px-4 py-3 text-left">
-        <p className="mb-2 text-sm font-medium">{k.modelsListTitle}</p>
-        <ul className="rp-keys-models-list">
+      <PopoverContent
+        role="dialog"
+        aria-label={k.modelsListTitle}
+        className="max-w-[min(22rem,calc(100vw-2rem))] items-start px-4 py-3 text-left"
+      >
+        <p id={titleId} className="mb-2 text-sm font-medium">
+          {k.modelsListTitle}
+        </p>
+        <ul className="rp-keys-models-list" aria-labelledby={titleId}>
           {models.map((id) => (
             <li key={id}>
               <code>{id}</code>
@@ -88,6 +96,7 @@ function SecretDialog({
   const [copied, setCopied] = useState(false);
   const [warning, setWarning] = useState(false);
   const warningRef = useRef<HTMLDivElement>(null);
+  const copyRef = useRef<HTMLButtonElement>(null);
   const secretId = "rp-keys-secret-label";
   // The warning takes focus when it appears, so the reason the dialog is
   // still open is where the keyboard is.
@@ -116,7 +125,7 @@ function SecretDialog({
       title={t.secretTitle}
       description={t.secretBody}
       size="lg"
-      className="rp-modal max-h-[85dvh]"
+      className="rp-modal rp-keys-dialog max-h-[85dvh]"
       footer={
         <Button variant="bordered" onPress={onClose}>
           {k.savedIt}
@@ -133,6 +142,7 @@ function SecretDialog({
             {secret}
           </code>
           <Button
+            ref={copyRef}
             color="primary"
             className="rp-keys-copy"
             startContent={
@@ -157,7 +167,16 @@ function SecretDialog({
                 <Button color="danger" size="sm" onPress={onClose}>
                   {k.closeWithoutCopying}
                 </Button>
-                <Button variant="light" size="sm" onPress={() => setWarning(false)}>
+                <Button
+                  variant="light"
+                  size="sm"
+                  onPress={() => {
+                    setWarning(false);
+                    // The alert the keyboard was on goes away with the warning,
+                    // so focus moves to the action it was steering toward.
+                    copyRef.current?.focus({ preventScroll: true });
+                  }}
+                >
                   {k.back}
                 </Button>
               </div>
@@ -239,7 +258,7 @@ function RevokeDialog({
         </span>
       }
       size="md"
-      className="rp-modal max-h-[85dvh]"
+      className="rp-modal rp-keys-dialog max-h-[85dvh]"
       footer={
         <>
           <Button variant="light" onPress={onClose}>
@@ -263,7 +282,9 @@ function RevokeDialog({
               }
             }}
           >
-            {t.revoke}
+            <span title={target.name}>
+              {k.revokeName.replace("{name}", shorten(target.name))}
+            </span>
           </BusyButton>
         </>
       }
@@ -302,7 +323,9 @@ function RevokeDialog({
         <div>
           <dt>{k.revokeDetailCreated}</dt>
           <dd>
-            <DateText value={target.created_at} />
+            <time dateTime={target.created_at}>
+              {dateTime(target.created_at)}
+            </time>
           </dd>
         </div>
       </dl>
@@ -388,16 +411,39 @@ export function Keys() {
       </IconButton>
     ) : null;
 
+  // The newest request of a key in the loaded history. Usage does not read a
+  // `?key=` parameter yet, so this is text: a link here would open the
+  // unfiltered list of 100 requests with nothing saying the key was dropped.
   const lastUsedCell = (key: AccessKey) => {
     const last = lastUsed.get(key.id);
     return last ? (
-      <Link href={`/app/usage?key=${key.id}`} className="rp-keys-last-used">
-        <DateText value={last} />
-      </Link>
+      <DateText value={last} />
     ) : (
       <span className="rp-keys-never">{k.noRequestsLoaded}</span>
     );
   };
+
+  // After a successful revoke the row's action button is gone, so focus moves
+  // to the list: the row that took its place, the card that took its place on
+  // a phone, or the table's own scroll region when no row is left.
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (revoke || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    const targets = [
+      ".route-table tbody th[scope='row'] .rp-keys-name",
+      ".rp-data-table-cards .rp-keys-card .rp-keys-name",
+      ".rp-table-scroll",
+      ".rp-data-table button",
+    ];
+    for (const selector of targets) {
+      const element = document.querySelector<HTMLElement>(selector);
+      if (element && element.getClientRects().length) {
+        element.focus({ preventScroll: true });
+        return;
+      }
+    }
+  }, [revoke]);
 
   return (
     <ListPage>
@@ -472,7 +518,7 @@ export function Keys() {
             : undefined
         }
         rows={filtered.map((key) => [
-          <div className="rp-keys-name" key="name">
+          <div className="rp-keys-name" key="name" tabIndex={-1}>
             <span className="rp-keys-name-text" title={key.name}>
               {key.name}
             </span>
@@ -498,20 +544,21 @@ export function Keys() {
           return (
             <div className="rp-keys-card">
               <div className="rp-keys-card-head">
-                <div className="rp-keys-name">
+                <div className="rp-keys-name" tabIndex={-1}>
                   <span className="rp-keys-name-text" title={key.name}>
                     {key.name}
                   </span>
                   <span className="rp-keys-meta">
                     <code className="rp-keys-prefix">{key.prefix}••••</code>
+                    <span className="rp-keys-created-meta">
+                      <DateText value={key.created_at} />
+                    </span>
                   </span>
                 </div>
                 <Status {...resourceStatus(key.enabled, "key")} />
               </div>
               <p className="rp-keys-card-meta">
-                <span>
-                  {key.models.length ? modelCount(key.models.length) : t.allModels}
-                </span>
+                <ModelAccess models={key.models} />
                 <span aria-hidden="true">·</span>
                 <span>
                   {count(key.rpm)} {t.rpm.toLowerCase()}
@@ -527,7 +574,7 @@ export function Keys() {
         pageSize={pageSize}
         footer={
           <span>
-            <span className="rp-keys-footer-lastused">{k.lastUsedScope} </span>
+            {k.lastUsedScope}{" "}
             {state.keys.length >= keyCap
               ? k.keysCap
               : k.keysScope.replace("{count}", count(state.keys.length))}
@@ -603,6 +650,9 @@ export function Keys() {
           onRevoke={async () => {
             await api(`/api/keys/${revoke.id}`, undefined, "DELETE");
             await refresh();
+            // The row's action is gone once the dialog closes, so the effect
+            // above moves focus into the list when it does.
+            restoreFocus.current = true;
             addToast({ title: t.keyRevoked, color: "success" });
           }}
         />
