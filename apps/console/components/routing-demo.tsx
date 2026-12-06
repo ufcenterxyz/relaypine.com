@@ -10,32 +10,33 @@ import {
   Route,
 } from "lucide-react";
 import { useInView, useReducedMotion } from "framer-motion";
-import { routingDemo as d } from "@/i18n/routing-demo-en";
+import type { LandingCopy } from "./marketing";
 
 type Provider = "openai" | "claude";
 type Strategy = "load" | "budget";
-
-// Fixed teaching data. The demo never calls an upstream or reads account data.
-const candidates = [
-  { id: "01", rpm: 72, budget: 240, proxy: d.proxyA },
-  { id: "02", rpm: 24, budget: 90, proxy: d.proxyB },
-  { id: "03", rpm: 100, budget: 400, proxy: d.direct },
-];
 
 function RoutingScene({
   provider,
   strategy,
   limited,
+  d,
 }: {
   provider: Provider;
   strategy: Strategy;
   limited: boolean;
+  d: LandingCopy["d"];
 }) {
   const root = useRef<HTMLDivElement>(null);
   const visible = useInView(root, { once: true, amount: 0.25 });
   const reducedMotion = useReducedMotion();
   const [phase, setPhase] = useState(0);
   const stage = reducedMotion ? 4 : phase;
+  // Fixed teaching data. The demo never calls an upstream or reads account data.
+  const candidates = [
+    { id: "01", rpm: 72, budget: 240, proxy: d.proxyA },
+    { id: "02", rpm: 24, budget: 90, proxy: d.proxyB },
+    { id: "03", rpm: 100, budget: 400, proxy: d.direct },
+  ];
   const pool = candidates.map((key) => ({
     ...key,
     rpm: limited && key.id === "02" ? 100 : key.rpm,
@@ -197,7 +198,9 @@ function RoutingScene({
             <CornerDownRight size={22} />
           </strong>
           <p role="status" aria-live="polite">
-            {complete ? result : d.decisionPending}
+            {/* The key is named from stage 3, so the line under it has to say
+                what is happening at stage 3 rather than repeat the wait. */}
+            {complete ? result : chosen ? d.decisionSelected : d.decisionPending}
           </p>
         </div>
         <div className="rp-route-egress">
@@ -213,7 +216,8 @@ function RoutingScene({
   );
 }
 
-export function RoutingDemo() {
+export function RoutingDemo({ copy }: { copy: LandingCopy }) {
+  const d = copy.d;
   const [provider, setProvider] = useState<Provider>("openai");
   const [strategy, setStrategy] = useState<Strategy>("load");
   const [limited, setLimited] = useState(false);
@@ -280,6 +284,7 @@ export function RoutingDemo() {
         provider={provider}
         strategy={strategy}
         limited={limited}
+        d={d}
       />
       <div className="rp-route-demo-actions">
         <label className="rp-route-saturation">

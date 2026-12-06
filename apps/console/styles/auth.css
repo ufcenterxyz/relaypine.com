@@ -13,7 +13,8 @@
 .rp-auth-footer > button { height: 44px; font-size: 13px; }
 .rp-auth-body [data-slot="input-wrapper"] { background: var(--rp-surface); border-radius: 3px; }
 .rp-auth-email-note { font-size: 12px; line-height: 1.65; color: var(--rp-muted); }
-.rp-auth-recipient { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--rp-line); padding: 0 0 12px; }
+/* The address has the row to itself; "Change email" sits under it. */
+.rp-auth-recipient { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; border-bottom: 1px solid var(--rp-line); padding: 0 0 12px; }
 @media (max-width: 480px) {
   .rp-auth-header { padding: 24px 24px 14px; }
   .rp-auth-identity { margin-bottom: 20px; }

@@ -13,7 +13,8 @@ export const authEn = {
   verify: "Verify and continue",
   changeEmail: "Change email",
   resend: "Resend code",
-  resendIn: "Resend in {seconds}s",
+  // {time} is m:ss, the same shape as the expiry countdown above the button.
+  resendIn: "Resend in {time}",
   resent: "A new code has been sent. Use the latest code in your inbox.",
   expiresIn: "Code expires in {time}.",
   expiredCode: "This code has expired. Request a new code to continue.",

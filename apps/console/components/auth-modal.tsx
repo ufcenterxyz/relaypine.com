@@ -3,9 +3,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button, Input, InputOtp } from "@heroui/react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
-import { en as t } from "@/i18n/en";
-import { authEn as w } from "@/i18n/auth-en";
 import { BrandMark, BusyButton, Dialog, ErrorBox } from "./shared";
+import type { LandingCopy } from "./marketing";
 import { ArrowRight, Mail } from "lucide-react";
 
 type Step = "email" | "code";
@@ -16,7 +15,12 @@ type CodeSent = {
 };
 type Verified = { status: "authenticated" };
 
-function requestError(error: unknown) {
+// Both countdowns in this dialog read the same way: m:ss.
+function clock(seconds: number) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function requestError(error: unknown, w: LandingCopy["w"]) {
   if (!(error instanceof ApiError)) return w.requestFailed;
   switch (error.code) {
     case "rate_limited":
@@ -38,7 +42,14 @@ function requestError(error: unknown) {
   }
 }
 
-export function AuthModal({ onClose }: { onClose: () => void }) {
+export function AuthModal({
+  onClose,
+  copy,
+}: {
+  onClose: () => void;
+  copy: LandingCopy;
+}) {
+  const { t, w, l } = copy;
   const router = useRouter();
   const [values, setValues] = useState({ name: "", email: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -58,7 +69,11 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
   const checking = step === "code";
   const resendSeconds = Math.max(0, Math.ceil((resendAt - now) / 1000));
   const expirySeconds = Math.max(0, Math.ceil((expiresAt - now) / 1000));
-  const expiryTime = `${Math.floor(expirySeconds / 60)}:${String(expirySeconds % 60).padStart(2, "0")}`;
+  const expiryTime = clock(expirySeconds);
+  const resendTime = clock(resendSeconds);
+  // The cooldown is not work in progress: the control stays a control, says
+  // how long is left, and ignores a press until it can send again.
+  const cooling = resendSeconds > 0;
 
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
@@ -143,7 +158,7 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
       if (error instanceof ApiError && error.code === "invalid_email") {
         setErrors({ email: t.invalidEmail });
       } else {
-        setError(requestError(error));
+        setError(requestError(error, w));
       }
       if (
         error instanceof ApiError &&
@@ -192,11 +207,11 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
         error instanceof ApiError &&
         ["invalid_code", "expired_code"].includes(error.code)
       ) {
-        setErrors({ code: requestError(error) });
+        setErrors({ code: requestError(error, w) });
         if (error.code === "expired_code") setExpiresAt(0);
         codeInput.current?.focus();
       } else {
-        setError(requestError(error));
+        setError(requestError(error, w));
       }
     } finally {
       if (!navigating) finish(controller);
@@ -211,6 +226,19 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
     inputWrapper: "h-12 border border-default-200 shadow-none",
     label: "font-medium text-xs",
   };
+  // One break opportunity, after the @, so a long address wraps between its
+  // two halves instead of inside the domain.
+  const at = sentEmail.indexOf("@");
+  const address =
+    at < 0 ? (
+      sentEmail
+    ) : (
+      <>
+        {sentEmail.slice(0, at + 1)}
+        <wbr />
+        {sentEmail.slice(at + 1)}
+      </>
+    );
   return (
     <Dialog
       isOpen
@@ -249,14 +277,12 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
                 {checking ? (
                   <>
                     <div className="rp-auth-recipient">
-                      <div className="min-w-0">
-                        <p className="mb-0.5 text-[11px] text-default-500">
-                          {w.codeSentTo}
-                        </p>
-                        <p className="break-all text-sm">{sentEmail}</p>
-                      </div>
+                      <p className="rp-auth-recipient-label">{w.codeSentTo}</p>
+                      {/* The address is the one thing to check here, so it has
+                          the row to itself and only wraps at the @. */}
+                      <p className="rp-auth-address">{address}</p>
                       <Button
-                        className="min-h-11 shrink-0 px-2"
+                        className="rp-auth-change"
                         size="sm"
                         variant="light"
                         onPress={changeEmail}
@@ -339,18 +365,18 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
                         {w.inboxHelp}
                       </p>
                       <BusyButton
-                        variant="light"
+                        variant="bordered"
                         size="sm"
                         color="default"
-                        className="mt-1 min-h-11 tabular-nums"
-                        busy={busy === "resend" || busy === "verify" || resendSeconds > 0}
-                        onPress={() => void sendCode(true)}
+                        className="rp-auth-resend mt-2 min-h-11 px-4 tabular-nums"
+                        busy={busy === "resend" || busy === "verify"}
+                        data-cooling={cooling || undefined}
+                        onPress={() => {
+                          if (!cooling) void sendCode(true);
+                        }}
                       >
-                        {resendSeconds > 0
-                          ? w.resendIn.replace(
-                              "{seconds}",
-                              String(resendSeconds),
-                            )
+                        {cooling
+                          ? w.resendIn.replace("{time}", resendTime)
                           : w.resend}
                       </BusyButton>
                     </div>
@@ -375,6 +401,9 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
                     />
                     <p className="rp-auth-email-note">
                       {w.loginNote}
+                    </p>
+                    <p className="rp-auth-email-note">
+                      {l.zeroBalance}
                     </p>
                   </>
                 )}

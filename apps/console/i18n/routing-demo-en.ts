@@ -37,6 +37,7 @@ export const routingDemo = {
   reasonFull: "Full keys are excluded before comparing capacity.",
   decision: "ROUTING DECISION",
   decisionPending: "Evaluating the key pool…",
+  decisionSelected: "Selected. Dispatching…",
   protocol: "Native protocol",
   credential: "SELECTED KEY",
   note: "Illustrative data. Other limits assumed available. Budgets are local caps, not provider balances. No API calls.",

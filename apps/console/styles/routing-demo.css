@@ -568,14 +568,14 @@
     gap: 9px;
   }
   .rp-route-checks {
-    font-size: 8px;
+    font-size: 11px;
     gap: 8px;
   }
   .rp-route-application {
-    font-size: 11px;
+    font-size: 12px;
   }
   .rp-route-inlet code {
-    font-size: 7px;
+    font-size: 11px;
   }
 }
 @media (max-width: 900px) {
@@ -621,6 +621,8 @@
   }
 }
 @media (max-width: 640px) {
+  /* No text in the simulator drops below 11px, and every control is a 44px
+     target: the phone is a first-class width, not a shrunk desktop. */
   .rp-route-heading {
     padding: 17px;
   }
@@ -631,7 +633,7 @@
     gap: 9px;
   }
   .rp-route-simulation {
-    font-size: 8px;
+    font-size: 11px;
   }
   .rp-route-controls {
     padding: 13px 17px;
@@ -645,45 +647,49 @@
     align-items: flex-start;
   }
   .rp-route-control-group > span {
-    font-size: 8px;
+    font-size: 11px;
   }
   .rp-route-segmented {
     gap: 10px;
   }
   .rp-route-segmented > button {
-    font-size: 10px;
+    font-size: 12px;
     padding: 6px 0;
-    min-height: 32px;
+    min-height: 44px;
   }
   .rp-route-replay {
     margin-left: auto;
     margin-top: 4px;
-    font-size: 9px;
-    min-height: 26px;
+    font-size: 12px;
+    min-height: 44px;
   }
   .rp-route-canvas {
     padding: 19px 15px 20px;
   }
   .rp-route-topology {
     height: 82px;
+    /* The inlet needs room for its request line, which must not break
+       mid-token; the gateway and the two checks share what is left. */
+    grid-template-columns: 1.3fr 0.7fr 1fr;
   }
   .rp-route-inlet {
     padding: 5px 5px 5px 0;
   }
   .rp-route-inlet .rp-route-micro {
-    font-size: 7px;
+    font-size: 11px;
     margin-bottom: 5px;
   }
   .rp-route-application {
-    font-size: 9px;
+    font-size: 12px;
     gap: 4px;
   }
   .rp-route-application > svg {
     width: 13px;
   }
   .rp-route-inlet code {
-    font-size: 7px;
+    font-size: 11px;
     margin-top: 4px;
+    white-space: nowrap;
   }
   .rp-route-gateway {
     width: 71px;
@@ -694,7 +700,7 @@
     width: 22px;
   }
   .rp-route-gateway > span {
-    font-size: 9px;
+    font-size: 11px;
   }
   .rp-route-entry {
     left: 20%;
@@ -706,15 +712,15 @@
   }
   .rp-route-checks {
     gap: 7px;
-    font-size: 7px;
+    font-size: 11px;
     padding-left: 5px;
   }
   .rp-route-checks > span {
     gap: 3px;
   }
   .rp-route-checks svg {
-    width: 9px;
-    height: 9px;
+    width: 11px;
+    height: 11px;
   }
   .rp-route-branches {
     height: 31px;
@@ -727,11 +733,11 @@
     padding: 11px 9px 0;
   }
   .rp-route-key-heading {
-    font-size: 8px;
+    font-size: 11px;
   }
   .rp-route-key-state {
-    width: 12px;
-    height: 12px;
+    width: 15px;
+    height: 15px;
   }
   .rp-route-load {
     flex-direction: column;
@@ -743,11 +749,11 @@
     font-size: 24px;
   }
   .rp-route-load small {
-    font-size: 8px;
+    font-size: 11px;
     margin-left: 2px;
   }
   .rp-route-load > span {
-    font-size: 8px;
+    font-size: 11px;
   }
   .rp-route-meter {
     margin-top: 9px;
@@ -759,13 +765,13 @@
     margin-top: 11px;
   }
   .rp-route-budget > span {
-    font-size: 8px;
-  }
-  .rp-route-budget > strong {
     font-size: 11px;
   }
+  .rp-route-budget > strong {
+    font-size: 12px;
+  }
   .rp-route-key-status {
-    font-size: 8px;
+    font-size: 11px;
     padding: 6px 8px;
     margin: 11px -9px 0;
   }
@@ -774,19 +780,19 @@
     gap: 0 18px;
   }
   .rp-route-micro {
-    font-size: 7px;
+    font-size: 11px;
   }
   .rp-route-events {
     gap: 10px;
     margin-top: 13px;
   }
   .rp-route-events > li {
-    font-size: 8px;
+    font-size: 11px;
     gap: 6px;
   }
   .rp-route-event-mark {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
     flex-shrink: 0;
   }
   .rp-route-result > strong {
@@ -797,32 +803,33 @@
     width: 17px;
   }
   .rp-route-result > p {
-    font-size: 8px;
+    font-size: 11px;
     min-height: 38px;
   }
   .rp-route-egress > span:nth-child(2) {
-    font-size: 8px;
+    font-size: 11px;
     margin-top: 5px;
   }
   .rp-route-egress > code {
-    font-size: 7px;
+    font-size: 11px;
   }
   .rp-route-demo-actions {
     padding: 8px 17px;
     gap: 12px;
   }
   .rp-route-saturation {
-    font-size: 9px;
+    font-size: 12px;
     gap: 8px;
     flex-shrink: 0;
+    min-height: 44px;
   }
   .rp-route-limit-help {
-    font-size: 8px;
+    font-size: 11px;
     line-height: 1.5;
   }
   .rp-route-demo-note {
     padding: 11px 17px;
-    font-size: 8px;
+    font-size: 11px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

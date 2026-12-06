@@ -1,2 +1,175 @@
 /* Styles that belong to the landing area only. Tokens and shared primitives
    live in globals.css and components.css. */
+
+/* --- Header ------------------------------------------------------------- */
+/* The language switch: the same two-state control as the simulator's, in the
+   page's own colours. */
+.rp-locale {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--rp-line);
+  border-radius: 3px;
+}
+.rp-locale > button {
+  min-width: 38px;
+  min-height: 38px;
+  padding-inline: 9px;
+  font-size: 11px;
+  color: var(--rp-muted);
+  transition:
+    color 160ms,
+    background 160ms;
+}
+.rp-locale > button:hover {
+  color: var(--rp-ink);
+}
+.rp-locale > button[aria-pressed="true"] {
+  background: var(--rp-ink);
+  color: var(--rp-paper);
+}
+
+/* --- Hero --------------------------------------------------------------- */
+/* The header has no room for the navigation on a phone; the routing section
+   is linked from the hero's own action row there instead. The selector
+   matches the one that lays the row out, so this wins at every width. */
+.rp-hero-actions > a.rp-hero-phone-nav {
+  display: none;
+}
+
+/* --- Source band -------------------------------------------------------- */
+/* The band keeps its edge in both themes: light on paper, a step up from the
+   page in the dark. */
+.rp-marketing {
+  --rp-source-bg: #101722;
+}
+.dark .rp-marketing {
+  --rp-source-bg: #172131;
+}
+.rp-source-section {
+  border-block: 1px solid var(--rp-line);
+}
+
+/* --- Final call to action ----------------------------------------------- */
+.rp-final-cta-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.rp-final-note {
+  max-width: 340px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--rp-muted);
+  text-align: right;
+}
+
+/* --- Sign-in dialog ----------------------------------------------------- */
+.rp-auth-recipient-label {
+  font-size: 11px;
+  color: var(--rp-muted);
+}
+/* Smaller mono type, and the only break the browser may take is the one after
+   the @, so a long address never splits inside its domain. */
+.rp-auth-address {
+  max-width: 100%;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+.rp-auth-change {
+  min-height: 44px;
+  margin-inline-start: -8px;
+  padding-inline: 8px;
+  font-size: 12px;
+  color: var(--rp-muted);
+}
+/* The cooldown is a wait, not work: the control keeps its border and its
+   label, and says how long is left. */
+.rp-auth-resend {
+  border-color: var(--rp-control-line);
+  font-size: 12px;
+}
+.rp-auth-resend[data-cooling="true"] {
+  color: var(--rp-muted);
+  border-color: var(--rp-line);
+}
+/* The OTP cells are controls: their border has to reach 3:1 like every other
+   control border. */
+.rp-auth-modal [data-slot="segment2"] {
+  border-color: var(--rp-control-line);
+}
+/* HeroUI's default close button is a 28px box; both landing dialogs get a
+   44px target without moving the glyph. */
+.rp-auth-modal [data-slot="close-button"],
+.rp-modal.rp-dialog [data-slot="close-button"] {
+  min-width: 44px;
+  min-height: 44px;
+  top: 6px;
+  inset-inline-end: 6px;
+}
+
+@media (max-width: 900px) {
+  .rp-final-cta-action {
+    align-items: flex-start;
+  }
+  .rp-final-note {
+    text-align: left;
+  }
+}
+@media (max-width: 640px) {
+  .rp-header-inner {
+    gap: 6px;
+  }
+  .rp-locale {
+    flex: 0 0 auto;
+  }
+  .rp-locale > button {
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: 6px;
+    white-space: nowrap;
+  }
+  .rp-hero-actions > a.rp-hero-phone-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12px;
+    min-height: 44px;
+  }
+  .rp-final-cta-action {
+    margin-top: 24px;
+  }
+  .rp-final-cta-action > button,
+  .rp-final-cta-action > a {
+    width: 100%;
+  }
+}
+/* Below 380px the header cannot hold the brand name and the sign-in control
+   side by side; the mark alone still identifies the page. */
+@media (max-width: 380px) {
+  .rp-header-inner .rp-brand > span:not(.rp-brand-mark) {
+    display: none;
+  }
+}
+/* A tablet is wider than a phone and still a touch device: the conversion
+   controls and the simulator's controls are 44px targets on any coarse
+   pointer, not only below 640px. */
+@media (pointer: coarse) {
+  .rp-header-signin,
+  .rp-header-actions > button,
+  .rp-locale > button,
+  .rp-route-segmented > button,
+  .rp-route-replay,
+  .rp-route-saturation,
+  .rp-footer-bottom > div > button,
+  .rp-footer-bottom > div > a {
+    min-height: 44px;
+  }
+  .rp-header-actions > button,
+  .rp-locale > button {
+    min-width: 44px;
+  }
+}

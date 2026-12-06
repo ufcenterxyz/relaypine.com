@@ -63,13 +63,18 @@
   border-left: 1px solid var(--rp-line);
 }
 .rp-header-signin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: var(--rp-ink);
   color: var(--rp-paper);
   border-radius: 3px;
   height: 38px;
+  min-height: 38px;
   padding-inline: 17px;
   font-size: 12px;
-  gap: 18px;
+  gap: 10px;
+  white-space: nowrap;
 }
 .rp-hero {
   padding-top: 60px;
@@ -113,9 +118,6 @@
 }
 .rp-hero h1 > span {
   display: block;
-}
-.rp-hero-second {
-  color: var(--rp-ink);
 }
 .rp-hero-aside {
   padding-bottom: 4px;
@@ -352,6 +354,8 @@
   border-top: 1px solid var(--rp-line);
 }
 .rp-capability-grid > article {
+  display: flex;
+  flex-direction: column;
   padding: 28px 30px 0;
   border-left: 1px solid var(--rp-line);
 }
@@ -385,16 +389,19 @@
   margin-top: 13px;
   max-width: 330px;
 }
+/* The mono line is pinned to the bottom of its card, so the three line up
+   however long the description above it is. */
 .rp-feature-detail {
   display: block;
   font-family: var(--font-geist-mono), monospace;
   color: var(--rp-muted);
   font-size: 9px;
   line-height: 1.6;
-  margin-top: 25px;
+  margin-top: auto;
+  padding-top: 25px;
 }
 .rp-source-section {
-  background: #101722;
+  background: var(--rp-source-bg, #101722);
   color: #e8edf5;
   padding-block: 73px;
 }
@@ -638,8 +645,18 @@
     gap: 40px;
     grid-template-columns: 1.2fr 1fr;
   }
+  /* The provider disclaimer stays: it takes a row of its own instead of
+     sharing one with the two links. */
+  .rp-footer-bottom {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .rp-footer-bottom > div {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
   .rp-footer-bottom > div > span {
-    display: none;
+    flex: 1 0 100%;
   }
 }
 @media (max-width: 640px) {
@@ -648,7 +665,7 @@
   }
   .rp-header-inner {
     min-height: 68px;
-    gap: 12px;
+    gap: 8px;
   }
   .rp-header-inner .rp-brand {
     font-size: 18px;
@@ -660,23 +677,31 @@
     border: 0;
     padding: 0;
     margin-left: auto;
-    gap: 0;
+    gap: 6px;
   }
-  .rp-header-actions > button:first-child {
-    min-width: 38px;
-    width: 38px;
+  /* Every control in the header is a 44px target on a phone. */
+  .rp-header-actions > button {
+    min-width: 44px;
+    width: 44px;
+    min-height: 44px;
+    height: 44px;
   }
-  .rp-header-signin {
+  .rp-header-actions > .rp-header-signin {
+    width: auto;
+    min-height: 44px;
+    height: 44px;
     font-size: 11px;
-    padding-inline: 11px;
-    gap: 8px;
-    min-width: 0;
+    padding-inline: 12px;
+    gap: 6px;
+  }
+  .rp-header-signin > svg {
+    display: none;
   }
   .rp-hero {
     padding-top: 30px;
   }
   .rp-hero-overline .rp-eyebrow {
-    font-size: 8px;
+    font-size: 11px;
     letter-spacing: 0.045em;
     gap: 8px;
   }
@@ -700,27 +725,27 @@
   }
   .rp-hero-actions {
     margin-top: 19px;
-    gap: 20px;
+    gap: 12px 20px;
   }
   .rp-hero-actions > button {
     font-size: 12px;
     height: 44px;
     padding-inline: 18px;
-    gap: 26px;
+    gap: 20px;
   }
   .rp-hero-actions > a {
     font-size: 12px;
   }
   .rp-hero-note {
     margin-top: 17px;
-    font-size: 9px;
+    font-size: 11px;
   }
   .rp-providers {
     padding-block: 18px;
     gap: 13px 14px;
   }
   .rp-providers .rp-eyebrow {
-    font-size: 8px;
+    font-size: 11px;
   }
   .rp-provider {
     flex-direction: column;
@@ -731,19 +756,19 @@
     font-size: 19px;
   }
   .rp-provider-detail {
-    font-size: 9px;
+    font-size: 11px;
   }
   .rp-workbench-section {
     padding-top: 25px;
   }
   .rp-section-index {
-    font-size: 8px;
+    font-size: 11px;
     gap: 10px;
     margin-bottom: 12px;
   }
   .rp-section-index > span:last-child {
     max-width: 135px;
-    font-size: 9px;
+    font-size: 11px;
     text-align: right;
     line-height: 1.5;
   }
@@ -756,7 +781,7 @@
     line-height: 1.12;
   }
   .rp-eyebrow {
-    font-size: 9px;
+    font-size: 11px;
   }
   .rp-section-copy h2 {
     margin-top: 18px;
@@ -781,10 +806,10 @@
     font-size: 10px;
   }
   .rp-sdk-language {
-    font-size: 8px;
+    font-size: 11px;
   }
   .rp-code-hint {
-    font-size: 9px;
+    font-size: 11px;
   }
   .rp-capabilities {
     padding-block: 53px;
@@ -818,6 +843,7 @@
   }
   .rp-feature-detail {
     margin-top: 17px;
+    padding-top: 0;
   }
   .rp-source-section {
     padding-block: 50px;
@@ -840,9 +866,6 @@
   .rp-final-cta h2 {
     font-size: 30px;
   }
-  .rp-final-cta > button {
-    margin-top: 24px;
-  }
   .rp-final-cta p {
     font-size: 11px;
   }
@@ -853,21 +876,26 @@
   .rp-footer-main > p {
     order: 3;
     width: 100%;
-    font-size: 10px;
+    font-size: 11px;
   }
   .rp-footer-main > a:last-child {
-    font-size: 9px;
+    font-size: 11px;
   }
   .rp-footer-bottom {
-    font-size: 8px;
+    font-size: 11px;
     gap: 15px;
     margin-top: 20px;
   }
   .rp-footer-bottom > p {
-    max-width: 155px;
+    max-width: none;
   }
   .rp-footer-bottom > div {
-    gap: 15px;
-    align-items: flex-start;
+    gap: 6px 15px;
+    align-items: center;
+  }
+  /* The footer's two controls are 44px targets on a phone. */
+  .rp-footer-bottom > div > button,
+  .rp-footer-bottom > div > a {
+    min-height: 44px;
   }
 }

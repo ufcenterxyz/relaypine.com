@@ -1,6 +1,8 @@
 export const marketing = {
   eyebrow: "OPEN-SOURCE API INFRASTRUCTURE",
-  title: "API gateway for\nOpenAI, Claude and DeepSeek.",
+  // One line per span: each fits the headline column at every width, so no
+  // span wraps and leaves an orphan word on a line of its own.
+  title: "API gateway for\nOpenAI, Claude\nand DeepSeek.",
   description:
     "Route requests across API keys. Manage model access, usage, and billing in one workspace. Use your existing OpenAI and Anthropic SDKs, for DeepSeek models too.",
   heroNote: "MIT licensed · Self-hostable",
