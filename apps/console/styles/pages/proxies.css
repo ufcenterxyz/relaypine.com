@@ -40,14 +40,29 @@
 .rp-list-page:has(> .rp-proxies-metrics) .route-table tbody td {
   padding-block: 6px;
 }
+/* The two cells that can wrap get a 21.5px line box, so two lines are 43px:
+   with the 12px of padding and the hairline under the row that is the 56px
+   row of the plan. A row of one line is still set by the 32px button. */
+.rp-list-page:has(> .rp-proxies-metrics) .route-table tbody th,
+.rp-list-page:has(> .rp-proxies-metrics) .route-table td.rp-proxies-connection-cell {
+  line-height: 21.5px;
+}
 .rp-proxies-name {
   max-width: 11rem;
 }
-/* A SOCKS5 URL is one token: it breaks after the credentials, nowhere else. */
+/* A SOCKS5 URL is one token: it breaks after the credentials, and anywhere
+   inside the host when the column is still too narrow. Without the second
+   opportunity the column cannot shrink below its longest hyphenated segment,
+   so a long hostname pushes Actions under the scroll shadow at 1024. The
+   connection is a block so that its own line boxes are the cell's: an inline
+   box keeps the cell's strut in the line, and two lines then measure 45px. */
 .route-table td.rp-proxies-connection-cell {
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 .rp-proxies-connection {
+  display: block;
+  overflow-wrap: anywhere;
   font-family: var(--font-geist-mono), monospace;
   font-size: 12px;
   font-variant-numeric: tabular-nums;

@@ -21,7 +21,6 @@ import type { Credential, Proxy } from "@/lib/types";
 import { useConsole } from "../console-provider";
 import {
   BusyButton,
-  Confirm,
   DataTable,
   Dialog,
   Empty,
@@ -41,8 +40,8 @@ import {
   type Column,
 } from "../shared";
 
-// The filters of this page, as they live in the address bar: the admin
-// Overview links to /app/proxies?filter=disabled.
+// The filters of this page, as they live in the address bar. No other page
+// links here with a filter, so ?filter=disabled is reached by typing it.
 const FILTERS = { filter: "all", q: "" };
 
 const COLUMNS: Column[] = [
@@ -64,8 +63,9 @@ function decodeMaskedURL(value: string) {
   }
 }
 
-// A SOCKS5 URL is one token. It may break after the credentials, nowhere else,
-// so a narrow table wraps there instead of scrolling sideways.
+// A SOCKS5 URL is one token: it breaks after the credentials, and inside the
+// host as well when the column is still too narrow (styles/pages/proxies.css),
+// so a long hostname shrinks the column instead of scrolling the table sideways.
 function Connection({ value }: { value: string }) {
   const at = value.lastIndexOf("@");
   return (
@@ -98,29 +98,34 @@ function credentialsByProxy(credentials: Credential[]) {
   return map;
 }
 
-// The warning the credential dialog shows when a disabled proxy is assigned.
-// Upstreams imports this; the integration is listed in the report.
-export function disabledProxyWarning(proxy: Proxy | undefined) {
-  if (!proxy || proxy.enabled) return undefined;
-  return p.disabledProxyWarning.replace("{name}", proxy.name);
+// The primary button of a confirmation names the action. The dialog title
+// already carries the whole name, so the button caps it and keeps the full
+// label in its tooltip.
+const ACTION_NAME_MAX = 24;
+function actionName(name: string) {
+  const trimmed = name.trim();
+  return trimmed.length <= ACTION_NAME_MAX
+    ? trimmed
+    : `${trimmed.slice(0, ACTION_NAME_MAX - 1).trimEnd()}…`;
 }
 
-// The option label of a proxy in the credential dialog's picker.
-export function proxyOptionLabel(proxy: Proxy) {
-  return proxy.enabled
-    ? proxy.name
-    : p.disabledProxyOption.replace("{name}", proxy.name);
-}
-
+// Only a credential that is enabled can serve traffic, so the impact of
+// disabling a proxy is counted in those; the ones already off are named and
+// tagged in the list instead of being promised a new outage.
 function disableProxyBody(proxy: Proxy, credentials: Credential[]) {
   const assigned = credentials.filter(
     (credential) => credential.proxy_id === proxy.id,
   );
   if (!assigned.length) return p.disableBodyNone;
+  const live = assigned.filter((credential) => credential.enabled).length;
   const body =
-    assigned.length === 1
-      ? p.disableBodyOne
-      : p.disableBodyMany.replace("{count}", count(assigned.length));
+    live === 0
+      ? assigned.length === 1
+        ? p.disableBodyAllOffOne
+        : p.disableBodyAllOffMany.replace("{count}", count(assigned.length))
+      : live === 1
+        ? p.disableBodyOne
+        : p.disableBodyMany.replace("{count}", count(live));
   // Two names keep the dialog short; the rest is counted.
   const names = assigned.slice(0, 2).map(nameOf);
   const rest = assigned.length - names.length;
@@ -129,6 +134,15 @@ function disableProxyBody(proxy: Proxy, credentials: Credential[]) {
       ? `${names.join(", ")} ${p.andMore.replace("{count}", count(rest))}`
       : names.join(", ");
   return `${body} ${p.affectedLabel} ${list}.`;
+}
+
+// An empty result says which filter emptied it: the sentence about clearing a
+// search is only true when there is a search to clear.
+function emptyBody(filter: string, query: string) {
+  if (query) return t.resetSearch;
+  if (filter === "disabled") return `${p.noDisabledProxies} ${p.clearFiltersBody}`;
+  if (filter === "enabled") return `${p.noEnabledProxies} ${p.clearFiltersBody}`;
+  return p.clearFiltersBody;
 }
 
 function UsedBy({ proxy, credentials }: { proxy: Proxy; credentials: Credential[] }) {
@@ -191,13 +205,17 @@ function ProxyForm({
   const errorBlock = useRef<HTMLDivElement>(null);
   const fieldsElement = useRef<HTMLDivElement>(null);
   // A dialog closed while its request is in flight still reports a failure.
+  // The flag is set in the effect body as well: StrictMode mounts, unmounts
+  // and mounts again in development, and a flag that is only ever cleared
+  // would leave every later reply on the toast branch, with the dialog stuck
+  // busy and no error in it.
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     if (!Object.keys(errors).length) return;
     const invalid = fieldsElement.current?.querySelector<HTMLElement>(
@@ -336,7 +354,7 @@ function ProxyForm({
             autoComplete="new-password"
             value={url}
             onValueChange={setUrl}
-            placeholder="socks5://user:password@host:1080"
+            placeholder={p.urlPlaceholder}
             description={
               proxy
                 ? `${t.preserveProxy} ${p.proxyDNSNote}`
@@ -368,6 +386,89 @@ function ProxyForm({
   );
 }
 
+// The disable confirmation is this page's own, on the shared Dialog: the
+// shared Confirm cannot carry the capped action label with its tooltip, and
+// its mounted flag is only ever cleared, so in development a failed write
+// leaves it busy for ever with the error in a toast (see the report's shared
+// change request). Everything else about it is the shared confirmation: the
+// title names the proxy, the request keeps running when the dialog is closed,
+// and a failure that arrives after it was closed is reported with a toast.
+function DisableConfirm({
+  proxy,
+  credentials,
+  onClose,
+  onConfirm,
+}: {
+  proxy: Proxy;
+  credentials: Credential[];
+  onClose: () => void;
+  onConfirm: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const errorBlock = useRef<HTMLDivElement>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!error) return;
+    errorBlock.current?.focus({ preventScroll: true });
+    errorBlock.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [error]);
+  const fullAction = p.disableAction.replace("{name}", proxy.name);
+  return (
+    <Dialog
+      isOpen
+      onClose={onClose}
+      title={p.disableTitle.replace("{name}", proxy.name)}
+      size="md"
+      className="rp-modal max-h-[85dvh]"
+      classNames={{ backdrop: "bg-[#080d16]/55" }}
+      footer={
+        <>
+          <Button variant="light" onPress={onClose}>
+            {t.cancel}
+          </Button>
+          <BusyButton
+            color="danger"
+            busy={busy}
+            title={fullAction}
+            onPress={async () => {
+              if (busy) return;
+              setBusy(true);
+              setError("");
+              try {
+                await onConfirm();
+                if (mounted.current) onClose();
+              } catch (e) {
+                if (mounted.current) setError(errorMessage(e));
+                else addToast({ title: errorMessage(e), color: "danger" });
+              } finally {
+                if (mounted.current) setBusy(false);
+              }
+            }}
+          >
+            {p.disableAction.replace("{name}", actionName(proxy.name))}
+          </BusyButton>
+        </>
+      }
+    >
+      {error && (
+        <div ref={errorBlock} tabIndex={-1}>
+          <ErrorBox message={error} />
+        </div>
+      )}
+      <p className="text-sm leading-6 text-default-600">
+        {disableProxyBody(proxy, credentials)}
+      </p>
+    </Dialog>
+  );
+}
+
 export function Proxies() {
   const { state, refresh } = useConsole();
   const [filters, setFilters] = useUrlState(FILTERS);
@@ -392,7 +493,11 @@ export function Proxies() {
       decodeMaskedURL(proxy.masked_url).toLowerCase().includes(query)
     );
   });
-  const inUse = proxies.filter((proxy) => assigned.has(proxy.id)).length;
+  // A credential that is already disabled cannot serve traffic, so it does not
+  // make its proxy "in use": the tile answers whether anything can be routed.
+  const inUse = proxies.filter((proxy) =>
+    assigned.get(proxy.id)?.some((credential) => credential.enabled),
+  ).length;
 
   async function save(body: unknown) {
     await api("/api/admin/proxies", body);
@@ -536,7 +641,7 @@ export function Proxies() {
           proxies.length ? (
             <Empty
               title={t.noResults}
-              body={t.resetSearch}
+              body={emptyBody(filter, query)}
               action={
                 <Button
                   variant="bordered"
@@ -576,10 +681,9 @@ export function Proxies() {
         />
       )}
       {disable && (
-        <Confirm
-          title={p.disableTitle.replace("{name}", disable.name)}
-          body={disableProxyBody(disable, credentials)}
-          action={p.disableAction.replace("{name}", disable.name)}
+        <DisableConfirm
+          proxy={disable}
+          credentials={credentials}
           onClose={() => setDisable(null)}
           onConfirm={() =>
             save({
