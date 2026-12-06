@@ -43,7 +43,8 @@
 /* A key or workspace name is cut with an ellipsis; its tooltip has all of it. */
 .rp-usage-name { max-width: 120px; font-size: 12px; color: var(--rp-ink); }
 .rp-usage-name-workspace { max-width: 110px; }
-.rp-usage-name.is-id {
+.rp-usage-name.is-id,
+.rp-usage-card-facts dd.is-id {
   font-family: var(--font-geist-mono), monospace;
   font-size: 11px;
   color: var(--rp-muted);
@@ -75,9 +76,17 @@
 .rp-usage-toolbar .rp-list-toolbar-filters { flex: 1 1 0; min-width: 0; }
 .rp-usage-select { width: 160px; max-width: 100%; }
 .rp-usage-search { flex: 1 1 360px; max-width: 460px; }
+/* An operator's toolbar also holds a second select. From 1400px the search
+   asks for less, so the count closes the first row instead of a row of its
+   own; the box still takes what the row has left. */
+@media (min-width: 1400px) {
+  .rp-usage-toolbar.is-operator .rp-usage-search { flex-basis: 220px; }
+}
 /* The count closes the first row, whatever else is on it. */
 .rp-usage-summary { order: 5; margin-left: auto; }
 .rp-usage-select-trigger { height: 40px; min-height: 40px; padding: 0 12px; }
+/* Open by ID is as tall as the controls beside it. */
+.rp-usage-open { height: 40px; min-height: 40px; }
 .rp-usage-chips {
   display: flex;
   flex-wrap: wrap;

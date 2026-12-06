@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Button, Tab, Tabs } from "@heroui/react";
-import { KeyRound } from "lucide-react";
+import { KeyRound, Plus } from "lucide-react";
 import { en as t } from "@/i18n/en";
 import { pricingEn as p } from "@/i18n/pricing-en";
 import { imageEn as im } from "@/i18n/image-en";
@@ -192,7 +192,7 @@ function ModelCard({
               {tier.help}
             </InfoTip>
           </h3>
-          <TierRates sales={tier.sales} />
+          <TierRates sales={tier.sales} decimals={decimals} />
         </section>
       ))}
       {!tiers.length && <ReferenceLine model={model} />}
@@ -333,7 +333,12 @@ function NoKeysBanner() {
         <h2>{m.noKeysTitle}</h2>
         <p>{m.noKeysBody}</p>
       </div>
-      <Button as={Link} href="/app/keys" color="primary">
+      <Button
+        as={Link}
+        href="/app/keys"
+        color="primary"
+        startContent={<Plus size={16} />}
+      >
         {t.createKey}
       </Button>
     </div>
@@ -506,6 +511,9 @@ export function Models() {
                   as={Link}
                   href={state.keys.length ? "/app/usage" : "/app/keys"}
                   color="primary"
+                  startContent={
+                    state.keys.length ? undefined : <Plus size={16} />
+                  }
                 >
                   {state.keys.length ? m.viewUsage : t.createKey}
                 </Button>

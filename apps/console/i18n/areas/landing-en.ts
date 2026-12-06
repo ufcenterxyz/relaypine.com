@@ -9,6 +9,10 @@ export const landingEn = {
   // One line per span: each fits the headline column at every width, so no
   // span wraps and leaves an orphan word on a line of its own.
   heroTitle: "API gateway for\nOpenAI, Claude\nand DeepSeek.",
+  // The closing call to action, for a visitor who already has a session: the
+  // line under the heading must not tell them to sign in again.
+  startDescriptionSignedIn:
+    "Open the console to create an API key and set your base URL.",
   // The one place the landing page says what a new workspace costs.
   zeroBalance:
     "New workspaces start with a $0.00 balance. An administrator adds credit before requests run.",

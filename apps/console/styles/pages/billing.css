@@ -4,7 +4,8 @@
 /* --- Balance strip ------------------------------------------------------ */
 /* Three tiles. Below 720px the strip is a two-column grid: the first tile
    spans the row, so the grid never ends in an empty cell. From 720px, where
-   the table is shown, the three tiles stay in one row. */
+   the table is shown, the three tiles stay in one row, in three columns: the
+   shared strip is four columns wide, and its fourth would stay empty. */
 @media (max-width: 719.98px) {
   .rp-billing-balance .rp-console-metric:first-child {
     grid-column: 1 / -1;
@@ -12,9 +13,11 @@
   }
   .rp-billing-balance .rp-console-metric:nth-child(2) {
     border-right: 1px solid var(--rp-line);
+    /* The strip's own bottom edge is the line under this row. */
+    border-bottom: 0;
   }
 }
-@media (min-width: 720px) and (max-width: 767px) {
+@media (min-width: 720px) {
   .rp-billing-balance .rp-console-metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -123,15 +126,6 @@
     min-width: 44px;
     height: 44px;
   }
-  /* The info button is 28px: its hit area grows to 44px on a touch screen. */
-  .rp-billing-balance .rp-console-metric-help button {
-    position: relative;
-  }
-  .rp-billing-balance .rp-console-metric-help button::after {
-    content: "";
-    position: absolute;
-    inset: -8px;
-  }
 }
 
 /* --- Ledger ------------------------------------------------------------- */
@@ -177,19 +171,19 @@
 .rp-billing-page + .rp-data-table .rp-billing-date {
   font-variant-numeric: tabular-nums;
 }
-/* A row is one line of the reason, or two when a credit adds the operator
-   line under it: 44px and 56px. A longer sentence is cut with an ellipsis and
-   read in full from the cell's tooltip. */
+/* A row is the reason on up to two lines, plus the operator line of a
+   credit. A longer sentence is cut with an ellipsis and read in full from
+   the cell's tooltip. */
 .rp-billing-page + .rp-data-table .route-table .rp-billing-reason {
   display: block;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .rp-billing-page + .rp-data-table .route-table .rp-billing-reason-text {
-  display: block;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .rp-billing-reason-by {
   display: block;
@@ -310,6 +304,9 @@
 }
 @media (max-width: 719.98px) {
   .rp-billing-card .rp-billing-reference-link {
+    /* The card's rule above makes every reference inline; a link needs a box
+       for the touch target to apply to. */
+    display: inline-flex;
     min-height: 44px;
   }
 }

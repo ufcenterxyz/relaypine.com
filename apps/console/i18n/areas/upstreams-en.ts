@@ -106,15 +106,15 @@ export const upstreamsEn = {
 
   // Disable confirmations.
   disableHostTitle: "Disable {name}?",
-  disableHostAction: "Disable host",
+  disableHostAction: "Disable {name}",
   disableHostBody:
     "New requests will stop using this API host. You can enable it again at any time.",
   disableCredentialTitle: "Disable {name}?",
-  disableCredentialAction: "Disable credential",
+  disableCredentialAction: "Disable {name}",
   disableCredentialBody:
     "New requests will stop using this key. You can enable it again at any time.",
   disableBackupTitle: "Disable {name}?",
-  disableBackupAction: "Disable backup",
+  disableBackupAction: "Disable {name}",
   disableBackupBody:
     "Requests that no official key can serve will no longer try this backup.",
   disableCredentialsStopOne: "1 credential stops serving:",

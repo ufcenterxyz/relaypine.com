@@ -39,8 +39,10 @@ const statusLabels = {
   completed: c.successfulFilter,
   errors: c.errorsFilter,
 } as const;
+// A request that finished without an error, the same set the Overview counts.
 const isCompleted = (row: RequestLog) =>
-  row.status === "completed" || row.status === "success";
+  !isErrorRequest(row) &&
+  (row.status === "completed" || row.status === "success");
 const matchesStatus = (row: RequestLog, status: string) =>
   status === "all" ||
   (status === "completed" ? isCompleted(row) : isErrorRequest(row));
@@ -255,6 +257,7 @@ export function Usage() {
           )}
           <Button
             ref={openByIdButton}
+            className="rp-usage-open"
             variant="bordered"
             size="sm"
             startContent={<FileSearch size={15} />}

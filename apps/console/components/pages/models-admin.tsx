@@ -84,11 +84,12 @@ import {
   longRateLabels,
   modelProviders,
   needsPricing,
-  rateCategories,
+  rateDecimals,
   rateFields,
   rateLabels,
   requiredRates,
   routesImages,
+  standardRows,
 } from "./models-shared";
 
 // The status filter lives in the URL, so the Overview can link to the models
@@ -217,6 +218,10 @@ interface CatalogActions {
 
 function AdminCard({ model, actions }: { model: Model; actions: CatalogActions }) {
   const toggling = actions.busy === model.id;
+  // The card's four figures share one precision, as a column does.
+  const cardDecimals = rateDecimals(
+    standardRows(model).map((row) => row.sales),
+  );
   return (
     <>
       <div className="rp-card-head">
@@ -249,12 +254,14 @@ function AdminCard({ model, actions }: { model: Model; actions: CatalogActions }
         </p>
       ) : (
         <>
+          {/* The same four prices the table's popover shows, so an image
+              model reads its image rates here too. */}
           <dl className="rp-card-rates">
-            {rateCategories.map(({ sales, label }) => (
-              <div key={sales}>
-                <dt>{label}</dt>
+            {standardRows(model).map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
                 <dd>
-                  <RateFigure rate={model[sales]} />
+                  <RateFigure rate={row.sales} decimals={cardDecimals} />
                 </dd>
               </div>
             ))}

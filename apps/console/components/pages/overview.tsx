@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Button, Tooltip } from "@heroui/react";
+import { Button } from "@heroui/react";
 import {
   Activity,
   AlertTriangle,
@@ -24,7 +24,11 @@ import { consoleEn as c } from "@/i18n/console-en";
 import { statusEn } from "@/i18n/status-en";
 import { overviewEn as o } from "@/i18n/areas/overview-en";
 import { count, dateShort, money, moneyExact, percent } from "@/lib/format";
-import { isErrorRequest, requestStatus } from "@/lib/status";
+import {
+  chipExplainsUsage,
+  isErrorRequest,
+  requestStatus,
+} from "@/lib/status";
 import { isBackup } from "@/lib/backups";
 import { isPriced, totalTokens as requestTokens } from "@/lib/images";
 import type { Model, RequestLog, Snapshot } from "@/lib/types";
@@ -34,6 +38,7 @@ import {
   DataTable,
   DateText,
   Empty,
+  IconButton,
   Metric,
   MetricStrip,
   PageHeader,
@@ -50,7 +55,8 @@ import {
 import {
   RequestDetailModal,
   RequestStatus,
-  requestCharge,
+  requestChargeShort,
+  requestChargeTitle,
 } from "../request-detail";
 
 // One bar per request for the latest 28, and the latest 8 as rows.
@@ -81,41 +87,13 @@ const needsPricing = (model: Model) =>
   model.billing_mode !== "usage_only" && !isPriced(model);
 
 // The tokens of a request as text. "Usage unknown" is printed once per row:
-// the status says it when the request's own status is unknown, so the tokens
-// text says it otherwise.
+// the status chip says it when it can, so the tokens text says it otherwise.
 const tokensText = (request: RequestLog) =>
   request.usage.known
     ? `${count(requestTokens(request.usage))} ${t.tokens}`
-    : request.status === "unknown"
+    : chipExplainsUsage(request)
       ? "—"
       : statusEn.usageUnknown;
-
-// The row's keyboard control. IconButton gives one string to both the tooltip
-// and the accessible name, and the name has to carry the request id to be
-// unique per row. Until IconButton takes an ariaLabel of its own (shared
-// change request), the page renders the same button with a short tooltip.
-function DetailsButton({
-  label,
-  onPress,
-}: {
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Tooltip content={t.details}>
-      <Button
-        aria-label={label}
-        isIconOnly
-        variant="light"
-        size="sm"
-        className="rp-icon-button"
-        onPress={onPress}
-      >
-        <Eye size={16} />
-      </Button>
-    </Tooltip>
-  );
-}
 
 // The hosts and credentials of the Upstreams page's own tables. Backup routes
 // are listed there in a section of their own, so the counts here match it.
@@ -388,14 +366,20 @@ function RecentRequests({
         <span key="tokens" className="tabular-nums">
           {tokensCell(request)}
         </span>,
-        <span key="charge" className="font-mono text-xs">
-          {requestCharge(request)}
+        <span
+          key="charge"
+          className="font-mono text-xs"
+          title={requestChargeTitle(request)}
+        >
+          {requestChargeShort(request)}
         </span>,
-        <DetailsButton
+        <IconButton
           key="details"
           label={detailsLabel(request)}
           onPress={() => onOpen(request)}
-        />,
+        >
+          <Eye size={16} />
+        </IconButton>,
       ])}
       rowKeys={requests.map((request) => request.id)}
       onRowClick={(index) => onOpen(requests[index])}
@@ -416,13 +400,17 @@ function RecentRequests({
               <div className="rp-overview-request-card-meta">
                 <DateText value={request.created_at} />
                 <span>{tokensText(request)}</span>
-                <span>{requestCharge(request)}</span>
+                <span title={requestChargeTitle(request)}>
+                  {requestChargeShort(request)}
+                </span>
               </div>
             </div>
-            <DetailsButton
+            <IconButton
               label={detailsLabel(request)}
               onPress={() => onOpen(request)}
-            />
+            >
+              <Eye size={16} />
+            </IconButton>
           </div>
         );
       }}
@@ -435,7 +423,12 @@ function RecentRequests({
           title={t.noRequests}
           body={t.noRequestsBody}
           action={
-            <Button as={Link} href="/app/keys" variant="flat">
+            <Button
+              as={Link}
+              href="/app/keys"
+              variant="flat"
+              startContent={<Plus size={16} />}
+            >
               {t.createKey}
             </Button>
           }
@@ -464,7 +457,7 @@ function EndpointsPanel({
     >
       <div className="rp-console-panel-topline">
         <p className="rp-console-eyebrow">{c.developerResources}</p>
-        <Code2 size={19} strokeWidth={1.6} />
+        <Code2 size={18} strokeWidth={1.6} />
       </div>
       <h2>{c.endpointTitle}</h2>
       <p className="rp-console-panel-description">{c.endpointBody}</p>

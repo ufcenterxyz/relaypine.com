@@ -19,7 +19,6 @@ import {
   relativeTime,
   timeShort,
 } from "@/lib/format";
-import { compactTokens } from "@/lib/long-context";
 import { requestStatus, resourceStatus, type StatusTone } from "@/lib/status";
 import { backupRoutes, isBackup, type BackupRoute } from "@/lib/backups";
 import {
@@ -418,7 +417,7 @@ function BudgetCell({ credential }: { credential: Credential }) {
   const low = !exhausted && left < credential.budget_micros * 0.1;
   return (
     <div className="rp-upstream-budget">
-      {exhausted && <Status tone="danger" label={u.budgetExhausted} />}
+      {exhausted && <Status tone="warning" label={u.budgetExhausted} />}
       {low && <Status tone="warning" label={u.budgetLow} />}
       {!exhausted && (
         <p className="rp-upstream-budget-left">
@@ -429,7 +428,7 @@ function BudgetCell({ credential }: { credential: Credential }) {
       )}
       <span
         className="rp-upstream-budget-bar"
-        data-tone={exhausted ? "danger" : low ? "warning" : "default"}
+        data-tone={exhausted ? "warning" : low ? "warning" : "default"}
         aria-hidden="true"
       >
         <span style={{ width: `${Math.round(used * 100)}%` }} />
@@ -466,7 +465,7 @@ function ReportedLimitsTip({ reported }: { reported: ReportedLimit[] }) {
                   <span>
                     <b>
                       {limit.input_tokens
-                        ? compactTokens(limit.input_tokens)
+                        ? count(limit.input_tokens)
                         : "—"}
                     </b>{" "}
                     {u.inputTpm}
@@ -474,7 +473,7 @@ function ReportedLimitsTip({ reported }: { reported: ReportedLimit[] }) {
                   <span>
                     <b>
                       {limit.output_tokens
-                        ? compactTokens(limit.output_tokens)
+                        ? count(limit.output_tokens)
                         : "—"}
                     </b>{" "}
                     {u.outputTpm}
@@ -482,7 +481,7 @@ function ReportedLimitsTip({ reported }: { reported: ReportedLimit[] }) {
                 </>
               ) : (
                 <span>
-                  <b>{limit.tokens ? compactTokens(limit.tokens) : "—"}</b>{" "}
+                  <b>{limit.tokens ? count(limit.tokens) : "—"}</b>{" "}
                   {u.tpmShort}
                 </span>
               )}
@@ -514,7 +513,7 @@ function LimitsCell({
           <b>{count(credential.rpm)}</b> {u.rpmShort}
         </span>
         <span>
-          <b>{compactTokens(credential.tpm)}</b> {u.tpmShort}
+          <b>{count(credential.tpm)}</b> {u.tpmShort}
         </span>
         <span>
           <b>{count(credential.max_concurrency)}</b> {u.concurrencyShort}
@@ -587,12 +586,24 @@ function CredentialRequestsDialog({
   );
 }
 
+// The primary button of a confirmation names the action. The dialog title
+// already carries the whole name, so the button caps it and keeps the full
+// label in its tooltip.
+const ACTION_NAME_MAX = 24;
+function actionName(name: string) {
+  const trimmed = name.trim();
+  return trimmed.length <= ACTION_NAME_MAX
+    ? trimmed
+    : `${trimmed.slice(0, ACTION_NAME_MAX - 1).trimEnd()}…`;
+}
+
 // A destructive confirmation that names the resource and states the impact.
 // Confirm (shared) prints one paragraph; this page needs the impact list.
 function DisableDialog({
   title,
   body,
   action,
+  fullAction,
   impact,
   onConfirm,
   onClose,
@@ -600,6 +611,7 @@ function DisableDialog({
   title: string;
   body: string;
   action: string;
+  fullAction: string;
   impact: React.ReactNode;
   onConfirm: () => Promise<void>;
   onClose: () => void;
@@ -642,6 +654,7 @@ function DisableDialog({
           <BusyButton
             color="danger"
             busy={busy}
+            title={fullAction}
             onPress={async () => {
               if (busy) return;
               setBusy(true);
@@ -684,6 +697,7 @@ export function Upstreams() {
     title: string;
     body: string;
     action: string;
+    fullAction: string;
     impact: React.ReactNode;
     run: () => Promise<void>;
   } | null>(null);
@@ -880,7 +894,8 @@ export function Upstreams() {
       setDisable({
         title: u.disableBackupTitle.replace("{name}", route.name),
         body: u.disableBackupBody,
-        action: u.disableBackupAction,
+        action: u.disableBackupAction.replace("{name}", actionName(route.name)),
+        fullAction: u.disableBackupAction.replace("{name}", route.name),
         impact: (
           <ul className="rp-upstream-impact">
             <li>
@@ -1092,7 +1107,8 @@ export function Upstreams() {
         setDisable({
           title: u.disableHostTitle.replace("{name}", endpoint.name),
           body: u.disableHostBody,
-          action: u.disableHostAction,
+          action: u.disableHostAction.replace("{name}", actionName(endpoint.name)),
+          fullAction: u.disableHostAction.replace("{name}", endpoint.name),
           impact: hostImpact(endpoint),
           run,
         });
@@ -1101,7 +1117,8 @@ export function Upstreams() {
         setDisable({
           title: u.disableCredentialTitle.replace("{name}", row.name),
           body: u.disableCredentialBody,
-          action: u.disableCredentialAction,
+          action: u.disableCredentialAction.replace("{name}", actionName(row.name)),
+          fullAction: u.disableCredentialAction.replace("{name}", row.name),
           impact: entry ? credentialImpact(entry) : null,
           run,
         });
@@ -1457,7 +1474,7 @@ export function Upstreams() {
                     <b>{count(credential.rpm)}</b> {u.rpmShort}
                   </span>
                   <span>
-                    <b>{compactTokens(credential.tpm)}</b> {u.tpmShort}
+                    <b>{count(credential.tpm)}</b> {u.tpmShort}
                   </span>
                   <span>
                     <b>{count(credential.max_concurrency)}</b> {u.concurrencyShort}
@@ -1470,6 +1487,7 @@ export function Upstreams() {
                   />
                 </div>
                 <div className="rp-upstream-card-foot">
+                  <Status {...resourceStatus(credential.enabled)} />
                   <HealthCell row={row} onOpen={setRequestsDialog} />
                   <BudgetCell credential={credential} />
                 </div>
@@ -1490,7 +1508,11 @@ export function Upstreams() {
                     {u.clearFilters}
                   </Button>
                 ) : (
-                  <Button color="primary" onPress={() => credentialForm()}>
+                  <Button
+                    color="primary"
+                    startContent={<Plus size={15} />}
+                    onPress={() => credentialForm()}
+                  >
                     {t.addCredential}
                   </Button>
                 )
@@ -1639,7 +1661,11 @@ export function Upstreams() {
                     {u.clearFilters}
                   </Button>
                 ) : (
-                  <Button color="primary" onPress={() => hostForm()}>
+                  <Button
+                    color="primary"
+                    startContent={<Plus size={15} />}
+                    onPress={() => hostForm()}
+                  >
                     {t.addHost}
                   </Button>
                 )
@@ -1792,6 +1818,7 @@ export function Upstreams() {
           title={disable.title}
           body={disable.body}
           action={disable.action}
+          fullAction={disable.fullAction}
           impact={disable.impact}
           onClose={() => setDisable(null)}
           onConfirm={disable.run}

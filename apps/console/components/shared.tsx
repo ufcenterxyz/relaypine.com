@@ -375,7 +375,7 @@ export function ErrorBox({
       ref={ref}
       tabIndex={tabIndex}
       role="alert"
-      className="rounded-[3px] border border-danger-200 bg-danger-50 p-4 text-sm text-danger-700 dark:text-danger-300"
+      className="rounded-[3px] border border-danger-200 bg-danger-50 p-4 text-sm text-danger-700"
     >
       <p>{message}</p>
       {retry && (
@@ -625,10 +625,12 @@ export function SearchInput({
   label: string;
   className?: string;
 }) {
+  const input = useRef<HTMLInputElement>(null);
   return (
     <div className={`rp-search-input ${className}`}>
       <Search size={16} strokeWidth={1.7} aria-hidden="true" />
       <input
+        ref={input}
         type="search"
         aria-label={label}
         placeholder={placeholder ?? label}
@@ -639,7 +641,12 @@ export function SearchInput({
         <button
           type="button"
           aria-label={t.clearSearch}
-          onClick={() => onChange("")}
+          onClick={() => {
+            // The button leaves the page as it is pressed, so the focus goes
+            // back to the input instead of falling to the document.
+            onChange("");
+            input.current?.focus();
+          }}
         >
           <X size={14} strokeWidth={1.8} aria-hidden="true" />
         </button>
@@ -851,9 +858,11 @@ export function DataTable({
     : rows;
   const offset = pageSize ? (current - 1) * pageSize : 0;
 
+  // A new filter, sort or page starts at the top of the rows: on a list page
+  // the table is its own scroller, so it would otherwise open mid-list.
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
-  }, [resetKey]);
+  }, [resetKey, current]);
 
   // A shadow on the edge the table can scroll to. The width of the rows
   // changes with the data, so the table itself is observed as well.
@@ -942,13 +951,11 @@ export function DataTable({
                               onClick={() => onSortChange?.(column.sortKey!)}
                             >
                               <span>{column.label}</span>
-                              <span className="rp-table-sort-icon" aria-hidden="true">
-                                {direction === "asc"
-                                  ? "↑"
-                                  : direction === "desc"
-                                    ? "↓"
-                                    : ""}
-                              </span>
+                              {direction && (
+                                <span className="rp-table-sort-icon" aria-hidden="true">
+                                  {direction === "asc" ? "↑" : "↓"}
+                                </span>
+                              )}
                             </button>
                           ) : (
                             column.label

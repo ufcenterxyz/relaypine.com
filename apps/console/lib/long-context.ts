@@ -1,12 +1,5 @@
 import type { LongContext } from "./types";
 
-// Short token counts for price labels: 272000 is "272K", 1000000 is "1M".
-export function compactTokens(n: number) {
-  if (n >= 1_000_000 && n % 1_000_000 === 0) return `${n / 1_000_000}M`;
-  if (n >= 1000 && n % 1000 === 0) return `${n / 1000}K`;
-  return new Intl.NumberFormat("en-US").format(n);
-}
-
 // Long context rates as model form fields, each with the standard rate it may
 // not go below and its key in the model's long_context price.
 export const longContextRates = [

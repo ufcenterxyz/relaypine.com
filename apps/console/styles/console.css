@@ -54,6 +54,7 @@
   line-height: 1;
   letter-spacing: 0.11em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 .rp-console-admin-badge {
   color: var(--rp-accent);
@@ -335,15 +336,21 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 36px 36px 44px;
+  /* The top padding sits on the inner container, not on the scroller: a
+     sticky heading answers to the scroller's content box, so a padding here
+     would park it that far below the top, with rows showing above it. */
+  --rp-content-pad-top: 36px;
+  padding: 0 36px 44px;
 }
 /* A list page (ListPage) fills the content area, which then does not scroll:
    the header and toolbar stay in place, only the list scrolls under its
-   sticky column headers, and what follows the list stays below it. A short
-   window cannot hold that, so there the page scrolls as usual. Below 720px the
-   table is a card list with no scroller of its own, so a phone scrolls the
-   whole page. */
-@media (min-width: 720px) and (min-height: 560px) {
+   sticky column headers, and what follows the list stays below it. That needs
+   a tall window: measured, a 768px window leaves the rows of a page with a
+   banner and a two-row toolbar 116px tall, and a 650px window leaves a
+   ledger 88px, so below 800px the page scrolls as usual instead. Below 720px
+   the table is a card list with no scroller of its own, so a phone scrolls
+   the whole page. */
+@media (min-width: 720px) and (min-height: 800px) {
   .rp-console-content:has(> .rp-console-content-inner > .rp-list-page) {
     display: flex;
     flex-direction: column;
@@ -384,6 +391,7 @@
 .rp-console-content-inner {
   max-width: 1440px;
   margin: 0 auto;
+  padding-top: var(--rp-content-pad-top);
 }
 .rp-console-footer {
   display: flex;
@@ -661,7 +669,14 @@
   gap: 12px;
   color: var(--rp-muted);
 }
-.rp-console-developer-panel h2,
+/* On the Overview the endpoints panel sits beside the activity panel: its
+   title is the same size and starts on the same line as that panel's. */
+.rp-console-developer-panel h2 {
+  font-size: 19px;
+  font-weight: 450;
+  letter-spacing: -0.035em;
+  margin: 9px 0 10px;
+}
 .rp-console-routing-explainer > h2 {
   font-size: 22px;
   font-weight: 450;
@@ -1250,15 +1265,24 @@
 }
 @media (min-width: 1700px) {
   .rp-console-content {
-    padding-top: 44px;
+    --rp-content-pad-top: 44px;
   }
 }
 @media (max-width: 1279px) {
   .rp-console-sidebar {
     width: 212px;
   }
+  /* "CONSOLE · ADMIN" needs 128px at the full tracking and has 125px here. */
+  .rp-console-brand {
+    padding-right: 20px;
+    padding-left: 20px;
+  }
+  .rp-console-edition {
+    letter-spacing: 0.09em;
+  }
   .rp-console-content {
-    padding: 30px 26px 38px;
+    --rp-content-pad-top: 30px;
+    padding: 0 26px 38px;
   }
   .rp-console-topbar {
     padding: 0 26px;
@@ -1302,7 +1326,8 @@
     display: none;
   }
   .rp-console-content {
-    padding: 29px 26px 35px;
+    --rp-content-pad-top: 29px;
+    padding: 0 26px 35px;
   }
   .rp-console-footer {
     padding: 12px 26px;
@@ -1383,7 +1408,8 @@
     font-size: 18px;
   }
   .rp-console-content {
-    padding: 25px 17px 30px;
+    --rp-content-pad-top: 25px;
+    padding: 0 17px 30px;
   }
   .rp-console-footer {
     padding: 11px 17px;

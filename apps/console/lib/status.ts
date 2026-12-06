@@ -10,11 +10,22 @@ export interface StatusValue {
   label: string;
 }
 
+// An error code that describes the usage or its price, not the request: the
+// reply reached the client, only the token totals or the charge are untrusted.
+const usageErrors = new Set([
+  "invalid_usage",
+  "service_tier_unknown",
+  "reconciliation_expired",
+]);
+
 export function requestStatus(request: RequestLog): StatusValue {
-  // An error code makes the request a failure even while its usage is still
-  // being settled; the Errors filter counts it, so the chip says so too.
+  // An error of the request itself makes it a failure even while its usage is
+  // still being settled; the Errors filter counts it, so the chip says so
+  // too. A usage error does not: the request went through, and its own status
+  // already says what is known about the usage.
   if (
     request.error_code &&
+    !usageErrors.has(request.error_code) &&
     ["pending_usage", "usage_unavailable", "in_progress", "unknown"].includes(
       request.status,
     )
@@ -23,7 +34,11 @@ export function requestStatus(request: RequestLog): StatusValue {
   switch (request.status) {
     case "completed":
     case "success":
-      return { tone: "positive", label: s.completed };
+      // A reply that went out but whose usage could not be trusted is not a
+      // success: the row is in the Errors filter and carries an error code.
+      return request.error_code
+        ? { tone: "warning", label: s.usageUnavailable }
+        : { tone: "positive", label: s.completed };
     case "failed":
     case "error":
       return { tone: "danger", label: s.failed };
@@ -83,4 +98,12 @@ export function tenantStatus(status: string): StatusValue {
 // the request's own status says.
 export function isErrorRequest(request: RequestLog): boolean {
   return !!request.error_code;
+}
+
+// Whether the status chip already tells the reader that the usage is not
+// known. The tokens cell says it only when the chip does not, so one row
+// never prints it twice.
+export function chipExplainsUsage(request: RequestLog): boolean {
+  const { label } = requestStatus(request);
+  return label === s.usageUnknown || label === s.usageUnavailable;
 }

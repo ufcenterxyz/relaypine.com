@@ -16,9 +16,9 @@ export const proxiesEn = {
   clearFilters: "Clear filters",
 
   // Metric strip
-  assignedProxies: "Assigned",
+  assignedProxies: "In use",
   assignedCaption: "with an enabled credential",
-  unassignedProxies: "Not assigned",
+  unassignedProxies: "Not in use",
   unassignedCaption: "no enabled credential uses it",
 
   // Policy note above the table

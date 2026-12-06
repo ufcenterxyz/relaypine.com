@@ -35,6 +35,16 @@
   position: absolute;
   inset: -6px;
 }
+/* A 28px box inside a 44px hit area, so an inline info button never sets the
+   line height of the text it sits beside. */
+.rp-info-tip {
+  position: relative;
+}
+.rp-info-tip::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
 
 /* --- Dialog ------------------------------------------------------------- */
 :where(.rp-dialog) {
@@ -232,22 +242,6 @@
   }
 }
 
-/* Touch targets: every shared control is at least 44px on a coarse pointer. */
-@media (pointer: coarse) {
-  .rp-filter-tabs > button {
-    height: 44px;
-  }
-  .rp-pager-button {
-    min-height: 44px;
-  }
-  :where(.rp-dialog-footer) > button,
-  :where(.rp-dialog) > button[aria-label="Close"],
-  .rp-info-tip {
-    min-height: 44px;
-    min-width: 44px;
-  }
-}
-
 /* --- Pager -------------------------------------------------------------- */
 .rp-pager {
   display: flex;
@@ -364,6 +358,9 @@
   background: transparent;
   color: var(--rp-ink);
   font-size: 13px;
+  /* A placeholder longer than the box ends in an ellipsis, not in half a
+     letter. */
+  text-overflow: ellipsis;
 }
 .rp-search-input input::-webkit-search-cancel-button {
   display: none;
@@ -515,5 +512,26 @@
 @media (prefers-reduced-motion: reduce) {
   .rp-table-shadow {
     transition: none;
+  }
+}
+
+/* Touch targets: every shared control is at least 44px on a coarse pointer.
+   The block comes last on purpose: a media query adds no specificity, so a
+   base rule declared after it would win and the minimum would never apply. */
+@media (pointer: coarse) {
+  .rp-filter-tabs > button {
+    height: 44px;
+  }
+  .rp-pager-button {
+    min-height: 44px;
+  }
+  :where(.rp-dialog-footer) > button,
+  :where(.rp-dialog) > button[aria-label="Close"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  /* The action of an empty state: a button, or a link when it navigates. */
+  .rp-empty :is(button, a) {
+    min-height: 44px;
   }
 }

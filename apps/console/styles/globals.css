@@ -83,7 +83,7 @@ pre { tab-size: 2; }
 .rp-page-header h1 { font-size: clamp(27px, 2.4vw, 33px); line-height: 1.12; font-weight: 500; letter-spacing: -.035em; }
 .rp-page-header p { max-width: 650px; font-size: 13px; line-height: 1.75; letter-spacing: -.01em; }
 .rp-page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.rp-page-actions button { font-size: 12px; min-height: 40px; }
+.rp-page-actions :is(button, a) { font-size: 12px; min-height: 40px; }
 .rp-status { height: 25px; border: 1px solid var(--rp-line); background: transparent; color: var(--rp-muted); gap: 3px; padding: 0 8px; font-size: 11px; border-radius: 4px; }
 .rp-status-indicator { display: block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; margin-left: 2px; }
 .rp-empty { padding-block: 58px; }
@@ -133,7 +133,7 @@ pre { tab-size: 2; }
   .rp-page-header { gap: 18px; margin-bottom: 24px; }
   .rp-page-actions { width: 100%; }
   .rp-page-actions > div { flex-wrap: wrap; }
-  .rp-page-actions button { min-height: 44px; }
+  .rp-page-actions :is(button, a) { min-height: 44px; }
   .route-table th, .route-table td { padding: 14px 16px; }
   .rp-code-body { font-size: 11px; padding: 18px 16px 22px 6px; }
   .rp-line-number { margin-right: 12px; width: 23px; }
@@ -155,6 +155,14 @@ pre { tab-size: 2; }
   outline: none !important;
   box-shadow: none !important;
   background: var(--rp-surface);
+}
+/* HeroUI paints a bordered button's edge with the theme's default colour,
+   which is the page itself (1.1:1); a control's edge has to reach 3:1 like
+   every other control. The two classes together are the bordered default
+   tier: a select trigger and a tab list carry border-default-200 instead. */
+button.border-medium.border-default,
+a.border-medium.border-default {
+  border-color: var(--rp-control-line);
 }
 /* A focused control shows a 2px accent ring, not only a changed border. */
 [data-slot="input-wrapper"]:focus-within,

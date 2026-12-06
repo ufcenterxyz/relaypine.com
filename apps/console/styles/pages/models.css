@@ -9,9 +9,10 @@
   max-width: 420px;
   white-space: normal;
 }
+/* Two lines make a 56px row: the shared cell padding of a dense table. */
 .route-table th.rp-col-model,
 .route-table td.rp-col-model {
-  padding-block: 12px;
+  padding-block: 7px;
 }
 .rp-model-line {
   display: flex;
@@ -25,7 +26,8 @@
 /* The vendor and the status chip move into the model cell only where their
    columns are dropped (below 1100px). */
 .rp-model-vendor,
-.rp-model-status {
+.rp-model-status,
+.rp-model-usage {
   display: none;
 }
 .rp-model-head {
@@ -59,12 +61,15 @@
   font-size: inherit;
   overflow-wrap: anywhere;
 }
+/* The copy control never sets the height of the ID line: it is a 16px box
+   inside a taller hit area that stops short of its neighbours. */
 .rp-model-copy {
+  position: relative;
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 16px;
+  height: 16px;
   padding: 0;
   border: 0;
   border-radius: 3px;
@@ -75,6 +80,13 @@
 .rp-model-copy:hover {
   background: var(--rp-wash);
   color: var(--rp-accent);
+}
+@media (pointer: fine) {
+  .rp-model-copy::after {
+    content: "";
+    position: absolute;
+    inset: -14px -8px;
+  }
 }
 .rp-model-meta {
   display: flex;
@@ -198,7 +210,6 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  min-height: 24px;
   padding: 0 2px;
   border: 0;
   background: transparent;
@@ -484,6 +495,8 @@
 .rp-card-rates dt {
   color: var(--rp-muted);
   font-size: 12px;
+  /* A label never breaks: the value beside it does not either. */
+  white-space: nowrap;
 }
 .rp-card-rates dd {
   margin: 0;
@@ -807,7 +820,8 @@
     display: none;
   }
   .rp-model-vendor,
-  .rp-model-status {
+  .rp-model-status,
+  .rp-model-usage {
     display: inline-flex;
   }
   /* Two rows of filters: the tabs with the count on the first, the search

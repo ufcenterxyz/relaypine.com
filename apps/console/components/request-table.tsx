@@ -7,7 +7,9 @@ import { Eye, Plus } from "lucide-react";
 import { en as t } from "@/i18n/en";
 import { requestDetailEn as rd } from "@/i18n/request-detail-en";
 import { usageEn as u } from "@/i18n/areas/usage-en";
+import { statusEn } from "@/i18n/status-en";
 import { count } from "@/lib/format";
+import { chipExplainsUsage } from "@/lib/status";
 import type { RequestLog } from "@/lib/types";
 import { useConsole } from "./console-provider";
 import {
@@ -21,7 +23,8 @@ import {
 import {
   RequestDetailModal,
   RequestStatus,
-  requestCharge,
+  requestChargeShort,
+  requestChargeTitle,
   requestTier,
 } from "./request-detail";
 import { RouteHint } from "./route-trail";
@@ -61,7 +64,7 @@ function Hints({ row }: { row: RequestLog }) {  return (
   );
 }
 
-// The request list of Overview and Usage. A pointer can click the row; the
+// The request list of Usage. A pointer can click the row; the
 // row's own Details button is the keyboard control. With `onOpen` the page
 // owns the open request, so that it can live in the URL.
 export function RequestTable({
@@ -160,21 +163,30 @@ export function RequestTable({
               <code className="rp-usage-error-code">{row.error_code}</code>
             )}
           </div>,
-          // The status chip already says that usage is unknown; the cell
-          // only says that it has no number.
+          // The status chip says that usage is unknown whenever it can; the
+          // cell says it only when the chip does not, and otherwise shows
+          // that it has no number.
           <span
             key="tokens"
             title={row.usage.known ? undefined : u.usageNotReported}
           >
-            {row.usage.known ? count(requestTokens(row.usage)) : "—"}
+            {row.usage.known
+              ? count(requestTokens(row.usage))
+              : chipExplainsUsage(row)
+                ? "—"
+                : statusEn.usageUnknown}
           </span>,
           ...(!short
             ? [
                 <span key="latency">{count(row.latency_ms)} ms</span>,
               ]
             : []),
-          <span key="charge" className="rp-usage-charge">
-            {requestCharge(row)}
+          <span
+            key="charge"
+            className="rp-usage-charge"
+            title={requestChargeTitle(row)}
+          >
+            {requestChargeShort(row)}
           </span>,
           <IconButton
             key="details"
@@ -218,9 +230,13 @@ export function RequestTable({
                         "{count}",
                         count(requestTokens(row.usage)),
                       )
-                    : u.usageNotReported}
+                    : chipExplainsUsage(row)
+                      ? u.usageNotReported
+                      : statusEn.usageUnknown}
                 </span>
-                <span>{requestCharge(row)}</span>
+                <span title={requestChargeTitle(row)}>
+                  {requestChargeShort(row)}
+                </span>
               </p>
               {!short && (
                 <dl className="rp-usage-card-facts">
@@ -232,7 +248,17 @@ export function RequestTable({
                   )}
                   <div>
                     <dt>{t.key}</dt>
-                    <dd>{keyName(row.access_key_id)}</dd>
+                    {/* A key that is not in the snapshot is printed as the
+                        id it is, like the table's cell. */}
+                    <dd
+                      className={
+                        state.keys.some((key) => key.id === row.access_key_id)
+                          ? undefined
+                          : "is-id"
+                      }
+                    >
+                      {keyName(row.access_key_id)}
+                    </dd>
                   </div>
                 </dl>
               )}

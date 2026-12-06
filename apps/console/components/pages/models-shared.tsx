@@ -268,15 +268,29 @@ export function modelTiers(model: Model): Tier[] {
   return tiers;
 }
 
-// The tier's four customer rates as label and figure pairs.
-export function TierRates({ sales }: { sales: number[] }) {
+// The tier's four customer rates as label and figure pairs. With `decimals`
+// the figures are padded like the grid above them, never below what the tier's
+// own rate needs.
+export function TierRates({
+  sales,
+  decimals,
+}: {
+  sales: number[];
+  decimals?: number[];
+}) {
   return (
     <dl className="rp-tier-rates">
       {rateCategories.map(({ sales: key, label }, index) => (
         <div key={key}>
           <dt>{label}</dt>
           <dd>
-            <RateFigure rate={sales[index]} decimals={rateDecimals(sales)} />
+            <RateFigure
+              rate={sales[index]}
+              decimals={Math.max(
+                decimals?.[index] ?? 0,
+                rateDecimals([sales[index]]),
+              )}
+            />
           </dd>
         </div>
       ))}
@@ -342,13 +356,13 @@ interface MatrixRow {
 
 // The four prices of a model, as the operator sees them: an image model
 // prices text input, image input, image output and cached input.
-const standardRows = (model: Model): MatrixRow[] =>
+export const standardRows = (model: Model): MatrixRow[] =>
   model.kind === "image"
     ? [
         { label: im.textInput, sales: model.input_rate, cost: model.cost_input_rate },
         { label: im.imageInput, sales: model.image_input_rate ?? 0, cost: model.cost_image_input_rate ?? 0 },
         { label: im.imageOutput, sales: model.image_output_rate ?? 0, cost: model.cost_image_output_rate ?? 0 },
-        { label: p.cached, sales: model.cached_rate, cost: model.cost_cached_rate },
+        { label: t.cached, sales: model.cached_rate, cost: model.cost_cached_rate },
       ]
     : rateCategories.map(({ sales, cost, label }) => ({
         label,
@@ -369,6 +383,7 @@ function RateMatrix({ title, rows, help }: { title: string; rows: MatrixRow[]; h
       <h3>{title}</h3>
       {help && <div className="rp-tier-help">{help}</div>}
       <table>
+        <caption className="sr-only">{title}</caption>
         <thead>
           <tr>
             <th scope="col" />
@@ -493,7 +508,9 @@ export function AdminModelCell({
           <Status {...resourceStatus(model.enabled)} />
         </span>
         {model.billing_mode === "usage_only" && (
-          <span className="rp-model-tag">{t.modelUsageOnly}</span>
+          <span className="rp-model-usage">
+            <span className="rp-model-tag">{t.modelUsageOnly}</span>
+          </span>
         )}
         {unpriced && (
           <span className="rp-model-tag" data-tone="warning">{p.needsPricing}</span>

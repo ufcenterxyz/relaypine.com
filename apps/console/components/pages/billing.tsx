@@ -192,8 +192,8 @@ export function Billing() {
           className="rp-billing-reference"
         />
       ),
-      // The cell holds one line of the reason and, for a credit, the operator
-      // on a second line; the whole stored reason is the cell's tooltip.
+      // The cell holds the reason on up to two lines and, for a credit, the
+      // operator under it; the whole stored reason is the cell's tooltip.
       <span
         key="reason"
         className="rp-billing-reason"
@@ -359,7 +359,9 @@ export function Billing() {
       <DataTable
         caption={b.ledger}
         dense
-        resetKey={resetKey}
+        // The ledger pages outside the table, so the page is part of the key
+        // that sends the rows back to the top.
+        resetKey={`${resetKey}|${pager.page}`}
         columns={columns}
         rows={rows}
         rowKeys={pager.items.map((entry) => entry.id)}
@@ -384,7 +386,7 @@ export function Billing() {
               }
               action={
                 <Button
-                  color="primary"
+                  variant="bordered"
                   onPress={() => setFilters({ kind: "all", q: "" })}
                 >
                   {b.resetFilters}

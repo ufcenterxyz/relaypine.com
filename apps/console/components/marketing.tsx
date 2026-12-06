@@ -571,7 +571,7 @@ export function Marketing() {
         <section className="rp-wrap rp-final-cta">
           <div>
             <h2>{m.startTitle}</h2>
-            <p>{m.startDescription}</p>
+            <p>{signedIn ? l.startDescriptionSignedIn : m.startDescription}</p>
           </div>
           <div className="rp-final-cta-action">
             {signedIn ? (

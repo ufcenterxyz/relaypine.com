@@ -131,6 +131,13 @@
     border-radius: 3px;
     background: var(--rp-surface);
   }
+  /* A card list has no sticky column header for the heading to sit above, and
+     a stuck heading covers the last card's title and its actions once the
+     page reaches its bottom: the section ends where the content below it puts
+     it. */
+  .rp-upstream-section-heading {
+    position: static;
+  }
 }
 /* A DeepSeek key adds a ninth column, which needs the width of the widest
    screen; below that the same list is the card list. */
@@ -151,6 +158,11 @@
     border: 1px solid var(--rp-line);
     border-radius: 3px;
     background: var(--rp-surface);
+  }
+  /* The credentials list is a card list here too: its heading stops sticking
+     for the same reason. */
+  .rp-upstream-section:has(> .rp-upstream-table-balance) .rp-upstream-section-heading {
+    position: static;
   }
 }
 

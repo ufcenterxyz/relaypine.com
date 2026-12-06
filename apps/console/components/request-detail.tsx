@@ -15,7 +15,7 @@ import { en as t } from "@/i18n/en";
 import { requestDetailEn as d } from "@/i18n/request-detail-en";
 import { usageEn as u } from "@/i18n/areas/usage-en";
 import { api, ApiError, errorMessage } from "@/lib/api";
-import { count, dateTime, moneyExact } from "@/lib/format";
+import { count, dateTime, money, moneyExact } from "@/lib/format";
 import { isErrorRequest, requestStatus } from "@/lib/status";
 import {
   displayJSON,
@@ -47,9 +47,20 @@ import { backupVendors } from "@/lib/backups";
 import { servedByDeepSeek, vendorLabel } from "@/lib/vendors";
 import { CopyButton, Dialog, Empty, ErrorBox, Status } from "./shared";
 
+// The exact charge, for the detail dialog. A list prints it like every other
+// amount: two decimals, unless it is below one cent.
 export const requestCharge = (request: RequestLog) =>
   request.billing_mode === "usage_only"
     ? t.noRelayCharge
+    : moneyExact(request.charge_micros);
+export const requestChargeShort = (request: RequestLog) =>
+  request.billing_mode === "usage_only"
+    ? t.noRelayCharge
+    : money(request.charge_micros);
+// The exact figure for the tooltip, when the short form rounds it away.
+export const requestChargeTitle = (request: RequestLog) =>
+  request.billing_mode === "usage_only" || request.charge_micros % 10000 === 0
+    ? undefined
     : moneyExact(request.charge_micros);
 // A Flex request's tier: Flex, unless OpenAI ran it at the standard tier and
 // it was priced at the standard rates.

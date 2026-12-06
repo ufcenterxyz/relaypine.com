@@ -22,13 +22,13 @@ import { SearchInput } from "./shared";
 const textPrices = {
   rates: ["input_rate", "output_rate", "cached_rate", "cache_write_rate"],
   costs: ["cost_input_rate", "cost_output_rate", "cost_cached_rate", "cost_cache_write_rate"],
-  labels: [p.input, p.output, p.cached, p.cacheWrite],
+  labels: [t.input, t.output, t.cached, t.cacheWrite],
   costLabels: [t.costInputRate, t.costOutputRate, t.costCachedRate, t.costCacheWriteRate],
 } as const;
 const imagePrices = {
   rates: ["input_rate", "image_input_rate", "image_output_rate", "cached_rate"],
   costs: ["cost_input_rate", "cost_image_input_rate", "cost_image_output_rate", "cost_cached_rate"],
-  labels: [im.textInput, im.imageInput, im.imageOutput, p.cached],
+  labels: [im.textInput, im.imageInput, im.imageOutput, t.cached],
   costLabels: [t.costInputRate, ma.costImageInput, ma.costImageOutput, t.costCachedRate],
 } as const;
 type Prices = {

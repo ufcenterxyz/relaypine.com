@@ -26,7 +26,6 @@ import { deepseek as ds } from "@/i18n/deepseek-en";
 import { upstreamsEn as u } from "@/i18n/areas/upstreams-en";
 import { api, dollars, errorMessage } from "@/lib/api";
 import { count } from "@/lib/format";
-import { compactTokens } from "@/lib/long-context";
 import type {
   Credential,
   DiscoveredModel,
@@ -733,10 +732,10 @@ export function CredentialForm({
                         {deepSeek && (
                           <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-default-500">
                             {!!model.max_output_tokens && (
-                              <span>{ds.discoveredOutput.replace("{tokens}", compactTokens(model.max_output_tokens))}</span>
+                              <span>{ds.discoveredOutput.replace("{tokens}", count(model.max_output_tokens))}</span>
                             )}
                             {!!model.context_window && (
-                              <span>{ds.discoveredContext.replace("{tokens}", compactTokens(model.context_window))}</span>
+                              <span>{ds.discoveredContext.replace("{tokens}", count(model.context_window))}</span>
                             )}
                             {model.input_modalities?.includes("image") && (
                               <Chip radius="sm" size="sm" variant="flat">{ds.discoveredImages}</Chip>

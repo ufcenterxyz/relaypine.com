@@ -335,7 +335,7 @@ export function Customers() {
             }
             action={
               filtered ? (
-                <Button color="primary" onPress={clearFilters}>
+                <Button variant="bordered" onPress={clearFilters}>
                   {p.clearFilters}
                 </Button>
               ) : (
