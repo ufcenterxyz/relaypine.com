@@ -29,12 +29,14 @@ export const billingEn = {
   credits: "Credits",
   searchLedger: "Search reference or reason",
   exportCsv: "Export CSV",
-  exportCsvHelp:
-    "Download the {shown} entries shown as CSV, from the {loaded} most recent ledger entries.",
+  exportCsvHelp: "Download all {shown} matching entries as CSV.",
+  exportCsvHelpCapped:
+    "Download all {shown} matching entries as CSV, from the {loaded} most recent ledger entries.",
   resetFilters: "Reset filters",
   noLedger: "No ledger activity",
   noLedgerBody:
     "Charges for API usage and credits added to this workspace appear here.",
+  viewUsage: "View usage",
   noLedgerMatch: "No ledger entry matches these filters.",
   noLedgerMatchCapped:
     "No ledger entry in the {count} most recent matches these filters. Older entries are not loaded.",

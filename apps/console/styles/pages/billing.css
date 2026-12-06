@@ -117,7 +117,10 @@
   }
 }
 @media (pointer: coarse) {
+  /* A tab without a count is a short word: it keeps a 44px box to tap. */
   .rp-billing-page .rp-filter-tabs > button {
+    justify-content: center;
+    min-width: 44px;
     height: 44px;
   }
   /* The info button is 28px: its hit area grows to 44px on a touch screen. */
@@ -174,11 +177,19 @@
 .rp-billing-page + .rp-data-table .rp-billing-date {
   font-variant-numeric: tabular-nums;
 }
-/* The reason is read in full: the cell wraps instead of cutting the sentence. */
+/* A row is one line of the reason, or two when a credit adds the operator
+   line under it: 44px and 56px. A longer sentence is cut with an ellipsis and
+   read in full from the cell's tooltip. */
 .rp-billing-page + .rp-data-table .route-table .rp-billing-reason {
   display: block;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.rp-billing-page + .rp-data-table .route-table .rp-billing-reason-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .rp-billing-reason-by {
   display: block;
@@ -189,16 +200,6 @@
 .rp-billing-reference {
   font-family: var(--font-geist-mono), monospace;
   font-size: 12px;
-}
-.rp-billing-reference-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  color: var(--rp-accent);
-}
-.rp-billing-reference-link:hover {
-  text-decoration: underline;
 }
 .rp-billing-amount.is-credit {
   color: var(--rp-positive);
@@ -231,9 +232,15 @@
 }
 
 /* --- Ledger cards (below 720px) ----------------------------------------- */
+/* One column that cannot grow past the card: an unbreakable token in a
+   reason would otherwise widen the track and push the amount off-screen. */
 .rp-billing-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+}
+.rp-billing-card > * {
+  min-width: 0;
 }
 .rp-billing-card-head {
   display: flex;
@@ -242,6 +249,7 @@
   gap: 12px;
 }
 .rp-billing-card .rp-billing-amount {
+  flex: none;
   font-size: 15px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -254,6 +262,7 @@
 .rp-billing-card .rp-billing-reason {
   font-size: 13px;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .rp-billing-card-reference {
   min-width: 0;

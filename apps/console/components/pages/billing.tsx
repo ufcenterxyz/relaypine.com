@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
 import { Button, Tooltip } from "@heroui/react";
-import { AlertTriangle, ArrowUpRight, Download } from "lucide-react";
+import { AlertTriangle, Download } from "lucide-react";
 import { billingEn as b } from "@/i18n/areas/billing-en";
 import { en as t } from "@/i18n/en";
-import { count, money } from "@/lib/format";
+import { count, money, moneyExact } from "@/lib/format";
 import type { LedgerEntry } from "@/lib/types";
 import { useConsole } from "../console-provider";
 import {
@@ -65,6 +65,25 @@ function kindLabel(entry: LedgerEntry) {
   return kind === "credit" ? b.credit : b.adjustment;
 }
 
+// One precision per strip: a tile prints cents, so the three figures of the
+// balance can be read against each other. A tile whose exact amount is finer
+// than cents carries that amount in its tooltip.
+function StripValue({
+  micros,
+  className,
+}: {
+  micros: number;
+  className?: string;
+}) {
+  const shown = money(Math.round(micros / 10_000) * 10_000);
+  const exact = moneyExact(micros);
+  return (
+    <span className={className} title={shown === exact ? undefined : exact}>
+      {shown}
+    </span>
+  );
+}
+
 const csvField = (value: string) =>
   /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
 
@@ -83,28 +102,6 @@ function downloadCsv(name: string, rows: string[][]) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// A charge names the request it settled, and the Usage page opens it. The
-// full reference stays in the tooltip when the column is too narrow for it.
-function Reference({ entry }: { entry: LedgerEntry }) {
-  const text = (
-    <Truncated
-      text={entry.reference || t.emptyValue}
-      className="rp-billing-reference"
-    />
-  );
-  if (!entry.reference.startsWith("request:")) return text;
-  const request = entry.reference.slice("request:".length);
-  return (
-    <Link
-      href={`/app/usage?request=${encodeURIComponent(request)}`}
-      className="rp-billing-reference-link"
-    >
-      {text}
-      <ArrowUpRight size={13} strokeWidth={1.8} aria-hidden="true" />
-    </Link>
-  );
-}
-
 export function Billing() {
   const { state } = useConsole();
   const isAdmin = state.surface === "admin";
@@ -121,6 +118,10 @@ export function Billing() {
     if (entry.kind === "charge") counts.charge += 1;
     else if (entry.kind === "credit") counts.credit += 1;
   }
+  // A per-tab count is a total only while the whole ledger is loaded. At the
+  // cap it would read "Credits 0" for a workspace whose balance came from
+  // credits older than the window, so the tabs then carry no count at all.
+  const tabCount = (value: number) => (capped ? undefined : value);
   const matching = loaded.filter(
     (entry) =>
       (kind === "all" || entry.kind === kind) &&
@@ -162,13 +163,25 @@ export function Billing() {
         tone={type === "credit" ? "positive" : "neutral"}
         label={kindLabel(entry)}
       />,
-      <Reference key="reference" entry={entry} />,
+      // A charge names the request it settled, and Usage will open it once it
+      // reads ?request= from the address. Until then the reference is plain
+      // text: a link would land on the unfiltered list and promise a deep
+      // link that does nothing.
+      <Truncated
+        key="reference"
+        text={entry.reference || t.emptyValue}
+        className="rp-billing-reference"
+      />,
+      // The cell holds one line of the reason and, for a credit, the operator
+      // on a second line; the whole stored reason is the cell's tooltip.
       <span
         key="reason"
         className="rp-billing-reason"
-        title={reason.operator ? entry.reason : undefined}
+        title={entry.reason || undefined}
       >
-        {reason.text || t.emptyValue}
+        <span className="rp-billing-reason-text">
+          {reason.text || t.emptyValue}
+        </span>
         {reason.operator && (
           <span className="rp-billing-reason-by">
             {b.creditedBy.replace("{operator}", shortId(reason.operator))}
@@ -198,7 +211,15 @@ export function Billing() {
       ? b.ledgerScopeOne
       : b.ledgerScopeAll.replace("{count}", count(loaded.length));
 
-  // The export covers what the page holds, and its name says so.
+  const exportHelp = capped
+    ? b.exportCsvHelpCapped
+        .replace("{shown}", count(matching.length))
+        .replace("{loaded}", count(loaded.length))
+    : b.exportCsvHelp.replace("{shown}", count(matching.length));
+
+  // The export covers what the page holds, and its name says so. The type
+  // column carries the kind, not the chip's label: a label changes with the
+  // language of the screen and "No charge" hides a settled charge.
   function exportCsv() {
     if (!matching.length) return;
     const day = (iso: string) => new Date(iso).toISOString().slice(0, 10);
@@ -212,7 +233,7 @@ export function Billing() {
       ["date", "type", "amount_usd", "reference", "reason"],
       ...matching.map((entry) => [
         entry.created_at,
-        kindLabel(entry),
+        entryKind(entry),
         (entry.amount_micros / 1e6).toFixed(6),
         entry.reference,
         entry.reason,
@@ -231,11 +252,12 @@ export function Billing() {
             <Metric
               label={b.available}
               value={
-                <span
-                  className={`rp-billing-value${available <= 0 ? " is-empty" : ""}`}
-                >
-                  {money(available)}
-                </span>
+                <StripValue
+                  micros={available}
+                  className={`rp-billing-value${
+                    available <= 0 ? " is-empty" : ""
+                  }`}
+                />
               }
               caption={
                 <>
@@ -251,12 +273,12 @@ export function Billing() {
             />
             <Metric
               label={t.held}
-              value={money(state.wallet.held_micros)}
+              value={<StripValue micros={state.wallet.held_micros} />}
               caption={b.reservedCaption}
             />
             <Metric
               label={b.total}
-              value={money(state.wallet.balance_micros)}
+              value={<StripValue micros={state.wallet.balance_micros} />}
               caption={b.totalCaption}
             />
           </MetricStrip>
@@ -288,9 +310,9 @@ export function Billing() {
               value={kind}
               onChange={(next) => setFilters({ kind: next })}
               options={[
-                { key: "all", label: t.all, count: counts.all },
-                { key: "charge", label: b.charges, count: counts.charge },
-                { key: "credit", label: b.credits, count: counts.credit },
+                { key: "all", label: t.all, count: tabCount(counts.all) },
+                { key: "charge", label: b.charges, count: tabCount(counts.charge) },
+                { key: "credit", label: b.credits, count: tabCount(counts.credit) },
               ]}
             />
             <SearchInput
@@ -300,11 +322,7 @@ export function Billing() {
               className="rp-billing-search"
             />
             {matching.length > 0 && (
-              <Tooltip
-                content={b.exportCsvHelp
-                  .replace("{shown}", count(matching.length))
-                  .replace("{loaded}", count(loaded.length))}
-              >
+              <Tooltip content={exportHelp}>
                 <Button
                   variant="bordered"
                   className="rp-billing-export"
@@ -327,7 +345,15 @@ export function Billing() {
         rowKeys={pager.items.map((entry) => entry.id)}
         empty={
           loaded.length === 0 ? (
-            <Empty title={b.noLedger} body={b.noLedgerBody} />
+            <Empty
+              title={b.noLedger}
+              body={b.noLedgerBody}
+              action={
+                <Button as={Link} href="/app/usage" color="primary">
+                  {b.viewUsage}
+                </Button>
+              }
+            />
           ) : (
             <Empty
               title={t.noResults}
@@ -347,17 +373,29 @@ export function Billing() {
             />
           )
         }
-        mobileCard={(row) => (
-          <div className="rp-billing-card">
-            <div className="rp-billing-card-head">
-              {row[1]}
-              {row[4]}
+        mobileCard={(row, index) => {
+          // A phone has no tooltip, so the card prints the operator id in
+          // full: it is the audit handle of a credit.
+          const reason = readReason(pager.items[index].reason);
+          return (
+            <div className="rp-billing-card">
+              <div className="rp-billing-card-head">
+                {row[1]}
+                {row[4]}
+              </div>
+              <p className="rp-billing-card-date">{row[0]}</p>
+              <p className="rp-billing-reason">
+                {reason.text || t.emptyValue}
+                {reason.operator && (
+                  <span className="rp-billing-reason-by">
+                    {b.creditedBy.replace("{operator}", reason.operator)}
+                  </span>
+                )}
+              </p>
+              <div className="rp-billing-card-reference">{row[2]}</div>
             </div>
-            <p className="rp-billing-card-date">{row[0]}</p>
-            {row[3]}
-            <div className="rp-billing-card-reference">{row[2]}</div>
-          </div>
-        )}
+          );
+        }}
         footer={
           <div className="rp-billing-ledger-footer">
             <p className="rp-billing-scope">{scope}</p>
