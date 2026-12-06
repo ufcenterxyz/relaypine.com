@@ -1,2 +1,178 @@
 /* Styles that belong to the customers area only. Tokens and shared primitives
    live in globals.css and components.css. */
+
+/* --- Toolbar ------------------------------------------------------------ */
+.rp-customers-search {
+  flex: 1 1 260px;
+  max-width: 370px;
+}
+.rp-customers-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+  white-space: normal;
+}
+
+/* --- Table -------------------------------------------------------------- */
+/* A workspace is two lines, its name over its address. */
+.rp-customers-identity {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.rp-customers-name {
+  max-width: 280px;
+}
+.rp-customers-email {
+  max-width: 280px;
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+/* A narrower table gets a narrower identity column, so the row action and the
+   figures still fit without scrolling sideways. */
+@media (max-width: 1279px) {
+  .rp-customers-name,
+  .rp-customers-email {
+    max-width: 190px;
+  }
+}
+/* Two lines make a 56px row: the shared cell padding is sized for one. */
+.route-table .rp-customers-cell {
+  padding-block: 8px;
+}
+/* The row action can never leave the table: it sticks to the right edge. The
+   line beside it appears only while the table can still scroll that way. */
+.route-table .rp-customers-actions {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  width: 1%;
+  background: var(--rp-surface);
+}
+.route-table thead .rp-customers-actions {
+  z-index: 3;
+  background: var(--rp-paper);
+}
+/* The row's hover tint has to reach the cell that sits above the others. */
+.route-table tbody tr:hover > .rp-customers-actions {
+  background:
+    linear-gradient(hsl(var(--heroui-default-50) / 0.6), hsl(var(--heroui-default-50) / 0.6)),
+    var(--rp-surface);
+}
+.rp-table-scroll[data-scroll-right] .route-table .rp-customers-actions {
+  box-shadow: -1px 0 0 var(--rp-line);
+}
+/* A text button: the row's own action, at least 44px on a touch screen. */
+.rp-customers-credit {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+@media (pointer: coarse) {
+  .rp-customers-credit {
+    min-height: 44px;
+    height: 44px;
+  }
+}
+/* The request count of a workspace links to that workspace's requests. */
+.rp-customers-requests {
+  color: var(--rp-accent);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+.rp-customers-requests:hover {
+  text-decoration: underline;
+}
+
+/* --- Phone cards -------------------------------------------------------- */
+/* Below 720px the table is a card list, and that list has to be the page's
+   own scroller: the shared layout only makes the table one. Here the whole
+   card list with its pager is the scroller, so the window it leaves is as
+   tall as possible. The rule is scoped to this page's table. (Shared change
+   request: it belongs in console.css for every list page.) */
+@media (max-width: 719.98px) {
+  .rp-data-table:has(.rp-customers-identity) {
+    overflow-y: auto;
+  }
+}
+/* A card is as wide as the phone: the identity uses all of it. */
+.rp-data-card .rp-customers-name,
+.rp-data-card .rp-customers-email {
+  max-width: 100%;
+}
+.rp-customers-card-id {
+  color: var(--rp-muted);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.rp-customers-card-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+}
+.rp-customers-card-figures > div {
+  min-width: 0;
+}
+.rp-customers-card-figures dt {
+  color: var(--rp-muted);
+  font-size: 11px;
+}
+.rp-customers-card-figures dd {
+  margin: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.rp-customers-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* --- Credit dialog ------------------------------------------------------ */
+.rp-customers-dialog-icon {
+  display: inline-flex;
+  color: var(--rp-accent);
+}
+.rp-customers-dialog-identity {
+  display: grid;
+  gap: 2px;
+  margin-top: 12px;
+}
+.rp-customers-dialog-identity p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.rp-customers-dialog-name {
+  font-size: 14px;
+  font-weight: 500;
+}
+.rp-customers-dialog-email {
+  color: var(--rp-muted);
+  font-size: 13px;
+}
+.rp-customers-dialog-id {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--rp-muted);
+}
+/* The copy button is a 44px target around a 16px glyph: pull it back so the
+   glyph sits beside the identifier. */
+.rp-customers-dialog-id button {
+  margin-left: -10px;
+}
+.rp-customers-dialog-id code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.rp-customers-dialog-fields {
+  display: grid;
+  gap: 18px;
+}
