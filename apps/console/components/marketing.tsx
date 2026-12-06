@@ -340,71 +340,79 @@ export function Marketing() {
         </div>
       </header>
       <main id="main">
-        <section className="rp-hero rp-wrap" aria-labelledby="hero-title">
-          <div className="rp-hero-overline">
-            <p className="rp-eyebrow">
-              <span className="rp-signal-square" />
-              {m.eyebrow}
-            </p>
-          </div>
-          <div className="rp-hero-intro">
-            <h1 id="hero-title">
-              {l.heroTitle.split("\n").map((line) => (
-                <span key={line}>{line}</span>
-              ))}
-            </h1>
-            <div className="rp-hero-aside">
-              <p className="rp-hero-description">{m.description}</p>
-              <div className="rp-hero-actions">
-                {signedIn ? (
-                  <Button
-                    as={Link}
-                    href="/app"
-                    color="primary"
-                    size="lg"
-                    endContent={<ArrowRight size={18} />}
-                  >
-                    {t.console}
-                  </Button>
-                ) : (
-                  <Button
-                    color="primary"
-                    size="lg"
-                    onPress={() => setAuth(true)}
-                    endContent={<ArrowRight size={18} />}
-                  >
-                    {w.getStarted}
-                  </Button>
-                )}
-                <a href="#quickstart">
-                  {l.seeQuickstart}
-                  <ArrowRight size={16} />
-                </a>
-                {/* The header has no room for the navigation on a phone. */}
-                <a href="#gateway" className="rp-hero-phone-nav">
-                  {m.productNav}
-                  <ArrowRight size={16} />
-                </a>
-              </div>
-              <p className="rp-hero-note">
-                <Github size={13} aria-hidden="true" />
-                {m.heroNote}
+        <section className="rp-hero" aria-labelledby="hero-title">
+          <div className="rp-wrap">
+            <div className="rp-hero-overline">
+              <p className="rp-eyebrow">
+                <span className="rp-signal-square" />
+                {m.eyebrow}
               </p>
             </div>
+            <div className="rp-hero-intro">
+              <h1 id="hero-title">
+                {/* Keyed by position: a key made of the text would remount
+                    every line on a language switch and replay the entrance. */}
+                {l.heroTitle.split("\n").map((line, index) => (
+                  <span key={index}>{line}</span>
+                ))}
+              </h1>
+              <div className="rp-hero-aside">
+                <p className="rp-hero-description">{m.description}</p>
+                <div className="rp-hero-actions">
+                  {signedIn ? (
+                    <Button
+                      as={Link}
+                      href="/app"
+                      color="primary"
+                      size="lg"
+                      endContent={<ArrowRight size={18} />}
+                    >
+                      {t.console}
+                    </Button>
+                  ) : (
+                    <Button
+                      color="primary"
+                      size="lg"
+                      onPress={() => setAuth(true)}
+                      endContent={<ArrowRight size={18} />}
+                    >
+                      {w.getStarted}
+                    </Button>
+                  )}
+                  <a href="#quickstart">
+                    {l.seeQuickstart}
+                    <ArrowRight size={16} />
+                  </a>
+                  {/* The header has no room for the navigation on a phone. */}
+                  <a href="#gateway" className="rp-hero-phone-nav">
+                    {m.productNav}
+                    <ArrowRight size={16} />
+                  </a>
+                </div>
+                <p className="rp-hero-note">
+                  <Github size={13} aria-hidden="true" />
+                  {m.heroNote}
+                </p>
+              </div>
+            </div>
           </div>
-          <div className="rp-providers">
-            <p className="rp-eyebrow">{m.supported}</p>
-            <div className="rp-provider">
-              <span className="rp-provider-name">{t.openai}</span>
-              <span className="rp-provider-detail">{m.openaiDetail}</span>
-            </div>
-            <div className="rp-provider">
-              <span className="rp-provider-name">{t.anthropic}</span>
-              <span className="rp-provider-detail">{m.anthropicDetail}</span>
-            </div>
-            <div className="rp-provider">
-              <span className="rp-provider-name">{ds.vendor}</span>
-              <span className="rp-provider-detail">{m.deepseekDetail}</span>
+          {/* The band is a section of its own, so its two rules reach the
+              viewport edges like every other section rule on the page. */}
+          <div className="rp-hero-band">
+            <div className="rp-providers rp-wrap">
+              <p className="rp-eyebrow">{m.supported}</p>
+              <div className="rp-provider">
+                <span className="rp-provider-name">{t.openai}</span>
+                <span className="rp-provider-detail">{m.openaiDetail}</span>
+              </div>
+              <div className="rp-provider">
+                <span className="rp-provider-name">{t.anthropic}</span>
+                <span className="rp-provider-detail">{m.anthropicDetail}</span>
+              </div>
+              <div className="rp-provider">
+                <span className="rp-provider-name">{ds.vendor}</span>
+                <span className="rp-provider-detail">{m.deepseekDetail}</span>
+              </div>
             </div>
           </div>
         </section>

@@ -77,7 +77,7 @@
   white-space: nowrap;
 }
 .rp-hero {
-  padding-top: 60px;
+  padding-top: 48px;
 }
 .rp-hero-overline {
   display: flex;
@@ -99,19 +99,27 @@
   gap: 10px;
 }
 .rp-signal-square {
+  position: relative;
   width: 6px;
   height: 6px;
   background: var(--rp-accent, #2856d8);
 }
+/* The spread: the headline's column is as wide as its longest line, the rail
+   ends on the measure's right edge, and the one elastic space on the screen
+   is the gutter between them. A fraction for the first column would leave a
+   hole beside the text that grows with the window. Once the rail is at its
+   520px cap the gutter is whatever the measure leaves over (about 63px at
+   1151px, 154px at 1360px, 94px from 1500px up), so the gap below is its
+   floor and not its size. */
 .rp-hero-intro {
   display: grid;
-  grid-template-columns: 1.65fr 1fr;
-  gap: 58px;
-  align-items: end;
-  padding: 35px 0 53px;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 26px clamp(40px, 5.5vw, 88px);
+  align-items: start;
+  padding: 35px 0 40px;
 }
 .rp-hero h1 {
-  font-size: clamp(56px, 5.2vw, 74px);
+  font-size: clamp(56px, 6.4vw, 96px);
   font-weight: 520;
   letter-spacing: -0.055em;
   line-height: 1.1;
@@ -120,10 +128,15 @@
   display: block;
 }
 .rp-hero-aside {
-  padding-bottom: 4px;
+  justify-self: end;
+  /* Top-aligned with the headline: the first line of the description sits on
+     the headline's cap height. */
+  padding: 6px 0 0;
 }
 .rp-hero-description {
-  max-width: 355px;
+  max-width: 520px;
+  /* Between 460px and 485px the last line would be the one word "too.". */
+  text-wrap: pretty;
   color: var(--rp-muted);
   font-size: 15px;
   line-height: 1.85;
@@ -166,17 +179,45 @@
   color: var(--rp-muted);
   margin-top: 20px;
 }
+/* The band of supported APIs is a section of its own: its two rules run to
+   the viewport edges, like the header's, the capabilities', the source band's
+   and the footer's. They are drawn by pseudo-elements so that the entrance
+   can lay them down from the left; without the animation they are the same
+   two 1px lines. They are borders and not backgrounds: forced colours and
+   print keep a border and drop a background. */
+.rp-hero-band {
+  position: relative;
+}
+.rp-hero-band::before,
+.rp-hero-band::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  height: 0;
+  transform-origin: left center;
+}
+.rp-hero-band::before {
+  top: 0;
+  border-top: 1px solid var(--rp-line);
+}
+.rp-hero-band::after {
+  bottom: 0;
+  border-bottom: 1px solid var(--rp-line);
+}
 .rp-providers {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr 1fr;
+  /* The label column is as wide as the label: a fraction left 310px of
+     nothing between "Supported APIs" and the first provider. */
+  grid-template-columns: max-content repeat(3, minmax(0, 1fr));
   align-items: center;
-  border-block: 1px solid var(--rp-line);
   min-height: 78px;
   gap: 30px;
 }
 .rp-providers .rp-eyebrow {
   font-size: 9px;
   letter-spacing: 0.04em;
+  /* The label's own breathing room before the first provider. */
+  margin-inline-end: 20px;
 }
 .rp-provider {
   display: flex;
@@ -520,16 +561,86 @@
 .rp-footer-bottom button:hover {
   color: var(--rp-ink);
 }
+/* One pass in reading order, then stillness. Every keyframe defines only its
+   `from`, so the base style is the finished page: if the animation never runs
+   (no CSS-animation support, a blocked sheet, reduced motion) nothing is
+   displaced and nothing is hidden. The headline is translated and never
+   faded: it is the largest paint, and a transform does not delay it. */
+@keyframes rp-hero-rise {
+  from {
+    transform: translateY(18px);
+  }
+}
+@keyframes rp-hero-rise-sm {
+  from {
+    transform: translateY(10px);
+  }
+}
+@keyframes rp-hero-rule {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes rp-hero-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  60%,
+  100% {
+    transform: scale(3.5);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rp-hero h1 > span {
+    animation: rp-hero-rise 700ms cubic-bezier(0.16, 0.84, 0.3, 1) both;
+  }
+  .rp-hero h1 > span:nth-child(2) {
+    animation-delay: 90ms;
+  }
+  .rp-hero h1 > span:nth-child(3) {
+    animation-delay: 180ms;
+  }
+  .rp-hero-aside {
+    animation: rp-hero-rise 620ms cubic-bezier(0.16, 0.84, 0.3, 1) 220ms both;
+  }
+  .rp-hero-band::before {
+    animation: rp-hero-rule 700ms cubic-bezier(0.16, 0.84, 0.3, 1) 300ms both;
+  }
+  .rp-hero-band::after {
+    animation: rp-hero-rule 700ms cubic-bezier(0.16, 0.84, 0.3, 1) 380ms both;
+  }
+  .rp-providers > * {
+    animation: rp-hero-rise-sm 520ms cubic-bezier(0.16, 0.84, 0.3, 1) 460ms both;
+  }
+  /* The page's one accent square reports that the gateway is up: a ring
+     leaves it twice after the entrance, then it rests. A loop would keep
+     moving under a dialog with no way for the visitor to stop it. */
+  .rp-signal-square::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1px solid var(--rp-accent, #2856d8);
+    opacity: 0;
+    animation: rp-hero-ping 2.2s cubic-bezier(0.2, 0.6, 0.35, 1) 1.6s 2;
+  }
+}
+/* Chinese glyphs run wider: the longest line is 7.78em against 6.60em in
+   English, so the same measure takes a smaller size. Its line box is the
+   English one at every width (1.1 x 56px, 6.4vw, 96px), so both languages
+   lay out the same height and switching language does not move the page.
+   Only where the headline is sized from the window: below 901px it has a
+   size of its own that fits both languages. */
+@media (min-width: 901px) {
+  html[lang^="zh"] .rp-marketing .rp-hero h1 {
+    font-size: clamp(56px, 5.6vw, 84px);
+    line-height: clamp(61.6px, 7.04vw, 105.6px);
+  }
+}
 @media (max-width: 1150px) {
   .rp-wrap {
     width: calc(100% - 72px);
-  }
-  .rp-hero-intro {
-    gap: 40px;
-    grid-template-columns: 1.6fr 1fr;
-  }
-  .rp-hero h1 {
-    font-size: clamp(48px, 5.3vw, 66px);
   }
   .rp-hero-description {
     font-size: 13px;
@@ -545,7 +656,6 @@
     padding-inline: 16px;
   }
   .rp-providers {
-    grid-template-columns: 1.1fr 1fr 1fr 1fr;
     gap: 20px;
   }
   .rp-provider {
@@ -590,6 +700,8 @@
     font-size: 66px;
   }
   .rp-hero-aside {
+    justify-self: stretch;
+    padding-top: 0;
     display: grid;
     grid-template-columns: 1.2fr 1fr;
     gap: 0 40px;
