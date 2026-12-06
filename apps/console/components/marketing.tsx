@@ -1,15 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  Button,
-  Modal,
-  ModalContent,
-  ModalHeader,
-  ModalBody,
-  Tabs,
-  Tab,
-} from "@heroui/react";
+import { Button, Tabs, Tab } from "@heroui/react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -26,12 +18,12 @@ import { marketing as m } from "@/i18n/marketing-en";
 import { deepseek as ds } from "@/i18n/deepseek-en";
 import { authEn as w } from "@/i18n/auth-en";
 import { GITHUB_REPOSITORY_URL } from "@/config/links";
-import { count } from "@/lib/api";
+import { count } from "@/lib/format";
 import type { Model } from "@/lib/types";
 import { isDeepSeekModel, protocolsOf } from "@/lib/vendors";
 import { RoutingDemo } from "./routing-demo";
 import { AuthModal } from "./auth-modal";
-import { Brand, ThemeToggle, CodeBlock } from "./shared";
+import { Brand, CodeBlock, Dialog, ThemeToggle } from "./shared";
 
 // The quickstart for one SDK at a deployment's base URLs: the hosted service
 // on the landing page, and the workspace's own app URL once signed in.
@@ -155,24 +147,19 @@ export function Integration({
   const example = listed?.find((model) => model.kind !== "image")?.id;
   const agents = models ? deepSeekAgentSnippets(appURL, models) : null;
   return (
-    <Modal
+    <Dialog
       isOpen
       onClose={onClose}
       size="2xl"
-      scrollBehavior="inside"
+      title={t.integrationTitle}
+      description={example ? t.integrationBodyModels : t.integrationBody}
+      className="rp-modal max-h-[85dvh]"
       classNames={{
-        base: "rp-modal max-h-[85dvh]",
         backdrop: "bg-black/40",
+        header: "pt-7",
+        body: "gap-4 pb-6",
       }}
     >
-      <ModalContent>
-        <ModalHeader className="pt-7 text-xl font-medium tracking-tight">
-          {t.integrationTitle}
-        </ModalHeader>
-        <ModalBody className="gap-4 pb-6">
-          <p className="text-sm leading-6 text-default-500">
-            {example ? t.integrationBodyModels : t.integrationBody}
-          </p>
           <Tabs
             role="group"
             aria-label={t.provider}
@@ -214,9 +201,7 @@ export function Integration({
               {agents.codexNote && <p className="text-sm leading-6 text-default-500">{agents.codexNote}</p>}
             </section>
           )}
-        </ModalBody>
-      </ModalContent>
-    </Modal>
+    </Dialog>
   );
 }
 
@@ -225,6 +210,7 @@ export function Marketing() {
   const [docs, setDocs] = useState(false);
   const [provider, setProvider] = useState("openai");
   useEffect(() => {
+    // ?auth=waitlist was a mode no route could reach; it opens sign-in.
     const mode = new URLSearchParams(window.location.search).get("auth");
     if (mode === "login" || mode === "waitlist") {
       const timer = setTimeout(() => setAuth(true), 0);

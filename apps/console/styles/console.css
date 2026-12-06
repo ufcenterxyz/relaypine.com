@@ -55,6 +55,9 @@
   letter-spacing: 0.11em;
   text-transform: uppercase;
 }
+.rp-console-admin-badge {
+  color: var(--rp-accent);
+}
 .rp-console-sidebar-inner {
   flex: 1;
   min-height: 0;
@@ -244,6 +247,16 @@
   font-size: 13px;
   font-weight: 500;
 }
+/* The signed-in address, read-only: the trigger already names the account. */
+.rp-console-user-menu-address {
+  padding: 10px 8px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--rp-line);
+  color: var(--rp-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
 .rp-console-main {
   flex: 1;
   min-width: 0;
@@ -274,6 +287,11 @@
   white-space: nowrap;
   max-width: 220px;
 }
+.rp-console-project:hover {
+  color: var(--rp-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .rp-console-current-page {
   font-weight: 500;
   white-space: nowrap;
@@ -286,6 +304,22 @@
   display: flex;
   align-items: center;
   gap: 3px;
+}
+/* "Updated 14:32" sits beside Refresh; it is text, never a control. */
+.rp-console-updated {
+  margin-right: 8px;
+  color: var(--rp-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.rp-spin {
+  animation: rp-spin 900ms linear infinite;
+}
+@keyframes rp-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .rp-console-topbar-actions button,
 .rp-console-topbar-actions a {
@@ -335,7 +369,11 @@
     display: flex;
     flex-direction: column;
   }
-  .rp-list-page > .rp-data-table > .rp-table-scroll {
+  .rp-list-page > .rp-data-table > .rp-data-table-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .rp-list-page > .rp-data-table > .rp-data-table-scroll > .rp-table-scroll {
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
@@ -1194,41 +1232,19 @@
 .rp-console-mobile-menu .rp-console-nav-item {
   min-height: 44px;
 }
-.rp-console-loading {
-  min-height: 100dvh;
-  display: flex;
-  background: var(--rp-paper);
-}
-.rp-console-loading-rail {
-  width: 224px;
-  flex-shrink: 0;
-  padding: 32px 23px;
+/* The account row stays at the bottom of the drawer, never clipped by the
+   navigation above it. */
+.rp-console-mobile-menu .rp-console-account {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: 24px;
+  padding: 12px 3px 4px;
+  border-top: 1px solid var(--rp-line);
   background: var(--rp-surface);
-  color: var(--rp-ink);
 }
-.rp-console-loading-rail .rp-brand-mark {
-  background: var(--rp-ink);
-  color: var(--rp-surface);
-}
-.rp-console-loading-nav {
-  display: grid;
-  gap: 22px;
-  margin-top: 75px;
-}
-.rp-console-loading-nav > span {
-  display: block;
-  height: 13px;
-  width: 75%;
-  border-radius: 3px;
-  background: var(--rp-line);
-}
-.rp-console-loading-nav > span:nth-child(even) {
-  width: 60%;
-}
-.rp-console-loading-content {
-  flex: 1;
-  min-width: 0;
-  padding: 104px 36px 40px;
+.rp-console-mobile-menu .rp-console-source {
+  margin-bottom: 0;
 }
 @media (min-width: 1700px) {
   .rp-console-content {
@@ -1266,12 +1282,6 @@
   }
 }
 @media (max-width: 1023px) {
-  .rp-console-loading-rail {
-    display: none;
-  }
-  .rp-console-loading-content {
-    padding: 84px 26px 30px;
-  }
   .rp-console-sidebar {
     display: none;
   }

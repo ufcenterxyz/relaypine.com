@@ -5,17 +5,32 @@
 @import "./management.css";
 @import "./request-detail.css";
 @import "./auth.css";
+@import "./components.css";
+@import "./pages/overview.css";
+@import "./pages/keys.css";
+@import "./pages/models.css";
+@import "./pages/usage.css";
+@import "./pages/billing.css";
+@import "./pages/upstreams.css";
+@import "./pages/proxies.css";
+@import "./pages/modelsAdmin.css";
+@import "./pages/routing.css";
+@import "./pages/customers.css";
+@import "./pages/landing.css";
+@import "./pages/shell.css";
 @plugin '../hero.ts';
 @source '../node_modules/@heroui/theme/dist/**/*.{js,ts,jsx,tsx}';
 @custom-variant dark (&:is(.dark *));
 @theme inline {
-  --font-sans: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: var(--font-geist-mono), "SFMono-Regular", Consolas, monospace;
+  --font-sans: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-mono: var(--font-geist-mono), "SFMono-Regular", Consolas, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", monospace;
 }
 :root {
   --rp-ink: #171c24;
   --rp-muted: #657186;
   --rp-line: #dbe1e9;
+  /* The border of a control: 3:1 against the surface it sits on. */
+  --rp-control-line: #7f8a9d;
   --rp-wash: #edf1f7;
   --rp-paper: #f5f7fa;
   --rp-surface: #fff;
@@ -23,12 +38,18 @@
   --rp-accent-soft: #eef3ff;
   --rp-positive: #337454;
   --rp-positive-soft: #e7f4ee;
+  --rp-warning: #8a5a00;
+  --rp-warning-soft: #fdf3e0;
+  --rp-danger: #a4262c;
+  --rp-danger-soft: #fdecec;
+  --rp-scroll-shadow: rgb(9 18 34 / 0.18);
   --rp-shadow: none;
 }
 .dark {
   --rp-ink: #e8edf5;
   --rp-muted: #a2b0c5;
   --rp-line: #303e53;
+  --rp-control-line: #66768d;
   --rp-wash: #1b2534;
   --rp-paper: #0e131c;
   --rp-surface: #151c27;
@@ -36,6 +57,11 @@
   --rp-accent-soft: #1d2c49;
   --rp-positive: #83cfa7;
   --rp-positive-soft: #1c382b;
+  --rp-warning: #e2b866;
+  --rp-warning-soft: #2c2416;
+  --rp-danger: #f29a9a;
+  --rp-danger-soft: #331a1c;
+  --rp-scroll-shadow: rgb(0 0 0 / 0.5);
   --rp-shadow: none;
 }
 html { scrollbar-gutter: stable; scroll-behavior: smooth; scroll-padding-top: 90px; }
@@ -59,16 +85,15 @@ pre { tab-size: 2; }
 .rp-page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rp-page-actions button { font-size: 12px; min-height: 40px; }
 .rp-status { height: 25px; border: 1px solid var(--rp-line); background: transparent; color: var(--rp-muted); gap: 3px; padding: 0 8px; font-size: 11px; border-radius: 4px; }
-.rp-status.is-enabled { color: var(--rp-positive); border-color: transparent; background: var(--rp-positive-soft); }
 .rp-status-indicator { display: block; width: 5px; height: 5px; border-radius: 50%; background: currentColor; margin-left: 2px; }
-.rp-empty { padding-block: 58px; background: transparent; }
+.rp-empty { padding-block: 58px; }
 .rp-empty-icon { width: 48px; height: 48px; margin-bottom: 17px; display: grid; place-items: center; border: 1px solid var(--rp-line); border-radius: 3px; color: var(--rp-muted); background: var(--rp-paper); }
 .rp-empty h3 { font-size: 16px; letter-spacing: -.025em; }
 .rp-empty p { font-size: 13px; }
-.rp-data-table { overflow: hidden; border: 1px solid var(--rp-line); border-radius: 3px; background: var(--rp-surface); }
-/* A table scrolls sideways only; the page around it is the one vertical
-   scroller. A list page lets its one list scroll instead (console.css). */
-.rp-table-scroll { position: relative; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.rp-data-table { position: relative; overflow: hidden; border: 1px solid var(--rp-line); border-radius: 3px; background: var(--rp-surface); }
+/* The table scrolls sideways, and vertically when it is a list page's own
+   scroller (console.css); its column header stays put either way. */
+.rp-table-scroll { position: relative; overflow: auto; scrollbar-width: thin; }
 .route-table { border-collapse: separate; border-spacing: 0; }
 .route-table th { font-weight: 500; letter-spacing: .025em; font-size: 11px; color: var(--rp-muted); }
 .route-table th, .route-table td { padding: 15px 20px; white-space: nowrap; text-align: left; }
@@ -125,21 +150,34 @@ pre { tab-size: 2; }
   box-shadow: none !important;
 }
 [data-slot="input-wrapper"], button[data-slot="trigger"][aria-haspopup="listbox"] {
-  border: 1px solid var(--rp-line);
+  border: 1px solid var(--rp-control-line);
   border-radius: 3px;
   outline: none !important;
   box-shadow: none !important;
   background: var(--rp-surface);
 }
+/* A focused control shows a 2px accent ring, not only a changed border. */
 [data-slot="input-wrapper"]:focus-within,
 [data-slot="input-wrapper"][data-focus="true"],
 button[data-slot="trigger"][aria-haspopup="listbox"]:is([data-focus="true"], [data-focus-visible="true"], [data-open="true"]) {
   border-color: var(--rp-accent);
+  box-shadow: 0 0 0 2px var(--rp-accent) !important;
 }
 [data-slot="base"][data-invalid="true"] [data-slot="input-wrapper"],
 [data-slot="input-wrapper"]:has([aria-invalid="true"]),
 button[data-slot="trigger"][aria-haspopup="listbox"][aria-invalid="true"] {
   border-color: hsl(var(--heroui-danger));
+}
+/* HeroUI's Checkbox and Radio carry no data-slot: a checkbox draws its 2px
+   border on a pseudo-element of its box, a radio on the box itself. */
+label:has(> input[type="checkbox"]) > span::before {
+  border-color: var(--rp-control-line);
+}
+label:has(> input[type="radio"]) > span {
+  border-color: var(--rp-control-line);
+}
+label:has(> input[type="radio"]:checked) > span {
+  border-color: hsl(var(--heroui-primary));
 }
 /* InputOtp uses segment2 for the visible cells and a transparent overlay input. */
 [data-input-otp] { outline: none !important; box-shadow: none !important; }
@@ -150,7 +188,10 @@ button[data-slot="trigger"][aria-haspopup="listbox"][aria-invalid="true"] {
   transform: none !important;
   scale: 1 !important;
 }
-[data-slot="segment2"][data-active="true"] { border-color: var(--rp-accent); }
+[data-slot="segment2"][data-active="true"] {
+  border-color: var(--rp-accent);
+  box-shadow: 0 0 0 2px var(--rp-accent) !important;
+}
 [data-input-otp-container]:has([data-input-otp][aria-invalid="true"]) [data-slot="segment2"] {
   border-color: hsl(var(--heroui-danger));
 }

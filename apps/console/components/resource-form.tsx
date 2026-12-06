@@ -1,20 +1,9 @@
 "use client";
 import { Fragment, useEffect, useRef, useState } from "react";
-import {
-  Button,
-  Input,
-  Modal,
-  ModalContent,
-  ModalHeader,
-  ModalBody,
-  ModalFooter,
-  Select,
-  SelectItem,
-  Switch,
-} from "@heroui/react";
+import { Button, Input, Select, SelectItem, Switch, addToast } from "@heroui/react";
 import { en as t } from "@/i18n/en";
 import { errorMessage } from "@/lib/api";
-import { ErrorBox } from "./shared";
+import { BusyButton, Dialog, ErrorBox } from "./shared";
 import { SlidersHorizontal } from "lucide-react";
 export interface Field {
   key: string;
@@ -39,6 +28,23 @@ export interface Field {
 const resolve = <T,>(value: T | ((values: FormValues) => T), values: FormValues): T =>
   typeof value === "function" ? (value as (values: FormValues) => T)(values) : value;
 export type FormValues = Record<string, string | number | boolean>;
+// A form a page keeps in state and opens with <ResourceForm {...config} />.
+export interface FormConfig {
+  title: string;
+  description?: string;
+  fields: Field[];
+  initial: FormValues;
+  onSubmit: (values: FormValues) => Promise<void>;
+  // An Add dialog names the action; an Edit dialog says "Save changes".
+  submitLabel?: string;
+  onChange?: (key: string, value: string, values: FormValues) => FormValues;
+}
+// The switch every resource form ends with.
+export const enabledField: Field = {
+  key: "enabled",
+  label: t.enabled,
+  type: "switch",
+};
 export function ResourceForm({
   title,
   description,
@@ -55,6 +61,7 @@ export function ResourceForm({
   initial: FormValues;
   onSubmit: (values: FormValues) => Promise<void>;
   onClose: () => void;
+  // An Add dialog names the action ("Add proxy"); an Edit dialog says "Save changes".
   submitLabel?: string;
   onChange?: (key: string, value: string, values: FormValues) => FormValues;
 }) {
@@ -63,10 +70,18 @@ export function ResourceForm({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const errorBlock = useRef<HTMLDivElement | null>(null);
-  const formElement = useRef<HTMLFormElement | null>(null);
+  const fieldsElement = useRef<HTMLDivElement | null>(null);
+  // A dialog closed while its request is in flight still reports a failure.
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   useEffect(() => {
     if (!Object.keys(errors).length) return;
-    const invalid = formElement.current?.querySelector<HTMLElement>(
+    const invalid = fieldsElement.current?.querySelector<HTMLElement>(
       '[aria-invalid="true"]',
     );
     invalid?.focus({ preventScroll: true });
@@ -82,6 +97,7 @@ export function ResourceForm({
   const visibleFields = fields.filter(
     (field) => !field.visibleWhen || field.visibleWhen(values),
   );
+  const hasRequired = visibleFields.some((field) => field.required);
   function update(key: string, value: string | boolean) {
     setValues((v) =>
       typeof value === "string" && onChange
@@ -114,55 +130,68 @@ export function ResourceForm({
       await onSubmit(values);
       onClose();
     } catch (e) {
-      setError(errorMessage(e));
+      if (mounted.current) setError(errorMessage(e));
+      else addToast({ title: errorMessage(e), color: "danger" });
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   }
   return (
-    <Modal
+    <Dialog
       isOpen
-      onClose={() => { if (!busy) onClose(); }}
-      isDismissable={!busy}
-      isKeyboardDismissDisabled={busy}
-      hideCloseButton={busy}
+      onClose={onClose}
+      title={title}
+      eyebrow={
+        <span className="rp-management-modal-icon">
+          <SlidersHorizontal size={18} />
+        </span>
+      }
+      description={description}
       size={fields.length > 5 ? "lg" : "md"}
-      scrollBehavior="inside"
-      classNames={{ base: "rp-management-modal max-h-[88dvh]" }}
+      className="rp-management-modal max-h-[88dvh]"
+      classNames={{
+        body: "rp-management-modal-body gap-4",
+        footer: "rp-management-modal-footer",
+      }}
+      onSubmit={submit}
+      footer={
+        <>
+          <Button variant="light" onPress={onClose}>
+            {t.cancel}
+          </Button>
+          <BusyButton type="submit" color="primary" busy={busy}>
+            {submitLabel}
+          </BusyButton>
+        </>
+      }
     >
-      <ModalContent>
-        <form
-          ref={formElement}
-          className="flex min-h-0 flex-col overflow-hidden"
-          noValidate
-          onSubmit={submit}
-        >
-          <ModalHeader className="rp-management-modal-header flex-col gap-2">
-            <span className="rp-management-modal-icon"><SlidersHorizontal size={18} /></span>
-            <h2>{title}</h2>
-            {description && (
-              <p className="text-sm font-normal leading-6 text-default-500">
-                {description}
-              </p>
-            )}
-          </ModalHeader>
-          <ModalBody className="rp-management-modal-body gap-4 overflow-y-auto">
-            {error && (
-              <div ref={errorBlock}>
-                <ErrorBox message={error} />
-              </div>
-            )}{" "}
-            <div className="rp-management-fields">
-            {visibleFields.map((field, index) => {
-              const description = resolve(field.description, values);
-              const readOnly = !!resolve(field.readOnly, values);
-              return (
-              <Fragment key={field.key}>
-                {field.section && (
-                  <h3 className="rp-management-field-section">
-                    {field.section}
-                  </h3>
-                )}
+      {error && (
+        <div ref={errorBlock}>
+          <ErrorBox message={error} />
+        </div>
+      )}
+      {!!Object.keys(errors).length && (
+        <p role="alert" className="rp-form-errors">
+          {t.formErrors}
+        </p>
+      )}
+      {hasRequired && (
+        <p className="rp-form-legend">
+          <span aria-hidden="true">*</span>
+          {t.requiredLegend}
+        </p>
+      )}
+      <div className="rp-management-fields" ref={fieldsElement}>
+        {visibleFields.map((field, index) => {
+          const description = resolve(field.description, values);
+          const readOnly = !!resolve(field.readOnly, values);
+          return (
+            <Fragment key={field.key}>
+              {field.section && (
+                <h3 className="rp-management-field-section">
+                  {field.section}
+                </h3>
+              )}
               <div className={field.key.endsWith("_rate") || field.half ? "rp-management-rate-field" : "rp-management-full-field"}>
                 {field.type === "note" ? (
                   <div
@@ -175,18 +204,16 @@ export function ResourceForm({
                   </div>
                 ) : field.type === "switch" ? (
                   <div>
-                  <Switch
-                    isDisabled={busy}
-                    isSelected={Boolean(values[field.key])}
-                    onValueChange={(v) => update(field.key, v)}
-                  >
-                    {field.label}
-                  </Switch>
-                  {description && <p className="mt-2 text-xs leading-5 text-default-500">{description}</p>}
+                    <Switch
+                      isSelected={Boolean(values[field.key])}
+                      onValueChange={(v) => update(field.key, v)}
+                    >
+                      {field.label}
+                    </Switch>
+                    {description && <p className="mt-2 text-xs leading-5 text-default-500">{description}</p>}
                   </div>
                 ) : field.type === "select" && readOnly ? (
                   <Input
-                    isDisabled={busy}
                     variant="bordered"
                     isReadOnly
                     label={field.label}
@@ -200,10 +227,13 @@ export function ResourceForm({
                   />
                 ) : field.type === "select" ? (
                   <Select
-                    isDisabled={busy}
                     variant="bordered"
                     autoFocus={index === 0}
                     label={field.label}
+                    isRequired={!!field.required}
+                    // Escape on an open required select must not empty it:
+                    // dependent fields are computed from its value.
+                    disallowEmptySelection={!!field.required}
                     selectedKeys={
                       values[field.key] !== undefined
                         ? [String(values[field.key])]
@@ -220,11 +250,11 @@ export function ResourceForm({
                   </Select>
                 ) : (
                   <Input
-                    isDisabled={busy}
                     variant="bordered"
-                    isReadOnly={readOnly}
+                    isReadOnly={readOnly || busy}
                     autoFocus={index === 0}
                     label={field.label}
+                    isRequired={!!field.required}
                     type={field.type ?? "text"}
                     autoComplete={
                       field.type === "password" ? "new-password" : "off"
@@ -240,21 +270,10 @@ export function ResourceForm({
                   />
                 )}
               </div>
-              </Fragment>
-              );
-            })}
-            </div>
-          </ModalBody>
-          <ModalFooter className="rp-management-modal-footer">
-            <Button variant="light" isDisabled={busy} onPress={onClose}>
-              {t.cancel}
-            </Button>
-            <Button type="submit" color="primary" isLoading={busy}>
-              {submitLabel}
-            </Button>
-          </ModalFooter>
-        </form>
-      </ModalContent>
-    </Modal>
+            </Fragment>
+          );
+        })}
+      </div>
+    </Dialog>
   );
 }

@@ -1,20 +1,11 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
-import {
-  Button,
-  Input,
-  InputOtp,
-  Modal,
-  ModalContent,
-  ModalHeader,
-  ModalBody,
-  ModalFooter,
-} from "@heroui/react";
+import { Button, Input, InputOtp } from "@heroui/react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
 import { en as t } from "@/i18n/en";
 import { authEn as w } from "@/i18n/auth-en";
-import { BrandMark, ErrorBox } from "./shared";
+import { BrandMark, BusyButton, Dialog, ErrorBox } from "./shared";
 import { ArrowRight, Mail } from "lucide-react";
 
 type Step = "email" | "code";
@@ -221,33 +212,39 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
     label: "font-medium text-xs",
   };
   return (
-    <Modal
+    <Dialog
       isOpen
       onClose={close}
       size="md"
-      scrollBehavior="inside"
+      className="rp-modal rp-auth-modal max-h-[85dvh]"
       classNames={{
-        base: "rp-modal rp-auth-modal max-h-[85dvh]",
         backdrop: "bg-[#080d16]/55",
+        header: "rp-auth-header",
+        body: "rp-auth-body",
+        footer: "rp-auth-footer",
       }}
-    >
-      <ModalContent>
-        <form
-          noValidate
-          onSubmit={submit}
-          className="flex min-h-0 flex-col overflow-hidden"
-          aria-busy={!!busy}
+      title={checking ? w.verifyTitle : w.title}
+      eyebrow={
+        <span className="rp-auth-identity">
+          {checking ? <span className="rp-brand-mark rp-auth-mark"><Mail size={20} /></span> : <BrandMark className="rp-auth-mark" />}
+          <span>RelayPine</span>
+        </span>
+      }
+      description={checking ? w.verifyDescription : w.description}
+      onSubmit={submit}
+      footer={
+        <BusyButton
+          className="h-12 w-full"
+          endContent={<ArrowRight size={16} />}
+          color="primary"
+          type="submit"
+          busy={busy === "send" || busy === "verify" || busy === "resend"}
         >
-          <ModalHeader className="rp-auth-header">
-            <div className="rp-auth-identity">
-              {checking ? <span className="rp-brand-mark rp-auth-mark"><Mail size={20} /></span> : <BrandMark className="rp-auth-mark" />}
-              <span>RelayPine</span>
-            </div>
-            <h2>{checking ? w.verifyTitle : w.title}</h2>
-            <p>{checking ? w.verifyDescription : w.description}</p>
-          </ModalHeader>
-          <ModalBody className="rp-auth-body min-h-0 overflow-y-auto">
-            <>
+          {checking ? w.verify : w.sendCode}
+        </BusyButton>
+      }
+    >
+      <>
                 {error && <ErrorBox message={error} />}
                 {checking ? (
                   <>
@@ -341,12 +338,12 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
                       <p className="text-xs leading-5 text-default-500">
                         {w.inboxHelp}
                       </p>
-                      <Button
+                      <BusyButton
                         variant="light"
                         size="sm"
+                        color="default"
                         className="mt-1 min-h-11 tabular-nums"
-                        isDisabled={resendSeconds > 0 || busy === "verify"}
-                        isLoading={busy === "resend"}
+                        busy={busy === "resend" || busy === "verify" || resendSeconds > 0}
                         onPress={() => void sendCode(true)}
                       >
                         {resendSeconds > 0
@@ -355,7 +352,7 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
                               String(resendSeconds),
                             )
                           : w.resend}
-                      </Button>
+                      </BusyButton>
                     </div>
                   </>
                 ) : (
@@ -381,22 +378,7 @@ export function AuthModal({ onClose }: { onClose: () => void }) {
                     </p>
                   </>
                 )}
-            </>
-          </ModalBody>
-          <ModalFooter className="rp-auth-footer">
-                <Button
-                  className="h-12 w-full"
-                  endContent={<ArrowRight size={16} />}
-                  color="primary"
-                  type="submit"
-                  isLoading={busy === "send" || busy === "verify"}
-                  isDisabled={busy === "resend"}
-                >
-                  {checking ? w.verify : w.sendCode}
-                </Button>
-          </ModalFooter>
-        </form>
-      </ModalContent>
-    </Modal>
+      </>
+    </Dialog>
   );
 }

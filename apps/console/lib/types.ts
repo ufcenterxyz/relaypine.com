@@ -287,12 +287,6 @@ export interface LedgerEntry {
   reason: string;
   created_at: string;
 }
-export interface WaitlistEntry {
-  id: string;
-  name: string;
-  email: string;
-  created_at: string;
-}
 export interface RouteConfig {
   strategy: string;
   tenant_rpm: number;
@@ -350,7 +344,6 @@ export interface Snapshot {
   proxies?: Proxy[];
   customers?: Tenant[];
   routing: RouteConfig;
-  waitlist?: WaitlistEntry[];
   // Administrator only: reported limits by credential ID.
   reported_limits?: Record<string, ReportedLimit[]>;
   // Administrator only: the last date (YYYY-MM-DD) with verified Chinese

@@ -4,10 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Button,
   Chip,
-  Modal,
-  ModalBody,
-  ModalContent,
-  ModalHeader,
   Skeleton,
   Tab,
   Tabs,
@@ -16,7 +12,9 @@ import { Activity, ImageOff, RefreshCw } from "lucide-react";
 import { en as t } from "@/i18n/en";
 import { consoleEn as c } from "@/i18n/console-en";
 import { requestDetailEn as d } from "@/i18n/request-detail-en";
-import { api, count, date, errorMessage, money } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
+import { count, dateShort, dateTime, moneyExact } from "@/lib/format";
+import { requestStatus } from "@/lib/status";
 import {
   displayJSON,
   displayValue,
@@ -45,12 +43,12 @@ import { deepseek as ds } from "@/i18n/deepseek-en";
 import { usageTokens } from "@/lib/images";
 import { backupVendors } from "@/lib/backups";
 import { servedByDeepSeek, vendorLabel } from "@/lib/vendors";
-import { CopyButton, Empty, ErrorBox } from "./shared";
+import { CopyButton, Dialog, Empty, ErrorBox, Status } from "./shared";
 
 export const requestCharge = (request: RequestLog) =>
   request.billing_mode === "usage_only"
     ? t.noRelayCharge
-    : money(request.charge_micros, true);
+    : moneyExact(request.charge_micros);
 // A Flex request's tier: Flex, unless OpenAI ran it at the standard tier and
 // it was priced at the standard rates.
 export const requestTier = (request: RequestLog) =>
@@ -67,11 +65,11 @@ export const requestCost = (request: RequestLog) =>
     : request.cost_status === "pending"
       ? t.costPending
       : request.cost_status === "bounded"
-        ? `${money(request.cost_micros ?? 0, true)} · ${ds.upperBound}`
+        ? `${moneyExact(request.cost_micros ?? 0)} · ${ds.upperBound}`
         : request.cost_status === "recorded"
-          ? money(request.cost_micros ?? 0, true)
+          ? moneyExact(request.cost_micros ?? 0)
           : request.cost_micros !== undefined
-            ? money(request.cost_micros, true)
+            ? moneyExact(request.cost_micros)
             : t.emptyValue;
 // The API format a request used, from its path when it was recorded.
 function apiFormat(request: RequestLog, payload?: RequestPayload) {
@@ -83,23 +81,10 @@ function apiFormat(request: RequestLog, payload?: RequestPayload) {
   return request.provider === "anthropic" ? ds.apiAnthropic : ds.apiOpenAI;
 }
 
+// The status of a request, in the console's one status vocabulary: no raw
+// gateway value reaches the screen.
 export function RequestStatus({ request }: { request: RequestLog }) {
-  return (
-    <Chip
-      radius="sm"
-      size="sm"
-      variant="flat"
-      color={
-        request.status === "completed" || request.status === "succeeded"
-          ? "success"
-          : request.error_code
-            ? "danger"
-            : "default"
-      }
-    >
-      {request.status}
-    </Chip>
-  );
+  return <Status {...requestStatus(request)} />;
 }
 
 type View = "formatted" | "raw";
@@ -108,15 +93,7 @@ const displayLimit = 300_000;
 const highlightLimit = 200_000;
 const textPreview = 1800;
 const roleName = (role: string) => d.roles[role] ?? role;
-const timestamp = (value: string) =>
-  new Date(value).toLocaleString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+const timestamp = (value: string) => dateTime(value);
 
 export function RequestDetailModal({
   request,
@@ -177,56 +154,57 @@ export function RequestDetailModal({
   return (
     // Anchored to the top so switching between tabs of different heights
     // does not move the header.
-    <Modal
+    <Dialog
       isOpen
       onClose={onClose}
       size="3xl"
       placement="top"
-      scrollBehavior="inside"
-      classNames={{ base: "rp-management-modal rp-request-modal max-h-[min(88dvh,calc(100dvh-5rem))]" }}
-    >
-      <ModalContent>
-        <ModalHeader className="rp-management-modal-header rp-request-header flex-col gap-2">
-          <span className="rp-management-modal-eyebrow">
-            <Activity size={14} />
-            {d.eyebrow}
+      title={<span className="rp-request-title">{row.model}</span>}
+      eyebrow={
+        <>
+          <Activity size={14} />
+          {d.eyebrow}
+        </>
+      }
+      headerExtra={
+        <div className="rp-request-meta">
+          <RequestStatus request={row} />
+          <span className="rp-request-id">
+            <code>{row.id}</code>
+            <CopyButton value={row.id} />
           </span>
-          <h2 className="rp-request-title">{row.model}</h2>
-          <div className="rp-request-meta">
-            <RequestStatus request={row} />
-            <span className="rp-request-id">
-              <code>{row.id}</code>
-              <CopyButton value={row.id} />
-            </span>
-            <span>{date(row.created_at)}</span>
-          </div>
-        </ModalHeader>
-        <ModalBody className="rp-management-modal-body rp-request-body">
-          <Tabs
-            aria-label={d.tabs}
-            selectedKey={tab}
-            onSelectionChange={(key) => setTab(String(key))}
-            variant="underlined"
-            color="primary"
-            classNames={{ base: "rp-request-tabs", tabList: "rp-request-tab-list", panel: "rp-request-panel" }}
-          >
-            <Tab key="overview" title={d.overview}>
-              <OverviewPanel request={row} payload={payload} isOperator={isOperator} />
-            </Tab>
-            <Tab key="request" title={d.request}>
-              {bodies((p) => (
-                <RequestPanel payload={p} view={requestView} onView={setRequestView} />
-              ))}
-            </Tab>
-            <Tab key="response" title={d.response}>
-              {bodies((p) => (
-                <ResponsePanel payload={p} view={responseView} onView={setResponseView} isOperator={isOperator} />
-              ))}
-            </Tab>
-          </Tabs>
-        </ModalBody>
-      </ModalContent>
-    </Modal>
+          <span>{dateShort(row.created_at)}</span>
+        </div>
+      }
+      className="rp-management-modal rp-request-modal max-h-[min(88dvh,calc(100dvh-5rem))]"
+      classNames={{
+        header: "rp-management-modal-header rp-request-header",
+        body: "rp-management-modal-body rp-request-body",
+      }}
+    >
+      <Tabs
+        aria-label={d.tabs}
+        selectedKey={tab}
+        onSelectionChange={(key) => setTab(String(key))}
+        variant="underlined"
+        color="primary"
+        classNames={{ base: "rp-request-tabs", tabList: "rp-request-tab-list", panel: "rp-request-panel" }}
+      >
+        <Tab key="overview" title={d.overview}>
+          <OverviewPanel request={row} payload={payload} isOperator={isOperator} />
+        </Tab>
+        <Tab key="request" title={d.request}>
+          {bodies((p) => (
+            <RequestPanel payload={p} view={requestView} onView={setRequestView} />
+          ))}
+        </Tab>
+        <Tab key="response" title={d.response}>
+          {bodies((p) => (
+            <ResponsePanel payload={p} view={responseView} onView={setResponseView} isOperator={isOperator} />
+          ))}
+        </Tab>
+      </Tabs>
+    </Dialog>
   );
 }
 
@@ -331,7 +309,7 @@ function OverviewPanel({
               [d.stream, payload ? (streamed ? t.yes : t.no) : undefined],
               [ds.apiFormat, apiFormat(request, payload)],
               [ds.servedByLabel, deepSeek ? ds.vendor : undefined],
-              [t.status, request.status],
+              [t.status, requestStatus(request).label],
               [t.errorCode, request.error_code],
               [t.key, request.access_key_id],
               ...(isOperator
@@ -364,7 +342,7 @@ function OverviewPanel({
                   ] as [string, ReactNode][])
                 : []),
               ...(usage.web_search_calls
-                ? ([[d.webSearches, usage.web_search_micros ? `${count(usage.web_search_calls)} · ${money(usage.web_search_micros, true)}` : count(usage.web_search_calls)]] as [string, ReactNode][])
+                ? ([[d.webSearches, usage.web_search_micros ? `${count(usage.web_search_calls)} · ${moneyExact(usage.web_search_micros)}` : count(usage.web_search_calls)]] as [string, ReactNode][])
                 : []),
               [t.usageKnown, usage.known ? t.yes : t.no],
               [t.modelBillingMode, request.billing_mode === "usage_only" ? t.modelUsageOnly : t.modelMetered],
@@ -378,9 +356,9 @@ function OverviewPanel({
                   ]] as [string, ReactNode][])
                 : []),
               ...(request.long_context ? ([[lc.priceTier, lc.longContextApplied]] as [string, ReactNode][]) : []),
-              [t.held, money(request.reserved_micros, true)],
+              [t.held, moneyExact(request.reserved_micros)],
               ...(isOperator ? ([[t.cost, requestCost(request)]] as [string, ReactNode][]) : []),
-              ...(isOperator && usage.overrun_micros ? ([[ds.overrun, money(usage.overrun_micros, true)]] as [string, ReactNode][]) : []),
+              ...(isOperator && usage.overrun_micros ? ([[ds.overrun, moneyExact(usage.overrun_micros)]] as [string, ReactNode][]) : []),
             ]}
           />
           {request.billing_mode === "usage_only" && (

@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Skeleton, addToast } from "@heroui/react";
+import { Button, Skeleton, addToast } from "@heroui/react";
 import { pricingEn as p } from "@/i18n/pricing-en";
 import { en as t } from "@/i18n/en";
-import { api, count, errorMessage } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
+import { count } from "@/lib/format";
 import { validPricePreview, type PricePreview } from "@/lib/pricing";
 import { ModelPricePreview } from "./model-price-preview";
-import { ErrorBox } from "./shared";
+import { BusyButton, Dialog, ErrorBox } from "./shared";
 import { RefreshCw, ArrowRight } from "lucide-react";
 
 export function ModelPriceUpdate({ onClose, onUpdated }: {
@@ -92,32 +93,57 @@ export function ModelPriceUpdate({ onClose, onUpdated }: {
     onClose();
   }
   return (
-    <Modal isOpen onClose={close} size="2xl" scrollBehavior="inside" isDismissable={!applying}
-      isKeyboardDismissDisabled={applying} hideCloseButton={applying} classNames={{ base: "rp-management-modal max-h-[88dvh]" }}>
-      <ModalContent>
-        <ModalHeader className="rp-management-modal-header flex-col gap-2">
-          <span className="rp-management-modal-eyebrow"><RefreshCw size={14} />{p.referenceModels}</span>
-          <h2>{p.updateTitle}</h2>
-          <p className="text-sm font-normal leading-6 text-default-500">{p.updateIntro}</p>
-        </ModalHeader>
-        <ModalBody className="rp-management-modal-body gap-4 overflow-y-auto">
-          {error && <div ref={errorBlock}><ErrorBox message={error} /></div>}
-          {receipt !== null && <p role="status" className="text-sm">{p.success.replace("{count}", count(receipt))}</p>}
-          {loading ? <div aria-label={t.loading} className="space-y-3">{[0, 1, 2].map((n) => <Skeleton key={n} className="h-28 rounded-[3px]" />)}</div> : preview?.items.length ? (
-            <>
-              {preview.items.some((item) => item.status === "manual") && <p className="rp-management-notice">{p.manualNote}</p>}
-              <ModelPricePreview preview={preview} selected={selected} onSelection={setSelected} disabled={applying || receipt !== null} />
-            </>
-          ) : !error && <p className="py-6 text-sm text-default-500">{p.none}</p>}
-        </ModalBody>
-        <ModalFooter className="rp-management-modal-footer flex-wrap">
-          <Button variant="light" isDisabled={applying} onPress={close}>{t.close}</Button>
-          {receipt === null && <Button variant="bordered" startContent={!loading ? <RefreshCw size={14} /> : undefined} isLoading={loading} isDisabled={applying} onPress={() => void recheck()}>{p.retry}</Button>}
-          <Button color="primary" endContent={!applying ? <ArrowRight size={15} /> : undefined} isLoading={applying} isDisabled={loading || (receipt === null && !selected.length)} onPress={() => void apply()}>
+    <Dialog
+      isOpen
+      onClose={close}
+      size="2xl"
+      title={p.updateTitle}
+      eyebrow={
+        <>
+          <RefreshCw size={14} />
+          {p.referenceModels}
+        </>
+      }
+      description={p.updateIntro}
+      className="rp-management-modal max-h-[88dvh]"
+      classNames={{
+        header: "rp-management-modal-header",
+        body: "rp-management-modal-body gap-4",
+        footer: "rp-management-modal-footer flex-wrap",
+      }}
+      footer={
+        <>
+          <Button variant="light" onPress={close}>{t.close}</Button>
+          {receipt === null && (
+            <BusyButton
+              variant="bordered"
+              color="default"
+              busy={loading || applying}
+              startContent={<RefreshCw size={14} />}
+              onPress={() => void recheck()}
+            >
+              {p.retry}
+            </BusyButton>
+          )}
+          <BusyButton
+            color="primary"
+            busy={applying || loading || (receipt === null && !selected.length)}
+            endContent={<ArrowRight size={15} />}
+            onPress={() => void apply()}
+          >
             {receipt !== null ? p.refresh : p.apply.replace("{count}", count(selected.length))}
-          </Button>
-        </ModalFooter>
-      </ModalContent>
-    </Modal>
+          </BusyButton>
+        </>
+      }
+    >
+      {error && <div ref={errorBlock}><ErrorBox message={error} /></div>}
+      {receipt !== null && <p role="status" className="text-sm">{p.success.replace("{count}", count(receipt))}</p>}
+      {loading ? <div aria-label={t.loading} className="space-y-3">{[0, 1, 2].map((n) => <Skeleton key={n} className="h-28 rounded-[3px]" />)}</div> : preview?.items.length ? (
+        <>
+          {preview.items.some((item) => item.status === "manual") && <p className="rp-management-notice">{p.manualNote}</p>}
+          <ModelPricePreview preview={preview} selected={selected} onSelection={setSelected} disabled={applying || receipt !== null} />
+        </>
+      ) : !error && <p className="py-6 text-sm text-default-500">{p.none}</p>}
+    </Dialog>
   );
 }

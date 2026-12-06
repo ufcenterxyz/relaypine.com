@@ -7,11 +7,6 @@ import {
   Button,
   Chip,
   Input,
-  Modal,
-  ModalBody,
-  ModalContent,
-  ModalFooter,
-  ModalHeader,
   Select,
   SelectItem,
   Switch,
@@ -21,11 +16,12 @@ import { en as t } from "@/i18n/en";
 import { limitsEn as lm } from "@/i18n/limits-en";
 import { pricingEn as p } from "@/i18n/pricing-en";
 import { deepseek as ds } from "@/i18n/deepseek-en";
-import { api, count, dollars, errorMessage } from "@/lib/api";
+import { api, dollars, errorMessage } from "@/lib/api";
+import { count } from "@/lib/format";
 import { compactTokens } from "@/lib/long-context";
 import type { Credential, DiscoveredModel, Endpoint, Proxy, UpstreamBalance } from "@/lib/types";
 import { deepSeekHost, defaultKeyHost, isDeepSeekEndpoint, vendorLabel } from "@/lib/vendors";
-import { ErrorBox } from "./shared";
+import { BusyButton, Dialog, ErrorBox } from "./shared";
 import { UpstreamBalanceCell } from "./deepseek";
 
 interface CredentialDefaults {
@@ -443,33 +439,62 @@ export function CredentialForm({
   );
 
   return (
-    <Modal
+    <Dialog
       isOpen
       onClose={close}
-      isDismissable={phase === "idle"}
-      isKeyboardDismissDisabled={phase !== "idle"}
-      hideCloseButton={phase !== "idle"}
       size="lg"
-      scrollBehavior="inside"
-      classNames={{ base: "rp-management-modal rp-management-credential-modal max-h-[88dvh]" }}
+      title={credential ? t.editCredential : t.addCredential}
+      eyebrow={
+        <>
+          <KeyRound size={14} />
+          {p.credentialConnection}
+        </>
+      }
+      description={credential ? t.credentialEditIntro : t.credentialAddIntro}
+      className="rp-management-modal rp-management-credential-modal max-h-[88dvh]"
+      classNames={{
+        header: "rp-management-modal-header",
+        body: "rp-management-modal-body gap-4",
+        footer: "rp-management-modal-footer",
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void (credential || verified ? save() : verify());
+      }}
+      footer={
+        <>
+          <Button
+            variant="light"
+            onPress={close}
+          >
+            {t.cancel}
+          </Button>
+          {credential && !verified && !!endpoints.length && (
+            <BusyButton
+              type="button"
+              variant="bordered"
+              busy={phase === "verify"}
+              onPress={() => void verify()}
+            >
+              {t.credentialVerifyKey}
+            </BusyButton>
+          )}
+          {!!endpoints.length && (
+            <BusyButton
+              type="submit"
+              color="primary"
+              busy={credential ? saving : phase !== "idle"}
+              onPress={() => {
+                // The form's submit event runs the same action; a press while
+                // busy is ignored by BusyButton.
+              }}
+            >
+              {credential ? t.save : verified ? t.addCredential : t.credentialVerifyKey}
+            </BusyButton>
+          )}
+        </>
+      }
     >
-      <ModalContent>
-        <form
-          noValidate
-          className="flex min-h-0 flex-col overflow-hidden"
-          onSubmit={(event) => {
-            event.preventDefault();
-          void (credential || verified ? save() : verify());
-          }}
-        >
-          <ModalHeader className="rp-management-modal-header flex-col gap-2">
-            <span className="rp-management-modal-eyebrow"><KeyRound size={14} />{p.credentialConnection}</span>
-            <h2>{credential ? t.editCredential : t.addCredential}</h2>
-            <p className="text-sm font-normal leading-6 text-default-500">
-              {credential ? t.credentialEditIntro : t.credentialAddIntro}
-            </p>
-          </ModalHeader>
-          <ModalBody className="rp-management-modal-body gap-4 overflow-y-auto">
             {error && (
               <div ref={errorElement}>
                 <ErrorBox message={error} />
@@ -549,17 +574,17 @@ export function CredentialForm({
                       >
                         {t.credentialMetadataVerified}
                       </Chip>
-                      <Button
+                      <BusyButton
                         type="button"
                         variant="light"
                         size="sm"
+                        color="default"
                         onPress={() => void verify()}
-                        isLoading={phase === "verify"}
-                        isDisabled={saving}
+                        busy={phase === "verify" || saving}
                         startContent={<RefreshCw size={14} />}
                       >
                         {t.credentialRecheck}
-                      </Button>
+                      </BusyButton>
                     </div>
                     <div className="rp-management-discovery-count">
                       <strong>{count(result.models.length)}</strong><span>{t.credentialModelsFound}</span>
@@ -755,17 +780,17 @@ export function CredentialForm({
                           <p className="text-xs leading-5 text-default-500">
                             {t.credentialManualHelp}
                           </p>
-                          <Button
+                          <BusyButton
                             type="button"
                             variant="bordered"
                             size="sm"
+                            color="default"
                             className="mt-3"
-                            isLoading={saving}
-                            isDisabled={phase === "verify"}
+                            busy={saving || phase === "verify"}
                             onPress={() => void save()}
                           >
                             {t.credentialSaveUnverified}
-                          </Button>
+                          </BusyButton>
                         </div>
                       )}
                     </div>
@@ -778,39 +803,6 @@ export function CredentialForm({
                 {t.stillWorking}
               </p>
             )}
-          </ModalBody>
-          <ModalFooter className="rp-management-modal-footer shrink-0">
-            <Button
-              variant="light"
-              isDisabled={phase !== "idle"}
-              onPress={close}
-            >
-              {t.cancel}
-            </Button>
-            {credential && !verified && !!endpoints.length && (
-              <Button
-                type="button"
-                variant="bordered"
-                isLoading={phase === "verify"}
-                isDisabled={saving}
-                onPress={() => void verify()}
-              >
-                {t.credentialVerifyKey}
-              </Button>
-            )}
-            {!!endpoints.length && (
-              <Button
-                type="submit"
-                color="primary"
-                isLoading={credential ? saving : phase !== "idle"}
-                isDisabled={!!credential && phase === "verify"}
-              >
-                {credential ? t.save : verified ? t.addCredential : t.credentialVerifyKey}
-              </Button>
-            )}
-          </ModalFooter>
-        </form>
-      </ModalContent>
-    </Modal>
+    </Dialog>
   );
 }

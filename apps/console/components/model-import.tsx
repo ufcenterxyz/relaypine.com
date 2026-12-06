@@ -5,11 +5,6 @@ import Link from "next/link";
 import {
   Button,
   Input,
-  Modal,
-  ModalBody,
-  ModalContent,
-  ModalFooter,
-  ModalHeader,
   Select,
   SelectItem,
   addToast,
@@ -19,10 +14,11 @@ import { ArrowRight, Check, Database, RefreshCw } from "lucide-react";
 import { validPricePreview, type PricePreview } from "@/lib/pricing";
 import { ModelPricePreview } from "./model-price-preview";
 import { en as t } from "@/i18n/en";
-import { api, count, errorMessage } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
+import { count } from "@/lib/format";
 import type { Credential, DiscoveredModel, Endpoint, Model } from "@/lib/types";
 import { isDeepSeekEndpoint } from "@/lib/vendors";
-import { ErrorBox } from "./shared";
+import { BusyButton, Dialog, ErrorBox } from "./shared";
 import { ModelImportSelection, type ModelImportOption } from "./model-import-selection";
 
 interface Discovery {
@@ -390,42 +386,63 @@ export function ModelImport({
   }
 
   return (
-    <Modal
+    <Dialog
       isOpen
       size="2xl"
-      scrollBehavior="inside"
       onClose={close}
-      isDismissable={!loading}
-      isKeyboardDismissDisabled={loading}
-      hideCloseButton={loading}
-      classNames={{ base: "rp-management-modal rp-management-import-modal max-h-[88dvh]" }}
+      title={t.modelImportTitle}
+      eyebrow={
+        <>
+          <Database size={14} />
+          {p.catalog}
+        </>
+      }
+      description={p.importIntro}
+      headerExtra={
+        <ol className="rp-management-steps" aria-label={t.modelImportTitle}>
+          {[p.discoverStep, p.selectStep, p.reviewStep].map((label, index) => {
+            const current = pricePreview || receipt ? 2 : result?.status === "verified" && !scopeChanged ? 1 : 0;
+            return <li key={label} data-active={index === current} data-complete={index < current} aria-current={index === current ? "step" : undefined}><span>{index < current ? <Check size={13} /> : `0${index + 1}`}</span>{label}</li>;
+          })}
+        </ol>
+      }
+      className="rp-management-modal rp-management-import-modal max-h-[88dvh]"
+      classNames={{
+        header: "rp-management-modal-header",
+        body: "rp-management-modal-body gap-4",
+        footer: "rp-management-modal-footer flex-wrap",
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (receipt) void retryRefresh();
+        else if (pricePreview) void importModels();
+        else if (result?.status === "verified" && !scopeChanged) void reviewPrices();
+        else void discover();
+      }}
+      footer={
+        <>
+          {pricePreview && !receipt && <Button variant="bordered" onPress={() => { setPricePreview(null); setError(""); }}>{p.back}</Button>}
+          <Button variant="light" onPress={close}>
+            {receipt ? t.close : t.cancel}
+          </Button>
+          {!!eligible.length && !scopeChanged && (
+            <BusyButton
+              color="primary"
+              type="submit"
+              busy={loading}
+              endContent={<ArrowRight size={15} />}
+              onPress={() => {
+                // The form's submit event runs the same step; a press while
+                // busy is ignored.
+              }}
+            >
+              {receipt ? t.modelImportRefresh : pricePreview ? p.importAction.replace("{count}", count(selected.length)) : result?.status === "verified"
+                ? p.importReview : t.modelImportDiscover}
+            </BusyButton>
+          )}
+        </>
+      }
     >
-      <ModalContent>
-        <form
-          noValidate
-          className="flex min-h-0 flex-col overflow-hidden"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (receipt) void retryRefresh();
-            else if (pricePreview) void importModels();
-            else if (result?.status === "verified" && !scopeChanged) void reviewPrices();
-            else void discover();
-          }}
-        >
-          <ModalHeader className="rp-management-modal-header flex-col gap-2">
-            <span className="rp-management-modal-eyebrow"><Database size={14} />{p.catalog}</span>
-            <h2>{t.modelImportTitle}</h2>
-            <p className="text-sm font-normal leading-6 text-default-500">
-              {p.importIntro}
-            </p>
-          </ModalHeader>
-          <ol className="rp-management-steps" aria-label={t.modelImportTitle}>
-            {[p.discoverStep, p.selectStep, p.reviewStep].map((label, index) => {
-              const current = pricePreview || receipt ? 2 : result?.status === "verified" && !scopeChanged ? 1 : 0;
-              return <li key={label} data-active={index === current} data-complete={index < current} aria-current={index === current ? "step" : undefined}><span>{index < current ? <Check size={13} /> : `0${index + 1}`}</span>{label}</li>;
-            })}
-          </ol>
-          <ModalBody className="rp-management-modal-body gap-4 overflow-y-auto">
             {error && (
               <div ref={errorBlock}>
                 <ErrorBox message={error} />
@@ -521,13 +538,13 @@ export function ModelImport({
                       </>
                     )}
                     {canSaveScope ? (
-                      <Button
+                      <BusyButton
                         color="primary"
-                        isLoading={savingWorkspace}
+                        busy={savingWorkspace}
                         onPress={() => void saveScope()}
                       >
                         {t.modelImportSaveWorkspace}
-                      </Button>
+                      </BusyButton>
                     ) : result?.status !== "workspace_required" ? (
                       <Button
                         as={Link}
@@ -585,22 +602,6 @@ export function ModelImport({
                 {t.stillWorking}
               </p>
             )}
-          </ModalBody>
-          <ModalFooter className="rp-management-modal-footer shrink-0 flex-wrap">
-            {pricePreview && !receipt && <Button variant="bordered" isDisabled={loading} onPress={() => { setPricePreview(null); setError(""); }}>{p.back}</Button>}
-            <Button variant="light" isDisabled={loading} onPress={close}>
-              {receipt ? t.close : t.cancel}
-            </Button>
-            {!!eligible.length && !scopeChanged && (
-              <Button color="primary" type="submit" isLoading={loading} endContent={!loading ? <ArrowRight size={15} /> : undefined}
-                isDisabled={!receipt && result?.status === "verified" && (!selected.length || selected.length > 400)}>
-                {receipt ? t.modelImportRefresh : pricePreview ? p.importAction.replace("{count}", count(selected.length)) : result?.status === "verified"
-                  ? p.importReview : t.modelImportDiscover}
-              </Button>
-            )}
-          </ModalFooter>
-        </form>
-      </ModalContent>
-    </Modal>
+    </Dialog>
   );
 }

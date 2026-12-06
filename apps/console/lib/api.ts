@@ -1,4 +1,5 @@
 import { en as t } from "@/i18n/en";
+import { getFormatLocale } from "./format";
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -61,14 +62,6 @@ export async function api<T>(
 export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
-export function money(micros: number, precise = false) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: precise ? 6 : 2,
-  }).format((micros || 0) / 1e6);
-}
 // An upstream balance as the provider states it: an exact decimal string in
 // its own currency. It is formatted from the string, never converted to USD
 // or added to RelayPine's micro-USD amounts.
@@ -76,7 +69,7 @@ export function currencyAmount(value: string, currency: string) {
   if (!/^[0-9]{1,12}(\.[0-9]{1,6})?$/.test(value) || !/^[A-Z]{3}$/.test(currency))
     return `${value} ${currency}`;
   try {
-    return new Intl.NumberFormat("en-US", {
+    return new Intl.NumberFormat(getFormatLocale(), {
       style: "currency",
       currency,
       minimumFractionDigits: 2,
@@ -86,18 +79,7 @@ export function currencyAmount(value: string, currency: string) {
     return `${value} ${currency}`;
   }
 }
-export function count(n: number) {
-  return new Intl.NumberFormat("en-US").format(n || 0);
-}
 // Whether a time the gateway sent is a real one. Go sends its zero time,
 // 0001-01-01, for a time that never happened.
 export const knownTime = (value?: string) => !!value && Date.parse(value) > 0;
-export function date(value: string) {
-  return new Date(value).toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 export const dollars = (value: unknown) => Math.round(Number(value) * 1e6);

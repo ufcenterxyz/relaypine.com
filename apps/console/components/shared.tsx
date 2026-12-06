@@ -1,25 +1,53 @@
 "use client";
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   Button,
   Chip,
-  Tooltip,
   Modal,
   ModalContent,
-  ModalHeader,
-  ModalBody,
-  ModalFooter,
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Skeleton,
+  Spinner,
+  Tooltip,
   addToast,
 } from "@heroui/react";
-import { Copy, Check, Inbox, Info, RefreshCw, Moon, Sun } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Inbox,
+  Info,
+  Moon,
+  RefreshCw,
+  Search,
+  Sun,
+  X,
+} from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
 import { en as t } from "@/i18n/en";
 import { errorMessage } from "@/lib/api";
+import { count, dateShort, dateTime, relativeTime } from "@/lib/format";
+import type { StatusTone } from "@/lib/status";
+
 export function BrandMark({ className = "" }: { className?: string }) {
   return (
     <span className={`rp-brand-mark ${className}`} aria-hidden="true">
@@ -61,6 +89,56 @@ export function ThemeToggle() {
     </Tooltip>
   );
 }
+
+// The console's surfaces, for the parts that name themselves: the document
+// title and the Admin badge. The provider sets it from the loaded snapshot.
+const SurfaceContext = createContext<"admin" | "customer" | null>(null);
+
+export function ConsoleSurfaceProvider({
+  surface,
+  children,
+}: {
+  surface: "admin" | "customer" | null;
+  children: ReactNode;
+}) {
+  return (
+    <SurfaceContext.Provider value={surface}>{children}</SurfaceContext.Provider>
+  );
+}
+
+export function useConsoleSurface() {
+  return useContext(SurfaceContext);
+}
+
+// "Usage · RelayPine Console" on the customer surface, "… · RelayPine Admin"
+// on the admin one. Before the snapshot loads the host names the surface.
+export function usePageTitle(title: string) {
+  const surface = useConsoleSurface();
+  const hostAdmin = useSyncExternalStore(
+    subscribeToHydration,
+    () => /^admin\./i.test(window.location.hostname),
+    () => false,
+  );
+  const admin = surface ? surface === "admin" : hostAdmin;
+  useEffect(() => {
+    document.title = `${title} · RelayPine ${admin ? "Admin" : "Console"}`;
+  }, [title, admin]);
+}
+
+const subscribeToMotion = (callback: () => void) => {
+  const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+  query.addEventListener("change", callback);
+  return () => query.removeEventListener("change", callback);
+};
+const readMotion = () =>
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// HeroUI's dialog and dropdown animations are switched off through its
+// disableAnimation prop, so every wrapper asks here.
+export function useReducedMotion() {
+  return useSyncExternalStore(subscribeToMotion, readMotion, () => false);
+}
+
 export function CopyButton({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -87,18 +165,24 @@ export function CopyButton({ value }: { value: string }) {
     </Tooltip>
   );
 }
+
+// A 32px box inside a 44px hit area, so a row action never sets the row
+// height. `label` is the accessible name: callers name the row's resource
+// ("Revoke Production app"), never the icon.
 export function IconButton({
   label,
   children,
   onPress,
-  isLoading = false,
+  busy = false,
   color = "default",
+  className = "",
 }: {
   label: string;
   children: ReactNode;
   onPress: () => void;
-  isLoading?: boolean;
+  busy?: boolean;
   color?: "default" | "danger" | "primary";
+  className?: string;
 }) {
   return (
     <Tooltip content={label}>
@@ -107,16 +191,81 @@ export function IconButton({
         isIconOnly
         variant="light"
         size="sm"
-        className="min-h-11 min-w-11"
-        onPress={onPress}
-        isLoading={isLoading}
         color={color}
+        className={`rp-icon-button ${className}`}
+        aria-busy={busy || undefined}
+        aria-disabled={busy || undefined}
+        onPress={() => {
+          if (!busy) onPress();
+        }}
       >
-        {children}
+        {busy ? (
+          <Spinner size="sm" color="current" aria-hidden="true" />
+        ) : (
+          children
+        )}
       </Button>
     </Tooltip>
   );
 }
+
+// A submit or action button that never loses focus. HeroUI's isLoading
+// disables the button, and a disabled button cannot keep focus, so a busy
+// control here stays focusable, says it is busy, and ignores presses.
+export function BusyButton({
+  busy = false,
+  children,
+  onPress,
+  onClick,
+  type,
+  color = "primary",
+  variant,
+  size,
+  className,
+  startContent,
+  endContent,
+  ...rest
+}: {
+  busy?: boolean;
+  children: ReactNode;
+  onPress?: () => void;
+  onClick?: React.ComponentProps<typeof Button>["onClick"];
+  type?: "button" | "submit" | "reset";
+  color?: "default" | "primary" | "secondary" | "success" | "warning" | "danger";
+  variant?: "solid" | "bordered" | "light" | "flat" | "faded" | "shadow" | "ghost";
+  size?: "sm" | "md" | "lg";
+  className?: string;
+  startContent?: ReactNode;
+  endContent?: ReactNode;
+} & Omit<React.ComponentProps<typeof Button>, "isLoading" | "isDisabled" | "onPress" | "onClick" | "children" | "color" | "variant" | "size" | "className" | "startContent" | "endContent" | "type">) {
+  return (
+    <Button
+      {...rest}
+      type={type}
+      color={color}
+      variant={variant}
+      size={size}
+      className={className}
+      aria-busy={busy || undefined}
+      aria-disabled={busy || undefined}
+      startContent={
+        busy ? <Spinner size="sm" color="current" aria-hidden="true" /> : startContent
+      }
+      endContent={busy ? undefined : endContent}
+      onPress={() => {
+        if (!busy) onPress?.();
+      }}
+      onClick={(event) => {
+        // A submit button pressed while busy must not submit the form.
+        if (busy) event.preventDefault();
+        onClick?.(event);
+      }}
+    >
+      {children}
+    </Button>
+  );
+}
+
 // An info button that opens a short explanation. Unlike a tooltip it opens
 // by keyboard and touch alike.
 export function InfoTip({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
@@ -134,32 +283,39 @@ export function InfoTip({ label, title, children }: { label: string; title?: str
     </Popover>
   );
 }
-export function Status({
-  enabled,
-  label,
-}: {
-  enabled: boolean;
-  label?: string;
-}) {
+
+// The one status chip: sentence case, a leading dot, four tones.
+export function Status({ tone, label }: { tone: StatusTone; label: string }) {
   return (
-    <Chip radius="sm" className={`rp-status ${enabled ? "is-enabled" : ""}`} variant="flat" size="sm" startContent={<span className="rp-status-indicator" aria-hidden="true" />}>
-      {label || (enabled ? t.enabled : t.disabled)}
+    <Chip
+      radius="sm"
+      className="rp-status"
+      data-tone={tone}
+      variant="flat"
+      size="sm"
+      startContent={<span className="rp-status-indicator" aria-hidden="true" />}
+    >
+      {label}
     </Chip>
   );
 }
+
+// One bordered card: an icon, a title, one sentence and one primary action.
 export function Empty({
   title,
   body,
   action,
+  icon,
 }: {
   title: string;
   body: string;
   action?: ReactNode;
+  icon?: ReactNode;
 }) {
   return (
     <div className="rp-empty flex min-h-60 flex-col items-center justify-center px-5 py-10 text-center">
       <div className="rp-empty-icon">
-        <Inbox className="size-7" strokeWidth={1.25} />
+        {icon ?? <Inbox className="size-7" strokeWidth={1.25} />}
       </div>
       <h3 className="font-medium">{title}</h3>
       <p className="mt-2 max-w-md text-sm leading-6 text-default-500">{body}</p>
@@ -167,6 +323,7 @@ export function Empty({
     </div>
   );
 }
+
 export function ErrorBox({
   message,
   retry,
@@ -194,6 +351,136 @@ export function ErrorBox({
     </div>
   );
 }
+
+// A failed refresh: the stale data stays below it and the banner can go away.
+export function ErrorBanner({
+  message,
+  retry,
+  onDismiss,
+}: {
+  message: string;
+  retry?: () => void;
+  onDismiss?: () => void;
+}) {
+  return (
+    <div className="rp-error-banner" role="alert">
+      <AlertTriangle size={16} strokeWidth={1.7} aria-hidden="true" />
+      <p>{message}</p>
+      <div className="rp-error-banner-actions">
+        {retry && (
+          <Button
+            size="sm"
+            variant="bordered"
+            onPress={retry}
+            startContent={<RefreshCw size={14} />}
+          >
+            {t.retry}
+          </Button>
+        )}
+        {onDismiss && (
+          <Button
+            isIconOnly
+            size="sm"
+            variant="light"
+            aria-label={t.dismiss}
+            onPress={onDismiss}
+          >
+            <X size={15} />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// One small line of policy or scope, above or under a list.
+export function InfoLine({ children }: { children: ReactNode }) {
+  return (
+    <p className="rp-info-line">
+      <Info size={14} strokeWidth={1.7} aria-hidden="true" />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+// Text that is cut short: the full value stays readable in the tooltip.
+export function Truncated({
+  text,
+  className = "",
+}: {
+  text: string;
+  className?: string;
+}) {
+  return (
+    <span className={`rp-truncated ${className}`} title={text}>
+      {text}
+    </span>
+  );
+}
+
+// A time in a list: short by default, with the full timestamp (seconds and
+// time zone) in the tooltip and the machine-readable value on the element.
+export function DateText({
+  value,
+  relative = false,
+}: {
+  value: string;
+  relative?: boolean;
+}) {
+  return (
+    <time dateTime={value} title={dateTime(value)}>
+      {relative ? relativeTime(value) : dateShort(value)}
+    </time>
+  );
+}
+
+// The filters of a page as state that also lives in the URL. A link from
+// another page (for example /app/usage?model=<id>) opens the page with that
+// filter, and a filter the user changes is written to the address bar without
+// a navigation. Keys absent from `next` keep their value; a value equal to the
+// default, or empty, is removed from the address bar. Pass a `defaults` object
+// that is defined outside the component, so the returned functions are stable.
+export function useUrlState<T extends Record<string, string>>(
+  defaults: T,
+): [T, (next: Partial<T>) => void] {
+  const search = useSearchParams();
+  const state = useMemo(() => {
+    const value = { ...defaults };
+    for (const key of Object.keys(defaults)) {
+      const given = search.get(key);
+      if (given !== null) value[key as keyof T] = given as T[keyof T];
+    }
+    return value;
+  }, [search, defaults]);
+  const set = useCallback(
+    (next: Partial<T>) => {
+      const params = new URLSearchParams(window.location.search);
+      for (const [key, value] of Object.entries(next)) {
+        if (value === undefined || value === "" || value === defaults[key])
+          params.delete(key);
+        else params.set(key, String(value));
+      }
+      const query = params.toString();
+      window.history.replaceState(
+        null,
+        "",
+        query ? `${window.location.pathname}?${query}` : window.location.pathname,
+      );
+    },
+    [defaults],
+  );
+  return [state, set];
+}
+
+// The first tab stop of the console: a link to the content region.
+export function SkipLink() {
+  return (
+    <a className="rp-skip-link" href="#rp-console-content">
+      {t.skipToContent}
+    </a>
+  );
+}
+
 export function PageHeader({
   title,
   description,
@@ -223,6 +510,234 @@ export function PageHeader({
 export function ListPage({ children }: { children: ReactNode }) {
   return <div className="rp-list-page">{children}</div>;
 }
+
+// The bordered band above a list: filters and search on the left, the count
+// of what is shown on the right.
+export function ListToolbar({
+  children,
+  summary,
+}: {
+  children: ReactNode;
+  summary?: ReactNode;
+}) {
+  return (
+    <div className="rp-list-toolbar">
+      <div className="rp-list-toolbar-filters">{children}</div>
+      {summary && (
+        <div className="rp-list-toolbar-summary" role="status">
+          {summary}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// A segmented filter. Each option says whether it is pressed, and may carry
+// the number of rows it would show.
+export function FilterTabs({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (key: string) => void;
+  options: { key: string; label: string; count?: number }[];
+}) {
+  return (
+    <div className="rp-filter-tabs" role="group" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.key}
+          type="button"
+          aria-pressed={value === option.key}
+          onClick={() => onChange(option.key)}
+        >
+          {option.label}
+          {option.count !== undefined && <span>{count(option.count)}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// A search box that says what it matches and can be emptied in one press.
+export function SearchInput({
+  value,
+  onChange,
+  placeholder,
+  label,
+  className = "",
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  label: string;
+  className?: string;
+}) {
+  return (
+    <div className={`rp-search-input ${className}`}>
+      <Search size={16} strokeWidth={1.7} aria-hidden="true" />
+      <input
+        type="search"
+        aria-label={label}
+        placeholder={placeholder ?? label}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {value && (
+        <button
+          type="button"
+          aria-label={t.clearSearch}
+          onClick={() => onChange("")}
+        >
+          <X size={14} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+// The white band of tiles at the top of a page.
+export function MetricStrip({ children }: { children: ReactNode }) {
+  return <div className="rp-console-metrics rp-metric-strip">{children}</div>;
+}
+
+// One tile: a label, a tabular value, an optional caption and icon. A tile
+// with an href is a link.
+export function Metric({
+  label,
+  value,
+  caption,
+  icon: Icon,
+  href,
+}: {
+  label: string;
+  value: ReactNode;
+  caption?: ReactNode;
+  icon?: React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
+  href?: string;
+}) {
+  const content = (
+    <>
+      <div className="rp-console-metric-label">
+        <span>{label}</span>
+        {Icon && <Icon size={16} strokeWidth={1.6} />}
+      </div>
+      <p className="rp-console-metric-value">{value}</p>
+      {caption !== undefined && (
+        <p className="rp-console-metric-help">
+          {caption}
+          {href && <ArrowUpRight size={14} />}
+        </p>
+      )}
+    </>
+  );
+  return href ? (
+    <Link href={href} className="rp-console-metric rp-metric">
+      {content}
+    </Link>
+  ) : (
+    <div className="rp-console-metric rp-metric">{content}</div>
+  );
+}
+
+// A page that renders its own footer: the rows of one page of `items`, and
+// the numbers a "1–25 of 66" line needs. `first` and `last` are the positions
+// of the first and last item on the page, 0 when there are none.
+export function usePager<T>(items: T[], pageSize = 25, resetKey?: string) {
+  // The page belongs to the key it was set under: a new filter starts at 1
+  // without an effect that would render twice.
+  const [state, setState] = useState({ page: 1, key: resetKey });
+  const total = items.length;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const current = Math.min(state.key === resetKey ? state.page : 1, pageCount);
+  const first = total ? (current - 1) * pageSize + 1 : 0;
+  const last = Math.min(total, current * pageSize);
+  return {
+    page: current,
+    pageSize,
+    total,
+    items: items.slice(first ? first - 1 : 0, last),
+    setPage: (page: number) => setState({ page, key: resetKey }),
+    first,
+    last,
+  };
+}
+
+// "1–25 of 66" with Previous and Next. The buttons stay focusable when they
+// have nothing to do: a disabled button would drop the focus that is on it.
+export function PagerFooter({
+  page,
+  pageSize,
+  total,
+  onPage,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPage: (page: number) => void;
+}) {
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const first = total ? (page - 1) * pageSize + 1 : 0;
+  const last = Math.min(total, page * pageSize);
+  const atStart = page <= 1;
+  const atEnd = page >= pageCount;
+  return (
+    <div className="rp-pager">
+      <span className="rp-pager-range">
+        {t.pagerRange
+          .replace("{from}", count(first))
+          .replace("{to}", count(last))
+          .replace("{total}", count(total))}
+      </span>
+      <div className="rp-pager-actions">
+        <button
+          type="button"
+          className="rp-pager-button"
+          aria-disabled={atStart || undefined}
+          onClick={() => {
+            if (!atStart) onPage(page - 1);
+          }}
+        >
+          <ChevronLeft size={14} aria-hidden="true" />
+          {t.previous}
+        </button>
+        <button
+          type="button"
+          className="rp-pager-button"
+          aria-disabled={atEnd || undefined}
+          onClick={() => {
+            if (!atEnd) onPage(page + 1);
+          }}
+        >
+          {t.next}
+          <ChevronRight size={14} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export interface Column {
+  key: string;
+  label: string;
+  align?: "left" | "right";
+  width?: string;
+  className?: string;
+  sortKey?: string;
+}
+
+const normalizeColumns = (columns: (string | Column)[]): Column[] =>
+  columns.map((column, index) =>
+    typeof column === "string"
+      ? { key: `column-${index}`, label: column }
+      : column,
+  );
+
+// The one table of the console. `rows` is a matrix of cells, so a page never
+// has to describe a table twice; the first cell of a row is its row header.
 export function DataTable({
   columns,
   rows,
@@ -230,8 +745,16 @@ export function DataTable({
   caption,
   dense = false,
   resetKey,
+  rowKeys,
+  rowClassName,
+  onRowClick,
+  sort,
+  onSortChange,
+  mobileCard,
+  pageSize,
+  footer,
 }: {
-  columns: string[];
+  columns: (string | Column)[];
   rows: ReactNode[][];
   empty: ReactNode;
   caption: string;
@@ -240,51 +763,435 @@ export function DataTable({
   // A list that scrolls on its own returns to its top when this changes,
   // such as when a filter or search changes its rows.
   resetKey?: string;
+  rowKeys?: string[];
+  rowClassName?: (index: number) => string | undefined;
+  // Pointer only: the row gets a pointer cursor and is not focusable. The
+  // row's own action stays the keyboard control.
+  onRowClick?: (index: number) => void;
+  sort?: { key: string; direction: "asc" | "desc" };
+  // The page sorts its own data; the table only says which column was asked.
+  onSortChange?: (key: string) => void;
+  // The card that replaces the row below 720px. The default card lists every
+  // cell as a label and its value.
+  mobileCard?: (row: ReactNode[], index: number) => ReactNode;
+  // A client-side pager: this many rows per page, with its own footer.
+  pageSize?: number;
+  // A line under the rows, such as the scope of the list.
+  footer?: ReactNode;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  // The page belongs to the resetKey it was set under, so a new filter starts
+  // at page 1 without an effect that would render twice.
+  const [pageState, setPageState] = useState({ page: 1, key: resetKey });
+  const setPage = (page: number) => setPageState({ page, key: resetKey });
+  const normalized = normalizeColumns(columns);
+  const total = rows.length;
+  const pageCount = pageSize ? Math.max(1, Math.ceil(total / pageSize)) : 1;
+  const current = Math.min(
+    pageState.key === resetKey ? pageState.page : 1,
+    pageCount,
+  );
+  const visible = pageSize
+    ? rows.slice((current - 1) * pageSize, current * pageSize)
+    : rows;
+  const offset = pageSize ? (current - 1) * pageSize : 0;
+
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
   }, [resetKey]);
+
+  // A shadow on the edge the table can scroll to. The width of the rows
+  // changes with the data, so the table itself is observed as well.
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const update = () => {
+      const room = element.scrollWidth - element.clientWidth;
+      const next = {
+        left: element.scrollLeft > 1,
+        right: room - element.scrollLeft > 1,
+      };
+      setEdges((previous) =>
+        previous.left === next.left && previous.right === next.right
+          ? previous
+          : next,
+      );
+    };
+    update();
+    element.addEventListener("scroll", update, { passive: true });
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(element);
+    const table = element.querySelector("table");
+    if (table) observer?.observe(table);
+    return () => {
+      element.removeEventListener("scroll", update);
+      observer?.disconnect();
+    };
+  }, [total, normalized.length, current]);
+
+  const rowKey = (index: number) => rowKeys?.[index] ?? String(index);
+  const cellClass = (column: Column | undefined, extra = "") =>
+    [
+      column?.align === "right" ? "rp-table-numeric" : "",
+      column?.className ?? "",
+      extra,
+    ]
+      .filter(Boolean)
+      .join(" ");
+
   return (
     <div className={dense ? "rp-data-table rp-data-table-dense" : "rp-data-table"}>
-      {rows.length ? (
-        <div
-          ref={scroller}
-          className="rp-table-scroll"
-          tabIndex={0}
-          role="region"
-          aria-label={caption}
-        >
-          <table className="route-table w-full text-sm">
-            <caption className="sr-only">{caption}</caption>
-            <thead className="text-xs text-default-500">
-              <tr>
-                {columns.map((c, i) => (
-                  <th scope="col" key={`${c}-${i}`}>
-                    {c}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, i) => (
-                <tr key={i} className="hover:bg-default-50/60">
-                  {row.map((cell, j) => (
-                    <td className="border-b border-default-100" key={j}>
-                      {cell}
-                    </td>
+      {total ? (
+        <>
+          <div className="rp-data-table-scroll">
+            <div
+              ref={scroller}
+              className="rp-table-scroll"
+              data-scroll-left={edges.left || undefined}
+              data-scroll-right={edges.right || undefined}
+              tabIndex={0}
+              role="region"
+              aria-label={caption}
+            >
+              <table className="route-table w-full text-sm">
+                <caption className="sr-only">{caption}</caption>
+                <thead className="text-xs text-default-500">
+                  <tr>
+                    {normalized.map((column) => {
+                      const sortable = !!column.sortKey && !!onSortChange;
+                      const direction =
+                        sort && column.sortKey === sort.key
+                          ? sort.direction
+                          : undefined;
+                      return (
+                        <th
+                          scope="col"
+                          key={column.key}
+                          className={cellClass(column)}
+                          style={column.width ? { width: column.width } : undefined}
+                          aria-sort={
+                            sortable
+                              ? direction === "asc"
+                                ? "ascending"
+                                : direction === "desc"
+                                  ? "descending"
+                                  : "none"
+                              : undefined
+                          }
+                        >
+                          {sortable ? (
+                            <button
+                              type="button"
+                              className="rp-table-sort"
+                              onClick={() => onSortChange?.(column.sortKey!)}
+                            >
+                              <span>{column.label}</span>
+                              <span className="rp-table-sort-icon" aria-hidden="true">
+                                {direction === "asc"
+                                  ? "↑"
+                                  : direction === "desc"
+                                    ? "↓"
+                                    : ""}
+                              </span>
+                            </button>
+                          ) : (
+                            column.label
+                          )}
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((row, index) => (
+                    <tr
+                      key={rowKey(offset + index)}
+                      className={[
+                        "hover:bg-default-50/60",
+                        onRowClick ? "rp-table-row-clickable" : "",
+                        rowClassName?.(offset + index) ?? "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")}
+                      onClick={onRowClick ? () => onRowClick(offset + index) : undefined}
+                    >
+                      {row.map((cell, cellIndex) =>
+                        cellIndex === 0 ? (
+                          <th
+                            scope="row"
+                            key={cellIndex}
+                            className={cellClass(normalized[cellIndex], "border-b border-default-100")}
+                          >
+                            {cell}
+                          </th>
+                        ) : (
+                          <td
+                            key={cellIndex}
+                            className={cellClass(normalized[cellIndex], "border-b border-default-100")}
+                          >
+                            {cell}
+                          </td>
+                        ),
+                      )}
+                    </tr>
                   ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                </tbody>
+              </table>
+            </div>
+            <span
+              className="rp-table-shadow is-left"
+              data-visible={edges.left || undefined}
+              aria-hidden="true"
+            />
+            <span
+              className="rp-table-shadow is-right"
+              data-visible={edges.right || undefined}
+              aria-hidden="true"
+            />
+          </div>
+          {/* Below 720px the table becomes a card list: nothing scrolls sideways. */}
+          <div className="rp-data-table-cards">
+            {visible.map((row, index) => (
+              <div className="rp-data-card" key={rowKey(offset + index)}>
+                {mobileCard ? (
+                  mobileCard(row, offset + index)
+                ) : (
+                  normalized.map((column, cellIndex) => (
+                    <div className="rp-data-card-row" key={column.key}>
+                      <span className="rp-data-card-label">{column.label}</span>
+                      <span className="rp-data-card-value">{row[cellIndex]}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            ))}
+          </div>
+          {pageSize ? (
+            <PagerFooter
+              page={current}
+              pageSize={pageSize}
+              total={total}
+              onPage={setPage}
+            />
+          ) : null}
+          {footer ? <div className="rp-data-table-footer">{footer}</div> : null}
+        </>
       ) : (
         empty
       )}
     </div>
   );
 }
+
+const focusableSelector = [
+  "a[href]",
+  "button",
+  "input:not([type='hidden'])",
+  "select",
+  "textarea",
+  "[tabindex]",
+].join(",");
+
+// The elements a Tab press would visit, in the browser's own order: what is
+// disabled, hidden or taken out of the tab ring (tabindex="-1", as react-aria's
+// dismiss buttons are) is not part of it.
+const focusableElements = (root: HTMLElement) =>
+  [...root.querySelectorAll<HTMLElement>(focusableSelector)].filter(
+    (element) =>
+      !element.hasAttribute("disabled") &&
+      element.tabIndex >= 0 &&
+      !element.closest("[aria-hidden='true']") &&
+      element.getClientRects().length > 0 &&
+      getComputedStyle(element).visibility !== "hidden",
+  );
+
+// Focus inside an overlay that belongs to this dialog but is portalled out of
+// it (a Select listbox, a Popover, a Tooltip, a nested dialog) is not the
+// dialog's own, and Tab there belongs to that overlay.
+const overlaySelector =
+  "[role='listbox'],[role='tooltip'],[role='menu'],[role='dialog'],[data-slot='popover-content'],[data-slot='select-popover'],[data-react-aria-top-layer]";
+const inPortalledOverlay = (dialog: HTMLElement, element: Element | null) => {
+  if (!element || dialog.contains(element)) return false;
+  const overlay = element.closest(overlaySelector);
+  return !!overlay && !dialog.contains(overlay);
+};
+
+// One dialog for the whole console: HeroUI's Modal with the accessible name
+// and description, focus kept inside, Escape always available, and a header
+// and footer that do not scroll.
+export function Dialog({
+  isOpen,
+  onClose,
+  title,
+  eyebrow,
+  description,
+  footer,
+  size = "md",
+  placement = "center",
+  className = "",
+  classNames,
+  headerExtra,
+  onSubmit,
+  disableAnimation: disableAnimationProp,
+  children,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  eyebrow?: ReactNode;
+  description?: ReactNode;
+  footer?: ReactNode;
+  size?: "sm" | "md" | "lg" | "xl" | "2xl" | "3xl" | "4xl" | "5xl" | "full";
+  placement?: "center" | "top" | "bottom" | "auto";
+  // Extra classes for the dialog itself; classNames styles its parts.
+  className?: string;
+  classNames?: {
+    base?: string;
+    wrapper?: string;
+    backdrop?: string;
+    header?: string;
+    body?: string;
+    footer?: string;
+  };
+  // Content that belongs to the header without naming the dialog, such as a
+  // request's status and id.
+  headerExtra?: ReactNode;
+  // When given, the dialog is a form: the header, body and footer are its
+  // fields, so a submit button in the footer submits it.
+  onSubmit?: (event: React.FormEvent<HTMLFormElement>) => void;
+  // HeroUI's enter and exit animation is off under reduced motion; a drawer
+  // that must not slide passes true.
+  disableAnimation?: boolean;
+  children?: ReactNode;
+}) {
+  const markerRef = useRef<HTMLSpanElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  const reducedMotion = useReducedMotion();
+  const disableAnimation = disableAnimationProp ?? reducedMotion;
+  // HeroUI's ModalContent does not forward a ref, so the dialog element is
+  // found from a marker rendered inside it.
+  const dialogElement = () =>
+    markerRef.current?.closest<HTMLElement>("[role='dialog']") ?? null;
+
+  // HeroUI names the dialog by its whole header and describes it by its
+  // whole body, and writes those attributes last. The title and the
+  // description are named here instead, after every render.
+  useLayoutEffect(() => {
+    const dialog = dialogElement();
+    if (!dialog) return;
+    dialog.setAttribute("aria-labelledby", titleId);
+    if (description) dialog.setAttribute("aria-describedby", descriptionId);
+    else dialog.removeAttribute("aria-describedby");
+  });
+
+  // The listener is on window, in the capture phase, so it runs before
+  // react-aria's own document listener: HeroUI asks for focus containment
+  // outside the provider that grants it, so react-aria instead moves focus
+  // out of the dialog on the Tab that leaves it. This handler keeps Tab
+  // inside; every other key is left alone.
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const dialog = dialogElement();
+      if (!dialog || event.defaultPrevented) return;
+      const active = document.activeElement;
+      if (inPortalledOverlay(dialog, active)) return;
+      const inside = !!active && dialog.contains(active);
+      if (event.key === "Escape") {
+        // Escape inside the dialog is HeroUI's own; outside it nothing else
+        // would close the dialog.
+        if (!inside) onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusableElements(dialog);
+      const take = (target?: HTMLElement) => {
+        event.preventDefault();
+        event.stopPropagation();
+        target?.focus();
+      };
+      if (!items.length) {
+        // Nothing inside can take focus: keep it where it is.
+        take();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const inRing = !!active && items.includes(active as HTMLElement);
+      if (!inside) take(event.shiftKey ? last : first);
+      else if (event.shiftKey && (active === first || !inRing)) take(last);
+      else if (!event.shiftKey && (active === last || !inRing)) take(first);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [isOpen, onClose]);
+
+  const content = (
+    <>
+      <span ref={markerRef} hidden />
+      <header className={`rp-dialog-header ${classNames?.header ?? ""}`}>
+        {eyebrow !== undefined && eyebrow !== null && (
+          <p className="rp-dialog-eyebrow">{eyebrow}</p>
+        )}
+        <h2 id={titleId}>{title}</h2>
+        {headerExtra}
+      </header>
+      <div className={`rp-dialog-body ${classNames?.body ?? ""}`}>
+        {description !== undefined && description !== null && (
+          <p id={descriptionId} className="rp-dialog-description">
+            {description}
+          </p>
+        )}
+        {children}
+      </div>
+      {footer !== undefined && footer !== null && (
+        <footer className={`rp-dialog-footer ${classNames?.footer ?? ""}`}>
+          {footer}
+        </footer>
+      )}
+    </>
+  );
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size={size}
+      placement={placement}
+      scrollBehavior="inside"
+      // A request in flight never takes Escape, Close or Cancel away.
+      isDismissable
+      isKeyboardDismissDisabled={false}
+      disableAnimation={disableAnimation}
+      classNames={{
+        base: `rp-dialog ${className} ${classNames?.base ?? ""}`,
+        wrapper: classNames?.wrapper,
+        backdrop: classNames?.backdrop,
+      }}
+    >
+      <ModalContent>
+        {onSubmit ? (
+          <form
+            noValidate
+            className="rp-dialog-form"
+            onSubmit={onSubmit}
+          >
+            {content}
+          </form>
+        ) : (
+          content
+        )}
+      </ModalContent>
+    </Modal>
+  );
+}
+
+// A destructive confirmation. The title names the resource; the request keeps
+// running when the dialog is closed, and a failure that arrives after it was
+// closed is reported with a toast.
 export function Confirm({
   title,
   body,
@@ -300,51 +1207,55 @@ export function Confirm({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   return (
-    <Modal
+    <Dialog
       isOpen
       onClose={onClose}
-      isDismissable={!busy}
+      title={title}
       size="md"
-      scrollBehavior="inside"
-      classNames={{
-        base: "rp-modal max-h-[85dvh]",
-        backdrop: "bg-[#080d16]/55",
-      }}
-    >
-      <ModalContent>
-        <ModalHeader>{title}</ModalHeader>
-        <ModalBody>
-          <p className="text-sm leading-6 text-default-600">{body}</p>
-          {error && <ErrorBox message={error} />}
-        </ModalBody>
-        <ModalFooter>
-          <Button variant="light" onPress={onClose} isDisabled={busy}>
+      className="rp-modal max-h-[85dvh]"
+      classNames={{ backdrop: "bg-[#080d16]/55" }}
+      footer={
+        <>
+          <Button variant="light" onPress={onClose}>
             {t.cancel}
           </Button>
-          <Button
+          <BusyButton
             color="danger"
-            isLoading={busy}
+            busy={busy}
             onPress={async () => {
+              if (busy) return;
               setBusy(true);
               setError("");
               try {
                 await onConfirm();
-                onClose();
+                if (mounted.current) onClose();
               } catch (e) {
-                setError(errorMessage(e));
+                if (mounted.current) setError(errorMessage(e));
+                else addToast({ title: errorMessage(e), color: "danger" });
               } finally {
-                setBusy(false);
+                if (mounted.current) setBusy(false);
               }
             }}
           >
             {action}
-          </Button>
-        </ModalFooter>
-      </ModalContent>
-    </Modal>
+          </BusyButton>
+        </>
+      }
+    >
+      <p className="text-sm leading-6 text-default-600">{body}</p>
+      {error && <ErrorBox message={error} />}
+    </Dialog>
   );
 }
+
 function HighlightLine({ line }: { line: string }) {
   const pieces = line.split(
     /("[^"\n]*"|'[^'\n]*'|\b(?:import|from|const|await|new|process|env)\b|\b\d+\b)/g,
@@ -410,6 +1321,23 @@ export function CodeBlock({
           ))}
         </code>
       </pre>
+    </div>
+  );
+}
+
+// The content area while the workspace loads: a title, a toolbar band and a
+// list. It is the same shape on every page, so it never promises a page.
+export function ContentSkeleton() {
+  return (
+    <div className="rp-content-skeleton" role="status" aria-label={t.loading} aria-busy="true">
+      <Skeleton className="h-9 w-56 max-w-full rounded-md" />
+      <Skeleton className="h-4 w-72 max-w-full rounded-md" />
+      <Skeleton className="rp-content-skeleton-band rounded-[3px]" />
+      <div className="rp-content-skeleton-list">
+        {[1, 2, 3, 4, 5, 6].map((row) => (
+          <Skeleton key={row} className="h-12 w-full rounded-[3px]" />
+        ))}
+      </div>
     </div>
   );
 }

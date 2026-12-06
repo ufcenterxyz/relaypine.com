@@ -35,6 +35,7 @@ export const consoleZh: ConsoleCopy = {
   matchingRequests: "个匹配请求",
   usageScopeNote: "显示当前数据快照中包含的请求。",
   balanceLedger: "余额结算",
+  usageBalanceLabel: "用量与余额",
   balanceLedgerBody:
     "请求先预留估算金额，再根据实际 Token 用量结算。每笔调整均记录在账本中。",
   balanceTotal: "总余额",
@@ -45,6 +46,7 @@ export const consoleZh: ConsoleCopy = {
   personalWorkspace: "开发者工作空间",
   account: "账户",
   consoleLabel: "控制台",
+  adminBadge: "管理端",
   overviewEyebrow: "工作空间概览",
   recentActivity: "集中查看最近的 API 调用记录。",
   setupEyebrow: "开始连接",

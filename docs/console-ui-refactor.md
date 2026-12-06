@@ -551,10 +551,11 @@ These need gateway work and are not faked in the UI:
 ## 9. Verification
 
 - `yarn typecheck`, `yarn lint`, `yarn build` clean, with `.next` deleted first.
-- **Seed**: add a disabled usage-only model, an image model, a Flex model, a DeepSeek model and a
-  model with a verified reference price, and a fresh mix of failed, rerouted and canceled
-  requests, so those states are rendered. (The gateway refuses to enable a usage-only model, so
-  that state exists only as a disabled model.)
+- **Seed**: add a disabled usage-only model, an image model and a DeepSeek model, and a fresh mix
+  of failed, rerouted and canceled requests, so those states are rendered. (The gateway refuses
+  to enable a usage-only model, so that state exists only as a disabled model. Flex and off-peak
+  prices come only from the official pricing catalog and cannot be seeded through the admin API,
+  so those two stay reviewed from code.)
 - **Screenshots after**: every page on every surface at 1440, 1024, 768 and 390 in light and dark;
   every dialog; the phone request-detail tabs; a failed write; loading, load failure and 404.
 - **Probes**:

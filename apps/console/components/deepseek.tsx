@@ -3,6 +3,7 @@ import { Chip, Skeleton } from "@heroui/react";
 import { en as t } from "@/i18n/en";
 import { deepseek as ds } from "@/i18n/deepseek-en";
 import { currencyAmount } from "@/lib/api";
+import { timeShort } from "@/lib/format";
 import type { UpstreamBalance } from "@/lib/types";
 import { InfoTip } from "./shared";
 
@@ -49,10 +50,7 @@ export function UpstreamBalanceCell({ balance, loading }: { balance?: UpstreamBa
         </span>
       )}
       <p className="text-xs text-default-500">
-        {ds.balanceUpdated.replace(
-          "{time}",
-          new Date(balance.checked_at).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
-        )}
+        {ds.balanceUpdated.replace("{time}", timeShort(balance.checked_at))}
       </p>
     </div>
   );

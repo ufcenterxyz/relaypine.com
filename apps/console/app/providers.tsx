@@ -6,7 +6,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   return (
     <HeroUIProvider navigate={router.push}>
-      <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
+      <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
         <ToastProvider placement="bottom-right" toastProps={{ radius: "md" }} />
         {children}
       </ThemeProvider>

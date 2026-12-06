@@ -11,7 +11,7 @@ import { isPriced } from "@/lib/images";
 import { isDeepSeekModel } from "@/lib/vendors";
 import { ScheduleInfo } from "./deepseek";
 import { compactTokens } from "@/lib/long-context";
-import { count, date, money } from "@/lib/api";
+import { count, dateShort, moneyExact } from "@/lib/format";
 import { safeReferenceURL, type PricePreview } from "@/lib/pricing";
 import type { FlexPrice, LongContext } from "@/lib/types";
 
@@ -38,9 +38,9 @@ function TierPrices({ title, after, before, importMode, labels, none }: {
         {tierFields.map((field, index) => (
           <div key={field} className="rp-management-price-cell">
             <span className="rp-management-price-label">{labels[index]}</span>
-            <strong className="rp-management-new-price">{after ? money(after[field], true) : none}</strong>
-            {!importMode && <span className="rp-management-old-price">{p.before}: {before ? money(before[field], true) : none}</span>}
-            {!importMode && <span className="rp-management-old-price">{p.currentCost}: {before ? money(before[tierCosts[index]], true) : none}</span>}
+            <strong className="rp-management-new-price">{after ? moneyExact(after[field]) : none}</strong>
+            {!importMode && <span className="rp-management-old-price">{p.before}: {before ? moneyExact(before[field]) : none}</span>}
+            {!importMode && <span className="rp-management-old-price">{p.currentCost}: {before ? moneyExact(before[tierCosts[index]]) : none}</span>}
           </div>
         ))}
       </div>
@@ -91,7 +91,7 @@ export function ModelPricePreview({ preview, selected, onSelection, disabled = f
     <div className="rp-management-price-preview">
       <div className="rp-management-preview-meta">
         <span>{p.perMillion}</span>
-        <span><Clock3 size={12} />{p.checked}: {date(preview.checked_at)}</span>
+        <span><Clock3 size={12} />{p.checked}: {dateShort(preview.checked_at)}</span>
       </div>
       {onSelection && (
         <div className="rp-management-preview-tools">
@@ -140,10 +140,10 @@ export function ModelPricePreview({ preview, selected, onSelection, disabled = f
                   {prices.rates.map((field, index) => (
                     <div key={field} className="rp-management-price-cell">
                       <span className="rp-management-price-label">{prices.labels[index]}</span>
-                      <strong className="rp-management-new-price">{money(item.after[field] ?? 0, true)}</strong>
+                      <strong className="rp-management-new-price">{moneyExact(item.after[field] ?? 0)}</strong>
                       {writeAsInput && field === "cache_write_rate" && <span className="rp-management-old-price">{ds.cacheWriteEqualsInput}</span>}
-                      {!importMode && <span className="rp-management-old-price">{p.before}: {item.before.billing_mode === "usage_only" ? p.noPrice : money(item.before[field] ?? 0, true)}</span>}
-                      {!importMode && <span className="rp-management-old-price">{p.currentCost}: {item.before.billing_mode === "usage_only" ? p.noPrice : money(item.before[prices.costs[index]] ?? 0, true)}</span>}
+                      {!importMode && <span className="rp-management-old-price">{p.before}: {item.before.billing_mode === "usage_only" ? p.noPrice : moneyExact(item.before[field] ?? 0)}</span>}
+                      {!importMode && <span className="rp-management-old-price">{p.currentCost}: {item.before.billing_mode === "usage_only" ? p.noPrice : moneyExact(item.before[prices.costs[index]] ?? 0)}</span>}
                     </div>
                   ))}
                 </div>

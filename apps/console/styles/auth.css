@@ -1,5 +1,7 @@
 .rp-auth-modal { max-width: 408px; }
 .rp-auth-header { display: flex; flex-direction: column; gap: 0; padding: 28px 28px 16px; }
+/* The sign-in dialog's eyebrow is its identity block, not a mono label. */
+.rp-auth-header .rp-dialog-eyebrow { display: block; margin: 0; color: inherit; font-family: inherit; font-size: inherit; font-weight: inherit; letter-spacing: normal; text-transform: none; }
 .rp-auth-identity { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
 .rp-auth-identity > span:last-child { color: var(--rp-ink); font-size: 13px; font-weight: 600; letter-spacing: -.02em; }
 .rp-auth-identity .rp-auth-mark { width: 28px; height: 28px; flex-basis: 28px; background: var(--rp-ink); color: var(--rp-surface); border-radius: 2px; }

@@ -4,29 +4,52 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
-import { Skeleton } from "@heroui/react";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import type { Snapshot } from "@/lib/types";
-import { ErrorBox, Brand } from "./shared";
-import { en as t } from "@/i18n/en";
-const StateContext = createContext<{
-  state: Snapshot;
+import { ConsoleSurfaceProvider } from "./shared";
+
+export interface ConsoleContextValue {
+  // Null until the first load succeeds. The shell renders without it.
+  state: Snapshot | null;
   refresh: (options?: { throwOnError?: boolean }) => Promise<void>;
   refreshing: boolean;
-} | null>(null);
-export function useConsole() {
+  // The first load has not succeeded yet.
+  loading: boolean;
+  // The last load or refresh failure, or "" when there is none.
+  error: string;
+  // When the last successful load happened.
+  lastUpdated: Date | null;
+  // Drops the banner of a failed refresh.
+  clearError: () => void;
+}
+
+const StateContext = createContext<ConsoleContextValue | null>(null);
+
+// The raw context: the shell and the load states read this, because they must
+// render before there is a snapshot.
+export function useConsoleState(): ConsoleContextValue {
   const context = useContext(StateContext);
   if (!context) throw new Error("Console provider missing");
   return context;
 }
+
+// For pages: there is always a snapshot here.
+export function useConsole(): ConsoleContextValue & { state: Snapshot } {
+  const context = useConsoleState();
+  if (!context.state) throw new Error("Console state is not loaded");
+  return context as ConsoleContextValue & { state: Snapshot };
+}
+
 export function ConsoleProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [state, setState] = useState<Snapshot | null>(null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const refresh = useCallback(
     async (options?: { throwOnError?: boolean }) => {
       setRefreshing(true);
@@ -34,6 +57,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
         const data = await api<Snapshot>("/api/state");
         setState(data);
         setError("");
+        setLastUpdated(new Date());
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
           setState(null);
@@ -55,6 +79,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
         if (!cancelled) {
           setState(data);
           setError("");
+          setLastUpdated(new Date());
         }
       })
       .catch((e) => {
@@ -67,49 +92,24 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, [router]);
-  if (!state)
-    return (
-      <div className="rp-console-loading" aria-busy={!error}>
-        <aside className="rp-console-loading-rail" aria-hidden="true">
-          <Brand />
-          <div className="rp-console-loading-nav">
-            {[1, 2, 3, 4, 5].map((item) => (
-              <span key={item} />
-            ))}
-          </div>
-        </aside>
-        <div className="rp-console-loading-content">
-          {error ? (
-            <ErrorBox
-              message={`${t.loadError}: ${error}`}
-              retry={() => void refresh()}
-            />
-          ) : (
-            <div aria-label={t.loading} role="status">
-              <Skeleton className="mb-4 h-9 w-56 rounded-md" />
-              <Skeleton className="mb-8 h-4 w-72 max-w-full rounded-md" />
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                {[1, 2, 3, 4].map((item) => (
-                  <Skeleton key={item} className="h-32 rounded-[3px]" />
-                ))}
-              </div>
-              <div className="mt-6 grid gap-5 sm:grid-cols-3">
-                <Skeleton className="h-80 rounded-[3px] sm:col-span-2" />
-                <Skeleton className="h-80 rounded-[3px]" />
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    );
+  const value = useMemo<ConsoleContextValue>(
+    () => ({
+      state,
+      refresh,
+      refreshing,
+      // Only the first load counts as loading: a refresh keeps the data.
+      loading: !state && !error,
+      error,
+      lastUpdated,
+      clearError: () => setError(""),
+    }),
+    [state, refresh, refreshing, error, lastUpdated],
+  );
   return (
-    <StateContext.Provider value={{ state, refresh, refreshing }}>
-      {error && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-md">
-          <ErrorBox message={error} retry={() => void refresh()} />
-        </div>
-      )}
-      {children}
+    <StateContext.Provider value={value}>
+      <ConsoleSurfaceProvider surface={state?.surface ?? null}>
+        {children}
+      </ConsoleSurfaceProvider>
     </StateContext.Provider>
   );
 }

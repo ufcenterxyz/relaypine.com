@@ -5,7 +5,7 @@ import { Button, Checkbox, CheckboxGroup, Chip, Input } from "@heroui/react";
 import { Search } from "lucide-react";
 import { en as t } from "@/i18n/en";
 import { pricingEn as p } from "@/i18n/pricing-en";
-import { count } from "@/lib/api";
+import { count } from "@/lib/format";
 
 export interface ModelImportOption {
   id: string;

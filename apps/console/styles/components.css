@@ -1,0 +1,495 @@
+/* Shared primitives: the status chip, the icon and busy buttons, the dialog,
+   the table, the toolbar, the metric strip, and the empty, error and info
+   states. Tokens live in globals.css; the rules here are written with :where()
+   where a page's own class must be able to win. */
+
+/* --- Status ------------------------------------------------------------- */
+.rp-status[data-tone="positive"] {
+  color: var(--rp-positive);
+  border-color: transparent;
+  background: var(--rp-positive-soft);
+}
+.rp-status[data-tone="warning"] {
+  color: var(--rp-warning);
+  border-color: transparent;
+  background: var(--rp-warning-soft);
+}
+.rp-status[data-tone="danger"] {
+  color: var(--rp-danger);
+  border-color: transparent;
+  background: var(--rp-danger-soft);
+}
+
+/* --- Icon button -------------------------------------------------------- */
+/* A 32px box inside a 44px hit area, so a row action never sets row height. */
+.rp-icon-button {
+  position: relative;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+}
+.rp-icon-button::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+/* --- Dialog ------------------------------------------------------------- */
+:where(.rp-dialog) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: min(88dvh, calc(100dvh - 4rem));
+  color: var(--rp-ink);
+  background: var(--rp-surface);
+  border: 1px solid var(--rp-line);
+  border-radius: 4px;
+  box-shadow: 0 14px 48px rgb(9 18 34 / .18);
+}
+:where(.rp-dialog-form) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+/* The header and the footer never scroll; only the body does. */
+:where(.rp-dialog-header) {
+  flex: 0 0 auto;
+  padding: 27px 28px 22px;
+}
+:where(.rp-dialog-header) h2 {
+  font-size: 23px;
+  font-weight: 540;
+  line-height: 1.2;
+  letter-spacing: -0.7px;
+}
+:where(.rp-dialog-eyebrow) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 5px;
+  color: var(--rp-muted);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+:where(.rp-dialog-body) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 0 28px 26px;
+  overflow-y: auto;
+}
+:where(.rp-dialog-description) {
+  max-width: 540px;
+  color: var(--rp-muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+:where(.rp-dialog-footer) {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 18px 28px;
+  border-top: 1px solid var(--rp-line);
+  background: var(--rp-paper);
+}
+:where(.rp-dialog-footer) > button {
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  :where(.rp-dialog-header) {
+    padding: 24px 20px 20px;
+  }
+  :where(.rp-dialog-body) {
+    padding: 0 20px 23px;
+  }
+  :where(.rp-dialog-footer) {
+    padding: 16px 20px;
+  }
+  :where(.rp-dialog-footer) > button {
+    flex-grow: 1;
+  }
+}
+
+/* --- Table -------------------------------------------------------------- */
+.rp-data-table-scroll {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.route-table tbody th[scope="row"] {
+  color: inherit;
+  font-size: 13px;
+  letter-spacing: normal;
+}
+/* A numeric column: right-aligned figures that line up. */
+.route-table .rp-table-numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.route-table tbody tr.rp-table-row-clickable {
+  cursor: pointer;
+}
+.rp-table-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+.rp-table-sort-icon {
+  color: var(--rp-accent);
+  font-size: 11px;
+}
+/* The edge the table can still scroll to. */
+.rp-table-shadow {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 18px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+.rp-table-shadow[data-visible="true"] {
+  opacity: 1;
+}
+.rp-table-shadow.is-left {
+  left: 0;
+  background: linear-gradient(to right, var(--rp-scroll-shadow), transparent);
+}
+.rp-table-shadow.is-right {
+  right: 0;
+  background: linear-gradient(to left, var(--rp-scroll-shadow), transparent);
+}
+.rp-data-table-footer {
+  padding: 12px 20px;
+  border-top: 1px solid var(--rp-line);
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+/* Below 720px a table is a card list: nothing scrolls sideways. */
+.rp-data-table-cards {
+  display: none;
+}
+@media (max-width: 719.98px) {
+  .rp-data-table > .rp-data-table-scroll {
+    display: none;
+  }
+  .rp-data-table-cards {
+    display: grid;
+    gap: 12px;
+    padding: 12px;
+  }
+  .rp-data-card {
+    display: grid;
+    gap: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--rp-line);
+    border-radius: 3px;
+    background: var(--rp-surface);
+  }
+  .rp-data-card-row {
+    display: grid;
+    grid-template-columns: minmax(0, 38%) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 12px;
+    font-size: 13px;
+  }
+  .rp-data-card-label {
+    color: var(--rp-muted);
+    font-size: 12px;
+  }
+  .rp-data-card-value {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* --- Pager -------------------------------------------------------------- */
+.rp-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--rp-line);
+  color: var(--rp-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.rp-pager-actions {
+  display: flex;
+  gap: 8px;
+}
+.rp-pager-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--rp-control-line);
+  border-radius: 3px;
+  background: var(--rp-surface);
+  color: var(--rp-ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.rp-pager-button[aria-disabled="true"] {
+  color: var(--rp-muted);
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* --- Toolbar, filters, search ------------------------------------------- */
+.rp-list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border: 1px solid var(--rp-line);
+  border-radius: 3px;
+  background: var(--rp-surface);
+}
+.rp-list-toolbar-filters {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.rp-list-toolbar-summary {
+  color: var(--rp-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.rp-filter-tabs {
+  display: flex;
+  gap: 18px;
+  border-bottom: 1px solid var(--rp-line);
+}
+.rp-filter-tabs > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 39px;
+  margin-bottom: -1px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--rp-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.rp-filter-tabs > button[aria-pressed="true"] {
+  border-bottom-color: var(--rp-accent);
+  color: var(--rp-ink);
+}
+.rp-filter-tabs > button > span {
+  color: var(--rp-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.rp-search-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--rp-control-line);
+  border-radius: 3px;
+  background: var(--rp-surface);
+  color: var(--rp-muted);
+}
+.rp-search-input:focus-within {
+  border-color: var(--rp-accent);
+  box-shadow: 0 0 0 2px var(--rp-accent);
+}
+.rp-search-input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--rp-ink);
+  font-size: 13px;
+}
+.rp-search-input input::-webkit-search-cancel-button {
+  display: none;
+}
+.rp-search-input > button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--rp-muted);
+  cursor: pointer;
+}
+
+/* --- Empty, error, info, truncated -------------------------------------- */
+.rp-empty {
+  border: 1px solid var(--rp-line);
+  border-radius: 3px;
+  background: var(--rp-surface);
+}
+/* Inside a table the card is the table's own surface. */
+.rp-data-table > .rp-empty {
+  border: 0;
+  border-radius: 0;
+}
+.rp-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border: 1px solid hsl(var(--heroui-danger) / 0.4);
+  border-radius: 3px;
+  background: hsl(var(--heroui-danger) / 0.06);
+  color: var(--rp-ink);
+  font-size: 13px;
+}
+.rp-error-banner > svg {
+  flex-shrink: 0;
+  color: hsl(var(--heroui-danger));
+}
+.rp-error-banner p {
+  flex: 1;
+  min-width: 0;
+}
+.rp-error-banner-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+.rp-info-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--rp-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rp-info-line svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+/* In the components layer, so a caller's max-width utility wins over the
+   default: the width a text is cut at belongs to the caller. */
+@layer components {
+  .rp-truncated {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
+}
+
+/* --- Forms -------------------------------------------------------------- */
+/* One legend per form says which fields are required; the marker on a field
+   is decorative, the field itself says it is required. */
+.rp-form-legend {
+  color: var(--rp-muted);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.rp-form-legend > span {
+  margin-right: 5px;
+  color: hsl(var(--heroui-danger));
+}
+.rp-form-errors {
+  color: hsl(var(--heroui-danger));
+  font-size: 13px;
+}
+
+/* --- Route-level error and not-found ------------------------------------ */
+.rp-route-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  max-width: 640px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 36px 28px 48px;
+}
+.rp-route-error-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  margin-bottom: 28px;
+}
+.rp-route-error h1 {
+  font-size: clamp(24px, 2.2vw, 30px);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+}
+.rp-route-error p {
+  color: var(--rp-muted);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.rp-route-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+/* --- Loading ------------------------------------------------------------ */
+.rp-content-skeleton {
+  display: grid;
+  gap: 14px;
+}
+.rp-content-skeleton-band {
+  height: 56px;
+}
+.rp-content-skeleton-list {
+  display: grid;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rp-table-shadow {
+    transition: none;
+  }
+}

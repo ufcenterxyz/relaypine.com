@@ -41,6 +41,7 @@ export const en = {
   copied: "Copied to clipboard",
   copyFailed: "Could not copy. Select and copy the text manually.",
   error: "Something went wrong",
+  errorBody: "The console could not show this page. Try again, or go back to your workspace.",
   loadError: "Unable to load your workspace",
   saved: "Changes saved",
   created: "Created successfully",
@@ -450,6 +451,17 @@ export const en = {
   modelImportAliasHelp: "Model IDs are limited to 64 bytes; names and upstream IDs to 120 bytes. Configure longer values manually with valid field lengths. Values are never shortened automatically.",
   modelImportBudgetBlocked: "This credential has a local cost budget. Usage-only models have no cost rates, so this credential cannot serve them. Choose another credential or explicitly review its budget in Upstreams.",
   modelImportConfigureBudget: "Review credential budget",
+  skipToContent: "Skip to content",
+  updated: "Updated",
+  justNow: "just now",
+  dismiss: "Dismiss",
+  clearSearch: "Clear search",
+  previous: "Previous",
+  next: "Next",
+  pagerRange: "{from}–{to} of {total}",
+  showingOf: "Showing {shown} of {total}",
+  requiredLegend: "Required",
+  formErrors: "Check the highlighted fields.",
 
 };
 export type Copy = typeof en;

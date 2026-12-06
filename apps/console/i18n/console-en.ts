@@ -36,6 +36,7 @@ export const consoleEn = {
   matchingRequests: "matching requests",
   usageScopeNote: "Showing the requests included in the current snapshot.",
   balanceLedger: "Balance accounting",
+  usageBalanceLabel: "USAGE & BALANCE",
   balanceLedgerBody:
     "Requests reserve an estimated amount, then settle against actual token usage. Every adjustment has a place in the ledger.",
   balanceTotal: "Total balance",
@@ -46,6 +47,7 @@ export const consoleEn = {
   personalWorkspace: "Developer workspace",
   account: "Account",
   consoleLabel: "Console",
+  adminBadge: "Admin",
   overviewEyebrow: "WORKSPACE OVERVIEW",
   recentActivity: "Recent API requests and usage.",
   setupEyebrow: "GET CONNECTED",

@@ -7,11 +7,6 @@ import {
   Button,
   Chip,
   Input,
-  Modal,
-  ModalBody,
-  ModalContent,
-  ModalFooter,
-  ModalHeader,
   Radio,
   RadioGroup,
   Select,
@@ -21,10 +16,11 @@ import {
 import { Check, LifeBuoy, RefreshCw } from "lucide-react";
 import { en as t } from "@/i18n/en";
 import { backupEn as b } from "@/i18n/backup-en";
-import { api, count, errorMessage, money } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
+import { count, money } from "@/lib/format";
 import { backupVendors, type BackupRoute } from "@/lib/backups";
 import type { BackupCheck, BackupVendor, Proxy } from "@/lib/types";
-import { ErrorBox } from "./shared";
+import { BusyButton, Dialog, ErrorBox } from "./shared";
 
 interface Values {
   vendor: BackupVendor;
@@ -217,36 +213,54 @@ export function BackupForm({
   const covered = enabledModels.filter((model) => model.available).length;
 
   return (
-    <Modal
+    <Dialog
       isOpen
       onClose={close}
-      isDismissable={phase === "idle"}
-      isKeyboardDismissDisabled={phase !== "idle"}
-      hideCloseButton={phase !== "idle"}
       size="lg"
-      scrollBehavior="inside"
-      classNames={{ base: "rp-management-modal max-h-[88dvh]" }}
+      title={backup ? b.edit : b.add}
+      eyebrow={
+        <>
+          <LifeBuoy size={14} />
+          {backup ? `${b.eyebrow} · ${backup.name}` : b.eyebrow}
+        </>
+      }
+      description={backup ? b.editIntro : b.addIntro}
+      className="rp-management-modal max-h-[88dvh]"
+      classNames={{
+        header: "rp-management-modal-header",
+        body: "rp-management-modal-body gap-4",
+        footer: "rp-management-modal-footer",
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void (backup || checked ? save() : check());
+      }}
+      footer={
+        <>
+          <Button variant="light" onPress={close}>
+            {t.cancel}
+          </Button>
+          {backup && (
+            <BusyButton
+              type="button"
+              variant="bordered"
+              color="default"
+              busy={phase === "check" || saving}
+              onPress={() => void check()}
+            >
+              {checked ? b.recheck : b.check}
+            </BusyButton>
+          )}
+          <BusyButton
+            type="submit"
+            color="primary"
+            busy={backup || checked ? saving : phase === "check"}
+          >
+            {backup ? t.save : checked ? b.add : b.check}
+          </BusyButton>
+        </>
+      }
     >
-      <ModalContent>
-        <form
-          noValidate
-          className="flex min-h-0 flex-col overflow-hidden"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void (backup || checked ? save() : check());
-          }}
-        >
-          <ModalHeader className="rp-management-modal-header flex-col gap-2">
-            <span className="rp-management-modal-eyebrow">
-              <LifeBuoy size={14} />
-              {backup ? `${b.eyebrow} · ${backup.name}` : b.eyebrow}
-            </span>
-            <h2>{backup ? b.edit : b.add}</h2>
-            <p className="text-sm font-normal leading-6 text-default-500">
-              {backup ? b.editIntro : b.addIntro}
-            </p>
-          </ModalHeader>
-          <ModalBody className="rp-management-modal-body gap-4 overflow-y-auto">
             {error && (
               <div ref={errorElement}>
                 <ErrorBox message={error} />
@@ -305,17 +319,17 @@ export function BackupForm({
                   >
                     {b.keyAccepted}
                   </Chip>
-                  <Button
+                  <BusyButton
                     type="button"
                     variant="light"
                     size="sm"
+                    color="default"
                     onPress={() => void check()}
-                    isLoading={phase === "check"}
-                    isDisabled={saving}
-                    startContent={phase === "check" ? undefined : <RefreshCw size={14} />}
+                    busy={phase === "check" || saving}
+                    startContent={<RefreshCw size={14} />}
                   >
                     {b.recheck}
-                  </Button>
+                  </BusyButton>
                 </div>
                 {(result.key_label || accountBalance !== undefined || result.balance.key_limit_remaining_micros !== undefined) && (
                   <dl className="grid grid-cols-2 gap-3 text-xs">
@@ -447,17 +461,17 @@ export function BackupForm({
                   {!backup && !checked && (
                     <div className="border-t border-default-200 pt-4">
                       <p className="text-xs leading-5 text-default-500">{b.saveUncheckedHelp}</p>
-                      <Button
+                      <BusyButton
                         type="button"
                         variant="bordered"
                         size="sm"
+                        color="default"
                         className="mt-3"
-                        isLoading={saving}
-                        isDisabled={phase === "check"}
+                        busy={saving || phase === "check"}
                         onPress={() => void save()}
                       >
                         {b.saveUnchecked}
-                      </Button>
+                      </BusyButton>
                     </div>
                   )}
                 </div>
@@ -468,33 +482,6 @@ export function BackupForm({
                 {t.stillWorking}
               </p>
             )}
-          </ModalBody>
-          <ModalFooter className="rp-management-modal-footer shrink-0">
-            <Button variant="light" isDisabled={phase !== "idle"} onPress={close}>
-              {t.cancel}
-            </Button>
-            {backup && (
-              <Button
-                type="button"
-                variant="bordered"
-                isLoading={phase === "check"}
-                isDisabled={saving}
-                onPress={() => void check()}
-              >
-                {checked ? b.recheck : b.check}
-              </Button>
-            )}
-            <Button
-              type="submit"
-              color="primary"
-              isLoading={backup || checked ? saving : phase === "check"}
-              isDisabled={backup ? phase === "check" : saving}
-            >
-              {backup ? t.save : checked ? b.add : b.check}
-            </Button>
-          </ModalFooter>
-        </form>
-      </ModalContent>
-    </Modal>
+    </Dialog>
   );
 }
