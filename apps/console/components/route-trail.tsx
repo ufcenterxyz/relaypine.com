@@ -1,5 +1,6 @@
 "use client";
 import { backupEn as b } from "@/i18n/backup-en";
+import { statusEn as s } from "@/i18n/status-en";
 import { usageEn as u } from "@/i18n/areas/usage-en";
 import { backupVendors, servedByBackup } from "@/lib/backups";
 import type { StatusValue } from "@/lib/status";
@@ -36,9 +37,12 @@ function attemptStatus(status: string): StatusValue {
       return { tone: "warning", label: u.attemptUsagePending };
     case "usage_recorded":
       return { tone: "positive", label: u.attemptUsageRecorded };
+    case "usage_unavailable":
+      return { tone: "warning", label: s.usageUnavailable };
     default:
-      // A state the console does not know is shown as it came, never hidden.
-      return { tone: "neutral", label: status };
+      // A state the console does not know is never printed as it came: the
+      // chip says so, and the value itself stays in the tooltip.
+      return { tone: "neutral", label: u.attemptUnknown };
   }
 }
 
@@ -74,7 +78,11 @@ export function RouteTrail({ request }: { request: RequestLog }) {
             </span>
             <span className="rp-request-trail-state">
               {attempt.error_code && <code>{attempt.error_code}</code>}
-              <Status {...attemptStatus(attempt.status)} />
+              {/* The gateway's own value stays in the tooltip, as it does for
+                  a request's status. */}
+              <span className="rp-request-trail-status" title={attempt.status}>
+                <Status {...attemptStatus(attempt.status)} />
+              </span>
             </span>
           </li>
         ))}

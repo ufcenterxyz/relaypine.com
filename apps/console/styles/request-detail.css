@@ -45,6 +45,9 @@
 .rp-request-tab-list [data-slot="tab"] { flex: none; width: auto; height: 44px; min-width: 0; padding: 0; font-size: 12px; }
 .rp-request-tab-list [data-slot="cursor"] { width: 100%; height: 2px; bottom: -1px; box-shadow: none; }
 .rp-request-panel { padding: 24px 0 0; }
+/* The end of the body, which says whether there is more below the fold. It
+   takes no room of its own. */
+.rp-request-end { display: block; flex: 0 0 auto; height: 1px; }
 /* The body continues below the fold. The fade rides at the bottom of the
    body while there is more to scroll to, and goes when the end is in view. */
 .rp-request-fade {
@@ -139,6 +142,7 @@
 .rp-request-trail-route { display: flex; align-items: baseline; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
 .rp-request-trail-index { color: var(--rp-muted); font-variant-numeric: tabular-nums; }
 .rp-request-trail-state { display: flex; align-items: center; gap: 10px; }
+.rp-request-trail-status { display: inline-flex; }
 .rp-request-trail-state code {
   font-family: var(--font-geist-mono), monospace;
   font-size: 11px;

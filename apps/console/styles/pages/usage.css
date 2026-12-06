@@ -99,9 +99,18 @@
   color: var(--rp-ink);
   font-size: 12px;
   white-space: nowrap;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
-.rp-usage-chip > span { color: var(--rp-muted); }
+.rp-usage-chip-label { flex: none; color: var(--rp-muted); }
+/* A value longer than the chip is cut with an ellipsis, so that the cut
+   reads as a cut; its tooltip has all of it. */
+.rp-usage-chip-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .rp-usage-chip > svg { flex-shrink: 0; color: var(--rp-muted); }
 .rp-usage-chip-clear {
   min-height: 28px;
@@ -229,6 +238,10 @@
   .rp-usage-toolbar .rp-list-toolbar-filters > button { min-height: 44px; }
   .rp-usage-toolbar .rp-filter-tabs > button { white-space: nowrap; }
   .rp-usage-search { flex-basis: 100%; max-width: none; min-height: 44px; }
+  /* The box is 44px tall, so its input and its clear button are too: the
+     whole box is the target, not only the line of text inside it. */
+  .rp-usage-search input { min-height: 44px; }
+  .rp-usage-search > button { width: 44px; height: 44px; }
   /* Two selects share a row; one takes it all. */
   .rp-usage-select { flex: 1 1 140px; width: auto; }
   .rp-usage-select-trigger { height: 44px; min-height: 44px; }

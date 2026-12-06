@@ -224,21 +224,26 @@ function DetailDialog({
   }, [request]);
   const [requestView, setRequestView] = useState<View>("formatted");
   const [responseView, setResponseView] = useState<View>("formatted");
-  // The body continues below the fold: a fade says so, and goes when the
-  // end of the body comes into view.
+  // The body continues below the fold: a fade says so, and goes when the end
+  // of the body comes into view. The observed element is the sentinel at the
+  // very end of the body, never the fade: the fade is sticky, so it is always
+  // inside the scroller and would always report that the end is in view.
   const fade = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLSpanElement>(null);
   const [more, setMore] = useState(false);
   useEffect(() => {
-    const end = fade.current;
-    const scroller = end?.closest<HTMLElement>(".rp-dialog-body");
-    if (!end || !scroller || typeof IntersectionObserver === "undefined") return;
+    const sentinel = end.current;
+    const scroller = sentinel?.closest<HTMLElement>(".rp-dialog-body");
+    if (!sentinel || !scroller || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       ([entry]) => setMore(!entry.isIntersecting),
       { root: scroller },
     );
-    observer.observe(end);
+    observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [request?.id]);
+    // The height of the body follows the tab, the view of each body and what
+    // the detail request returned, so the sentinel is armed again for each.
+  }, [request?.id, tab, requestView, responseView, result]);
   const bodies = (render: (payload: RequestPayload) => ReactNode) => {
     if (!result)
       return slow ? (
@@ -345,6 +350,7 @@ function DetailDialog({
           <Skeleton className="h-32 rounded-[3px]" />
         </div>
       )}
+      <span ref={end} className="rp-request-end" aria-hidden="true" />
       <div
         ref={fade}
         className="rp-request-fade"
@@ -698,7 +704,7 @@ function RequestPanel({
       {!sent.body ? (
         <p className="rp-request-note">{d.noRequestBody}</p>
       ) : view === "raw" ? (
-        <RawBody body={sent.body} label={d.request} />
+        <RawBody body={sent.body} />
       ) : (
         <>
           {headers.length > 0 && (
@@ -803,7 +809,7 @@ function ResponsePanel({
             {!got.body ? (
               <p className="rp-request-note">{d.noResponseBody}</p>
             ) : view === "raw" ? (
-              <RawBody body={got.body} label={d.response} />
+              <RawBody body={got.body} />
             ) : output ? (
               <OutputView output={output} />
             ) : (
@@ -863,7 +869,7 @@ function UpstreamSection({ reply }: { reply: CapturedResponse }) {
       />
       <RecordedNote body={reply} />
       {reply.body ? (
-        <RawBody body={reply.body} label={d.upstream} />
+        <RawBody body={reply.body} />
       ) : (
         <p className="rp-request-note">{d.noResponseBody}</p>
       )}
@@ -1047,23 +1053,19 @@ function Highlighted({ text }: { text: string }) {
   return <>{nodes}</>;
 }
 
-function RawBody({ body, label }: { body: string; label: string }) {
+function RawBody({ body }: { body: string }) {
   const [open, setOpen] = useState(false);
   const pretty = useMemo(() => displayJSON(body), [body]);
   const text = pretty?.text ?? body;
   const shown = text.length > displayLimit ? text.slice(0, displayLimit) : text;
   // A long body is capped at a height of its own, so that it never takes the
-  // whole dialog; "Show all" lifts the cap and the dialog body scrolls.
+  // whole dialog; "Show all" lifts the cap and the dialog body scrolls. The
+  // body never scrolls by itself, so it is not a tab stop of its own: the
+  // dialog body is the scroller and is already reachable.
   const capped = text.length > rawPreview && !open;
   return (
     <div className="rp-request-group">
-      <pre
-        className="rp-request-raw"
-        data-capped={capped || undefined}
-        tabIndex={capped ? undefined : 0}
-        role="region"
-        aria-label={label}
-      >
+      <pre className="rp-request-raw" data-capped={capped || undefined}>
         <code>{shown.length <= highlightLimit ? <Highlighted text={shown} /> : shown}</code>
       </pre>
       {text.length > rawPreview && (

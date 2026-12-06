@@ -55,6 +55,8 @@ export function Usage() {
   const search = useSearchParams();
   const requestId = search.get("request") ?? "";
   const [openById, setOpenById] = useState(false);
+  // What was last typed into Open by ID, so that a mistyped ID can be fixed.
+  const [typedId, setTypedId] = useState("");
   const openByIdButton = useRef<HTMLButtonElement>(null);
   const openedFromDialog = useRef(false);
   const chipButtons = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -132,7 +134,9 @@ export function Usage() {
     chips.push({ key: "status", label: u.chipStatus, value: statusLabels[status] });
   if (key) chips.push({ key: "key", label: u.chipKey, value: keyName(key) });
   if (model) chips.push({ key: "model", label: u.chipModel, value: model });
-  if (isOperator && workspace)
+  // The chip is the only control that removes a workspace filter, so it
+  // exists whenever the filter does, on either surface.
+  if (workspace)
     chips.push({
       key: "workspace",
       label: u.chipWorkspace,
@@ -161,6 +165,7 @@ export function Usage() {
   const loaded = count(state.requests.length);
   const hasRequests = state.requests.length > 0;
   const searchLabel = isOperator ? u.searchAdmin : u.search;
+  const opened = state.requests.find((row) => row.id === requestId);
   // Opening a request is a history entry, so Back closes the dialog; closing
   // it replaces that entry.
   const openRequest = (id: string) => {
@@ -178,6 +183,9 @@ export function Usage() {
       "",
       query ? `${window.location.pathname}?${query}` : window.location.pathname,
     );
+    // A request that opened needs no correction, so the field of Open by ID
+    // starts empty the next time; one that did not keeps what was typed.
+    if (opened) setTypedId("");
     if (openedFromDialog.current) {
       openedFromDialog.current = false;
       // A request opened from the Open by ID dialog has no trigger of its own
@@ -198,7 +206,6 @@ export function Usage() {
   useEffect(() => {
     if (!requestId) openedFromDialog.current = false;
   }, [requestId]);
-  const opened = state.requests.find((row) => row.id === requestId);
   return (
     <ListPage>
       <PageHeader title={t.usage} description={t.usageDescription} />
@@ -255,25 +262,27 @@ export function Usage() {
           >
             {u.openById}
           </Button>
+          {/* A search that came from the URL keeps its box, so that its chip
+              always has the control it removes behind it. */}
+          {(hasRequests || q) && (
+            <SearchInput
+              value={q}
+              onChange={(value) => setFilters({ q: value })}
+              label={searchLabel}
+              placeholder={searchLabel}
+              className="rp-usage-search"
+            />
+          )}
+          {/* What the filters match, announced as it changes. The footer line
+              under the rows says what the total is. */}
           {hasRequests && (
-            <>
-              <SearchInput
-                value={q}
-                onChange={(value) => setFilters({ q: value })}
-                label={searchLabel}
-                placeholder={searchLabel}
-                className="rp-usage-search"
-              />
-              {/* What the filters match, announced as it changes. The footer
-                  line under the rows says what the total is. */}
-              <span className="rp-list-toolbar-summary rp-usage-summary" role="status">
-                {t.showingOf
-                  .replace("{shown}", count(rows.length))
-                  .replace("{total}", loaded)}
-                {status !== "all" &&
-                  `, ${u.filteredBy.replace("{filter}", statusLabels[status])}`}
-              </span>
-            </>
+            <span className="rp-list-toolbar-summary rp-usage-summary" role="status">
+              {t.showingOf
+                .replace("{shown}", count(rows.length))
+                .replace("{total}", loaded)}
+              {status !== "all" &&
+                `, ${u.filteredBy.replace("{filter}", statusLabels[status])}`}
+            </span>
           )}
         </ListToolbar>
         {chips.length > 0 && (
@@ -286,6 +295,8 @@ export function Usage() {
                 }}
                 type="button"
                 className="rp-usage-chip"
+                // A long value is cut; its tooltip has all of it.
+                title={`${chip.label}: ${chip.value}`}
                 aria-label={u.removeFilter.replace(
                   "{label}",
                   `${chip.label}: ${chip.value}`,
@@ -295,8 +306,8 @@ export function Usage() {
                   focusAfterRemoval([chip.key]);
                 }}
               >
-                <span>{chip.label}:</span>
-                {chip.value}
+                <span className="rp-usage-chip-label">{chip.label}:</span>
+                <span className="rp-usage-chip-value">{chip.value}</span>
                 <X size={12} strokeWidth={2} aria-hidden="true" />
               </button>
             ))}
@@ -323,7 +334,9 @@ export function Usage() {
           </span>
         }
         empty={
-          otherFilters || q ? (
+          // Nothing was loaded, so there is nothing to search: the workspace
+          // is empty whatever the URL asks for.
+          hasRequests && (otherFilters || q) ? (
             <Empty
               title={u.noMatchTitle}
               body={(q
@@ -386,11 +399,21 @@ export function Usage() {
               label: u.requestIdLabel,
               placeholder: u.requestIdPlaceholder,
               required: true,
+              // A value that cannot be a request ID keeps the dialog open
+              // with what was typed, instead of opening a request that is
+              // certain not to exist.
+              validate: (value) =>
+                /^req_[0-9a-zA-Z]+$/.test(requestID(String(value)))
+                  ? undefined
+                  : u.requestIdInvalid,
             },
           ]}
-          initial={{ id: "" }}
+          initial={{ id: typedId }}
           submitLabel={u.openRequest}
           onSubmit={async (values) => {
+            // What was typed stays in the field, so that an ID that turns out
+            // not to exist can be corrected instead of typed again.
+            setTypedId(String(values.id));
             openedFromDialog.current = true;
             openRequest(requestID(String(values.id)));
           }}

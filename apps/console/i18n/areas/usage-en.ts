@@ -14,6 +14,8 @@ export const usageEn = {
     "Paste a request ID, or a link to a request. Requests older than this snapshot open here too.",
   requestIdLabel: "Request ID",
   requestIdPlaceholder: "req_…",
+  requestIdInvalid:
+    "Enter a request ID that starts with req_, or paste a link to a request.",
   openRequest: "Open request",
   // Filter chips.
   activeFilters: "Active filters",
@@ -58,5 +60,6 @@ export const usageEn = {
   attemptServed: "Served",
   attemptUsagePending: "Usage pending",
   attemptUsageRecorded: "Usage recorded",
+  attemptUnknown: "Unknown",
 } as const;
 export type usageCopy = typeof usageEn;
