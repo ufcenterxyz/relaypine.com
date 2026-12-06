@@ -40,7 +40,7 @@
 }
 /* Two lines make a 56px row: the shared cell padding is sized for one. */
 .route-table .rp-customers-cell {
-  padding-block: 8px;
+  padding-block: 8.5px;
 }
 /* The row action can never leave the table: it sticks to the right edge. The
    line beside it appears only while the table can still scroll that way. */
@@ -77,14 +77,17 @@
     height: 44px;
   }
 }
-/* The request count of a workspace links to that workspace's requests. */
-.rp-customers-requests {
-  color: var(--rp-accent);
-  font-variant-numeric: tabular-nums;
-  text-decoration: none;
-}
-.rp-customers-requests:hover {
-  text-decoration: underline;
+/* The filter tabs and the pager are 39px and 32px tall in the shared layer; a
+   touch screen needs 44px. Scoped to this page's toolbar and table until the
+   shared layer sets it. (Shared change request: the same minimum on
+   .rp-filter-tabs > button and .rp-pager-button for every list page.) */
+@media (pointer: coarse) {
+  .rp-list-toolbar-filters:has(.rp-customers-search) .rp-filter-tabs > button {
+    min-height: 44px;
+  }
+  .rp-data-table:has(.rp-customers-identity) .rp-pager-button {
+    min-height: 44px;
+  }
 }
 
 /* --- Phone cards -------------------------------------------------------- */

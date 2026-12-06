@@ -1,8 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, addToast } from "@heroui/react";
-import { Wallet } from "lucide-react";
-import Link from "next/link";
+import { Check, Copy, Wallet } from "lucide-react";
 import { en as t } from "@/i18n/en";
 import { customersEn as p } from "@/i18n/areas/customers-en";
 import { api, dollars, errorMessage } from "@/lib/api";
@@ -12,7 +11,6 @@ import type { RequestLog, Tenant } from "@/lib/types";
 import { useConsole } from "../console-provider";
 import {
   BusyButton,
-  CopyButton,
   DataTable,
   DateText,
   Dialog,
@@ -30,9 +28,10 @@ import {
   type Column,
 } from "../shared";
 
-// The filter that lives in the address bar: the admin Overview links to
-// /app/customers?filter=inactive for the workspaces with no request in the
-// loaded history.
+// The filter that lives in the address bar. Its values name what they filter.
+// Nothing links here, and the admin Overview's row for "no balance in the
+// loaded history" cannot use it: a balance is not in the snapshot (plan
+// section 8, item 2).
 const urlDefaults = { filter: "all" };
 // The snapshot returns at most this many workspaces.
 const workspaceCap = 500;
@@ -93,7 +92,7 @@ function parseAmount(raw: string): number | null {
 }
 
 export function Customers() {
-  const { state } = useConsole();
+  const { state, refresh, refreshing } = useConsole();
   const [url, setUrl] = useUrlState(urlDefaults);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>();
@@ -105,25 +104,35 @@ export function Customers() {
   const customers = useMemo(() => state.customers ?? [], [state.customers]);
   const activity = useMemo(() => activityOf(state.requests), [state.requests]);
   const filter =
-    url.filter === "active" || url.filter === "inactive" ? url.filter : "all";
+    url.filter === "with-requests" || url.filter === "no-requests"
+      ? url.filter
+      : "all";
   const query = search.trim().toLowerCase();
-  const rows = useMemo(
+  // The search comes first, so a tab's count is the number of rows that tab
+  // would show: a count never promises rows a search has already removed.
+  const searched = useMemo(
     () =>
-      customers.filter((customer) => {
-        const hasRequests = activity.has(customer.id);
-        if (filter === "active" && !hasRequests) return false;
-        if (filter === "inactive" && hasRequests) return false;
-        return (
+      customers.filter(
+        (customer) =>
           !query ||
           `${customer.name} ${customer.email || ""} ${customer.id}`
             .toLowerCase()
-            .includes(query)
-        );
+            .includes(query),
+      ),
+    [customers, query],
+  );
+  const rows = useMemo(
+    () =>
+      searched.filter((customer) => {
+        const hasRequests = activity.has(customer.id);
+        if (filter === "with-requests" && !hasRequests) return false;
+        if (filter === "no-requests" && hasRequests) return false;
+        return true;
       }),
-    [customers, activity, filter, query],
+    [searched, activity, filter],
   );
   const sorted = useMemo(() => sortRows(rows, sort, activity), [rows, sort, activity]);
-  const inactive = customers.filter((customer) => !activity.has(customer.id)).length;
+  const withRequests = searched.filter((customer) => activity.has(customer.id)).length;
   const atCap = customers.length >= workspaceCap;
   const filtered = !!query || filter !== "all";
 
@@ -142,30 +151,30 @@ export function Customers() {
         : { key, direction: key === "name" ? "asc" : "desc" },
     );
 
-  // The shared column label is a string; a header that says what its figures
-  // are made of needs a node. (Shared change request: Column.label: ReactNode.)
-  const activityHeader = (text: string) =>
-    (<span title={p.activityTip}>{text}</span>) as unknown as string;
+  // The three activity columns say what their figures are made of in the
+  // footer line, which every reader reaches. A tooltip on the header would be
+  // pointer-only while the header is a sort button. (Shared change request:
+  // Column.hint, so the shared InfoTip can sit beside a sortable label.)
   const columns: Column[] = [
     { key: "name", label: t.name, sortKey: "name", className: "rp-customers-cell" },
     { key: "status", label: t.status, className: "rp-customers-cell" },
     {
       key: "requests",
-      label: activityHeader(t.requests),
+      label: t.requests,
       align: "right",
       sortKey: "requests",
       className: "rp-customers-cell",
     },
     {
       key: "spend",
-      label: activityHeader(p.spend),
+      label: p.spend,
       align: "right",
       sortKey: "spend",
       className: "rp-customers-cell",
     },
     {
       key: "last",
-      label: activityHeader(p.lastActivity),
+      label: p.lastActivity,
       sortKey: "last",
       className: "rp-customers-cell",
     },
@@ -190,26 +199,13 @@ export function Customers() {
     </Button>
   );
 
-  // The request count of a workspace is the link to that workspace's requests
-  // in Usage, the one link between the two pages. A workspace with no request
-  // in the loaded history has nothing to show there, so its zero stays text.
-  const requestsLink = (customer: Tenant) => {
-    const requests = activity.get(customer.id)?.requests ?? 0;
-    if (!requests) return <span key="requests">{count(requests)}</span>;
-    return (
-      <Link
-        key="requests"
-        href={`/app/usage?workspace=${customer.id}`}
-        className="rp-customers-requests"
-      >
-        {count(requests)}
-        <span className="sr-only">
-          {" "}
-          {requests === 1 ? p.requestFor : p.requestsFor} {customer.name}
-        </span>
-      </Link>
-    );
-  };
+  // The request count stays text. Usage cannot filter by workspace yet, so a
+  // link to /app/usage?workspace=<id> would promise a view that does not
+  // exist. (Shared change request: land Usage's workspace filter, plan section
+  // 5.6, then restore the link from plan section 6.1.)
+  const requestsCell = (customer: Tenant) => (
+    <span key="requests">{count(activity.get(customer.id)?.requests ?? 0)}</span>
+  );
 
   const cells = (customer: Tenant) => {
     const entry = activity.get(customer.id);
@@ -223,7 +219,7 @@ export function Customers() {
         />
       </div>,
       <Status key="status" {...tenantStatus(customer.status)} />,
-      requestsLink(customer),
+      requestsCell(customer),
       // The exact amount matters only when cents were rounded away.
       <span key="spend" title={spend % 10000 ? moneyExact(spend) : undefined}>
         {money(spend)}
@@ -255,9 +251,13 @@ export function Customers() {
           value={filter}
           onChange={(key) => setUrl({ filter: key })}
           options={[
-            { key: "all", label: t.all, count: customers.length },
-            { key: "active", label: p.withRequests, count: customers.length - inactive },
-            { key: "inactive", label: p.withoutRequests, count: inactive },
+            { key: "all", label: t.all, count: searched.length },
+            { key: "with-requests", label: p.withRequests, count: withRequests },
+            {
+              key: "no-requests",
+              label: p.withoutRequests,
+              count: searched.length - withRequests,
+            },
           ]}
         />
         <SearchInput
@@ -296,7 +296,7 @@ export function Customers() {
               <dl className="rp-customers-card-figures">
                 <div>
                   <dt>{t.requests}</dt>
-                  <dd>{requestsLink(customer)}</dd>
+                  <dd>{count(entry?.requests ?? 0)}</dd>
                 </div>
                 <div>
                   <dt>{p.spend}</dt>
@@ -320,14 +320,26 @@ export function Customers() {
                   : filter !== "all" && !query
                     ? p.noFilterMatch
                     : p.noFilteredMatch
-                : t.noCustomersBody
+                : p.noCustomersBody
             }
             action={
               filtered ? (
                 <Button color="primary" onPress={clearFilters}>
                   {p.clearFilters}
                 </Button>
-              ) : undefined
+              ) : (
+                // Nothing in the console creates a workspace, so the one
+                // action re-reads the snapshot.
+                <BusyButton
+                  color="primary"
+                  busy={refreshing}
+                  onPress={() => {
+                    void refresh();
+                  }}
+                >
+                  {t.refresh}
+                </BusyButton>
+              )
             }
           />
         }
@@ -344,6 +356,39 @@ export function Customers() {
         />
       )}
     </ListPage>
+  );
+}
+
+// The shared CopyButton wraps its button in a Tooltip, and an open tooltip
+// takes Escape for itself before the dialog can see it: Escape could not close
+// the credit dialog while focus was on this control. This one has no tooltip.
+// (Shared change request: Dialog closes on Escape from any control inside it.)
+function CopyId({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      aria-label={t.copy}
+      isIconOnly
+      variant="light"
+      size="sm"
+      className="min-h-11 min-w-11"
+      onPress={async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1800);
+          addToast({ title: t.copied, color: "success" });
+        } catch {
+          addToast({ title: t.copyFailed, color: "danger" });
+        }
+      }}
+    >
+      {copied ? (
+        <Check size={16} aria-hidden="true" />
+      ) : (
+        <Copy size={16} aria-hidden="true" />
+      )}
+    </Button>
   );
 }
 
@@ -460,7 +505,7 @@ function CreditDialog({
           )}
           <div className="rp-customers-dialog-id">
             <code>{customer.id}</code>
-            <CopyButton value={customer.id} />
+            <CopyId value={customer.id} />
           </div>
         </div>
       }

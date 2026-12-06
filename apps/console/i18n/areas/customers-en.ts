@@ -11,18 +11,14 @@ export const customersEn = {
   // Table.
   spend: "Spend",
   lastActivity: "Last activity",
-  // The accessible name of a row's request count, which links to that
-  // workspace's requests in Usage.
-  requestFor: "request in the loaded history for",
-  requestsFor: "requests in the loaded history for",
-  activityTip:
-    "Computed from the 100 most recent requests in this snapshot.",
   activityScope:
     "Requests, Spend and Last activity are computed from the 100 most recent requests of every workspace in this snapshot.",
   noFilteredMatch: "No workspace matches the current search or filter.",
   noFilterMatch: "No workspace is in this filter.",
   noResultsLoaded:
     "No match in the 500 workspaces loaded in this snapshot.",
+  noCustomersBody:
+    "A workspace is created the first time a customer signs in, and appears here.",
   // Credit dialog.
   creditEyebrow: "Workspace",
   amountHelp: "From $0.01 to $1,000.00, with at most two decimals.",
