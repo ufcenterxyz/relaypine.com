@@ -1,9 +1,11 @@
 "use client";
-import { Chip } from "@heroui/react";
 import { backupEn as b } from "@/i18n/backup-en";
+import { usageEn as u } from "@/i18n/areas/usage-en";
 import { backupVendors, servedByBackup } from "@/lib/backups";
+import type { StatusValue } from "@/lib/status";
 import type { RequestLog } from "@/lib/types";
 import { useConsole } from "./console-provider";
+import { Status } from "./shared";
 
 // One line under a request in the administrator's table: the backup that
 // served it, or how many routes were tried. Customers never see routing.
@@ -14,12 +16,30 @@ export function RouteHint({ request }: { request: RequestLog }) {
   const tried = request.attempts?.length ?? 1;
   if (!backup && tried < 2) return null;
   return (
-    <p className="mt-1 text-xs text-default-500">
+    <span className="rp-usage-hint">
       {backup
         ? `${b.requestBackup} · ${backup.name}`
         : b.requestAttempts.replace("{count}", String(tried))}
-    </p>
+    </span>
   );
+}
+
+// The state of one upstream attempt, in the console's status vocabulary.
+function attemptStatus(status: string): StatusValue {
+  switch (status) {
+    case "failed_over":
+      return { tone: "neutral", label: b.attemptRerouted };
+    case "settled":
+      return { tone: "positive", label: u.attemptServed };
+    case "pending_usage":
+    case "usage_pending":
+      return { tone: "warning", label: u.attemptUsagePending };
+    case "usage_recorded":
+      return { tone: "positive", label: u.attemptUsageRecorded };
+    default:
+      // A state the console does not know is shown as it came, never hidden.
+      return { tone: "neutral", label: status };
+  }
 }
 
 // Every route tried for a rerouted request, oldest first.
@@ -29,36 +49,37 @@ export function RouteTrail({ request }: { request: RequestLog }) {
     return null;
   const label = (credentialID: string) => {
     const credential = state.credentials?.find((item) => item.id === credentialID);
-    const endpoint = state.endpoints?.find((item) => item.id === credential?.endpoint_id);
+    if (!credential)
+      return (
+        <span title={credentialID}>
+          {u.credentialRemoved} ({credentialID.slice(0, 13)}…)
+        </span>
+      );
+    const endpoint = state.endpoints?.find((item) => item.id === credential.endpoint_id);
     const vendor = backupVendors.find((item) => item.id === endpoint?.vendor);
     if (vendor) return `${b.requestBackup} · ${vendor.name}`;
-    return credential?.name || credentialID;
+    return endpoint ? `${credential.name} · ${endpoint.name}` : credential.name;
   };
   return (
-    <section className="mt-6">
+    <section className="rp-request-trail">
       <h3 className="rp-request-label">{b.routesTried}</h3>
-      <ol className="mt-2">
+      <ol>
         {request.attempts!.map((attempt, index) => (
-          <li
-            key={`${attempt.credential_id}-${index}`}
-            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-default-100 py-2.5 text-xs last:border-b-0"
-          >
-            <span>
-              <span className="mr-2 tabular-nums text-default-400">{index + 1}</span>
+          <li key={`${attempt.credential_id}-${index}`}>
+            <span className="rp-request-trail-route">
+              <span className="rp-request-trail-index" aria-hidden="true">
+                {index + 1}
+              </span>
               {label(attempt.credential_id)}
             </span>
-            <span className="flex items-center gap-2">
-              {attempt.error_code && (
-                <code className="text-default-500">{attempt.error_code}</code>
-              )}
-              <Chip radius="sm" size="sm" variant="flat">
-                {attempt.status === "failed_over" ? b.attemptRerouted : attempt.status}
-              </Chip>
+            <span className="rp-request-trail-state">
+              {attempt.error_code && <code>{attempt.error_code}</code>}
+              <Status {...attemptStatus(attempt.status)} />
             </span>
           </li>
         ))}
       </ol>
-      <p className="mt-2 text-xs leading-5 text-default-500">{b.routeHelp}</p>
+      <p className="rp-request-note">{b.routeHelp}</p>
     </section>
   );
 }

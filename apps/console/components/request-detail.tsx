@@ -1,20 +1,22 @@
 "use client";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Button,
   Chip,
   Skeleton,
   Tab,
   Tabs,
+  addToast,
 } from "@heroui/react";
-import { Activity, ImageOff, RefreshCw } from "lucide-react";
+import { Activity, Check, ImageOff, Link2, RefreshCw } from "lucide-react";
 import { en as t } from "@/i18n/en";
-import { consoleEn as c } from "@/i18n/console-en";
 import { requestDetailEn as d } from "@/i18n/request-detail-en";
-import { api, errorMessage } from "@/lib/api";
-import { count, dateShort, dateTime, moneyExact } from "@/lib/format";
-import { requestStatus } from "@/lib/status";
+import { usageEn as u } from "@/i18n/areas/usage-en";
+import { api, ApiError, errorMessage } from "@/lib/api";
+import { count, dateTime, moneyExact } from "@/lib/format";
+import { isErrorRequest, requestStatus } from "@/lib/status";
 import {
   displayJSON,
   displayValue,
@@ -82,18 +84,67 @@ function apiFormat(request: RequestLog, payload?: RequestPayload) {
 }
 
 // The status of a request, in the console's one status vocabulary: no raw
-// gateway value reaches the screen.
+// gateway value reaches the screen, and the value itself stays in the tooltip.
 export function RequestStatus({ request }: { request: RequestLog }) {
-  return <Status {...requestStatus(request)} />;
+  return (
+    <span className="rp-request-status" title={request.status}>
+      <Status {...requestStatus(request)} />
+    </span>
+  );
 }
 
 type View = "formatted" | "raw";
 // Rendering very large bodies stalls the dialog; the copy button keeps all of it.
 const displayLimit = 300_000;
 const highlightLimit = 200_000;
-const textPreview = 1800;
+const textPreview = 400;
+// A raw body longer than this is shown capped until it is asked for in full.
+const rawPreview = 600;
 const roleName = (role: string) => d.roles[role] ?? role;
-const timestamp = (value: string) => dateTime(value);
+
+interface Loaded {
+  detail?: RequestDetail;
+  error?: string;
+  notFound?: boolean;
+}
+
+// The request, its recorded bodies, and why there are none. `slow` waits for
+// a moment before the skeleton shows, so a fast reply never flashes it.
+function useRequestDetail(id: string) {
+  const [result, setResult] = useState<Loaded>();
+  const [attempt, setAttempt] = useState(0);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => setSlow(true), 200);
+    api<RequestDetail>(
+      `/api/requests/${encodeURIComponent(id)}`,
+      undefined,
+      "GET",
+      controller.signal,
+    )
+      .then((detail) => setResult({ detail }))
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setResult({
+          error: errorMessage(error),
+          notFound: error instanceof ApiError && error.status === 404,
+        });
+      });
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [id, attempt]);
+  return {
+    result,
+    slow,
+    reload: () => {
+      setResult(undefined);
+      setAttempt((n) => n + 1);
+    },
+  };
+}
 
 export function RequestDetailModal({
   request,
@@ -102,40 +153,92 @@ export function RequestDetailModal({
   request: RequestLog;
   onClose: () => void;
 }) {
+  const loaded = useRequestDetail(request.id);
+  return (
+    <DetailDialog
+      id={request.id}
+      request={loaded.result?.detail?.request ?? request}
+      {...loaded}
+      onClose={onClose}
+    />
+  );
+}
+
+// A request opened by its ID alone: a link from another page, or one older
+// than the requests the snapshot carries.
+export function RequestByIdModal({
+  id,
+  onClose,
+}: {
+  id: string;
+  onClose: () => void;
+}) {
+  const loaded = useRequestDetail(id);
+  return (
+    <DetailDialog
+      id={id}
+      request={loaded.result?.detail?.request}
+      {...loaded}
+      onClose={onClose}
+    />
+  );
+}
+
+function DetailDialog({
+  id,
+  request,
+  result,
+  slow,
+  reload,
+  onClose,
+}: {
+  id: string;
+  request?: RequestLog;
+  result?: Loaded;
+  slow: boolean;
+  reload: () => void;
+  onClose: () => void;
+}) {
   const { state } = useConsole();
   const isOperator = state.surface === "admin" && state.user.operator;
-  const [tab, setTab] = useState("overview");
+  const payload = result?.detail?.payload;
+  // What the client was told when the request failed, read from the reply
+  // the gateway recorded for it.
+  const output = useMemo(() => {
+    const got = payload?.response;
+    if (!payload || !got?.body) return undefined;
+    return (
+      responseOutput(payload.request.path, got.content_type ?? "", got.body) ??
+      undefined
+    );
+  }, [payload]);
+  // A failed request opens on its reply, where the error is.
+  const [tab, setTab] = useState(() =>
+    request && isErrorRequest(request) ? "response" : "overview",
+  );
+  const opened = useRef(request?.id);
+  useEffect(() => {
+    if (!request || opened.current === request.id) return;
+    opened.current = request.id;
+    setTab(isErrorRequest(request) ? "response" : "overview");
+  }, [request]);
   const [requestView, setRequestView] = useState<View>("formatted");
   const [responseView, setResponseView] = useState<View>("formatted");
-  const [result, setResult] = useState<{ detail?: RequestDetail; error?: string }>();
-  const [attempt, setAttempt] = useState(0);
-  const [slow, setSlow] = useState(false);
+  // The body continues below the fold: a fade says so, and goes when the
+  // end of the body comes into view.
+  const fade = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
   useEffect(() => {
-    const controller = new AbortController();
-    // Avoid a skeleton flash when the details arrive quickly.
-    const timer = setTimeout(() => setSlow(true), 200);
-    api<RequestDetail>(
-      `/api/requests/${encodeURIComponent(request.id)}`,
-      undefined,
-      "GET",
-      controller.signal,
-    )
-      .then((detail) => setResult({ detail }))
-      .catch((error) => {
-        if (!controller.signal.aborted)
-          setResult({ error: errorMessage(error) });
-      });
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [request.id, attempt]);
-  const row = result?.detail?.request ?? request;
-  const payload = result?.detail?.payload;
-  const reload = () => {
-    setResult(undefined);
-    setAttempt((n) => n + 1);
-  };
+    const end = fade.current;
+    const scroller = end?.closest<HTMLElement>(".rp-dialog-body");
+    if (!end || !scroller || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setMore(!entry.isIntersecting),
+      { root: scroller },
+    );
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [request?.id]);
   const bodies = (render: (payload: RequestPayload) => ReactNode) => {
     if (!result)
       return slow ? (
@@ -152,14 +255,14 @@ export function RequestDetailModal({
     return payload ? render(payload) : null;
   };
   return (
-    // Anchored to the top so switching between tabs of different heights
-    // does not move the header.
+    // Anchored to the top and a fixed height, so switching between tabs of
+    // different lengths moves nothing.
     <Dialog
       isOpen
       onClose={onClose}
       size="3xl"
       placement="top"
-      title={<span className="rp-request-title">{row.model}</span>}
+      title={<span className="rp-request-title">{request ? request.model : id}</span>}
       eyebrow={
         <>
           <Activity size={14} />
@@ -167,44 +270,112 @@ export function RequestDetailModal({
         </>
       }
       headerExtra={
-        <div className="rp-request-meta">
-          <RequestStatus request={row} />
-          <span className="rp-request-id">
-            <code>{row.id}</code>
-            <CopyButton value={row.id} />
-          </span>
-          <span>{dateShort(row.created_at)}</span>
-        </div>
+        request ? (
+          <div className="rp-request-meta">
+            <RequestStatus request={request} />
+            <span className="rp-request-id">
+              <code>{request.id}</code>
+              <CopyButton value={request.id} />
+            </span>
+            <time dateTime={request.created_at} title={request.created_at}>
+              {dateTime(request.created_at)}
+            </time>
+          </div>
+        ) : undefined
       }
-      className="rp-management-modal rp-request-modal max-h-[min(88dvh,calc(100dvh-5rem))]"
+      footer={
+        <>
+          <CopyLinkButton id={id} />
+          <Button color="primary" onPress={onClose}>
+            {t.close}
+          </Button>
+        </>
+      }
+      className="rp-request-modal"
       classNames={{
-        header: "rp-management-modal-header rp-request-header",
-        body: "rp-management-modal-body rp-request-body",
+        header: "rp-request-header",
+        body: "rp-request-body",
+        footer: "rp-request-footer",
       }}
     >
-      <Tabs
-        aria-label={d.tabs}
-        selectedKey={tab}
-        onSelectionChange={(key) => setTab(String(key))}
-        variant="underlined"
-        color="primary"
-        classNames={{ base: "rp-request-tabs", tabList: "rp-request-tab-list", panel: "rp-request-panel" }}
-      >
-        <Tab key="overview" title={d.overview}>
-          <OverviewPanel request={row} payload={payload} isOperator={isOperator} />
-        </Tab>
-        <Tab key="request" title={d.request}>
-          {bodies((p) => (
-            <RequestPanel payload={p} view={requestView} onView={setRequestView} />
-          ))}
-        </Tab>
-        <Tab key="response" title={d.response}>
-          {bodies((p) => (
-            <ResponsePanel payload={p} view={responseView} onView={setResponseView} isOperator={isOperator} />
-          ))}
-        </Tab>
-      </Tabs>
+      {request ? (
+        <Tabs
+          aria-label={d.tabs}
+          selectedKey={tab}
+          onSelectionChange={(key) => setTab(String(key))}
+          variant="underlined"
+          color="primary"
+          classNames={{ base: "rp-request-tabs", tabList: "rp-request-tab-list", panel: "rp-request-panel" }}
+        >
+          <Tab key="overview" title={d.overview}>
+            <OverviewPanel
+              request={request}
+              payload={payload}
+              isOperator={isOperator}
+              error={output?.error}
+            />
+          </Tab>
+          <Tab key="request" title={d.request}>
+            {bodies((p) => (
+              <RequestPanel payload={p} view={requestView} onView={setRequestView} />
+            ))}
+          </Tab>
+          <Tab key="response" title={d.response}>
+            {bodies((p) => (
+              <ResponsePanel
+                request={request}
+                payload={p}
+                output={output}
+                view={responseView}
+                onView={setResponseView}
+                isOperator={isOperator}
+              />
+            ))}
+          </Tab>
+        </Tabs>
+      ) : result?.error ? (
+        <ErrorBox
+          message={result.notFound ? u.requestNotFound : `${d.loadFailed}: ${result.error}`}
+          retry={result.notFound ? undefined : reload}
+        />
+      ) : (
+        <div role="status" aria-label={d.loading} className="flex flex-col gap-3">
+          <Skeleton className="h-6 w-2/3 rounded-[3px]" />
+          <Skeleton className="h-32 rounded-[3px]" />
+          <Skeleton className="h-32 rounded-[3px]" />
+        </div>
+      )}
+      <div
+        ref={fade}
+        className="rp-request-fade"
+        data-visible={more || undefined}
+        aria-hidden="true"
+      />
     </Dialog>
+  );
+}
+
+// The link that opens this request: it survives a refresh and can be shared.
+function CopyLinkButton({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      variant="bordered"
+      startContent={copied ? <Check size={14} /> : <Link2 size={14} />}
+      onPress={async () => {
+        const url = `${window.location.origin}/app/usage?request=${encodeURIComponent(id)}`;
+        try {
+          await navigator.clipboard.writeText(url);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1800);
+          addToast({ title: t.copied, color: "success" });
+        } catch {
+          addToast({ title: t.copyFailed, color: "danger" });
+        }
+      }}
+    >
+      {u.copyLink}
+    </Button>
   );
 }
 
@@ -247,6 +418,36 @@ function MissingBodies({
   }
 }
 
+// Why a request failed: its code, and the message the client was given.
+function RequestError({
+  code,
+  message,
+  recorded,
+}: {
+  code?: string;
+  message?: string;
+  recorded: boolean;
+}) {
+  return (
+    <div className="rp-request-error">
+      <p className="rp-request-label">{d.returnedError}</p>
+      {code && (
+        <p className="rp-request-error-code">
+          <span>{t.errorCode}</span>
+          <code>{code}</code>
+        </p>
+      )}
+      {message && <p>{message}</p>}
+      {message === u.genericRefusal && (
+        <p className="rp-request-note">{u.genericRefusalNote}</p>
+      )}
+      {recorded && !message && (
+        <p className="rp-request-note">{u.failedNoMessage}</p>
+      )}
+    </div>
+  );
+}
+
 function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return (
     <dl className="rp-request-facts">
@@ -266,17 +467,29 @@ function OverviewPanel({
   request,
   payload,
   isOperator,
+  error,
 }: {
   request: RequestLog;
   payload?: RequestPayload;
   isOperator: boolean;
+  error?: string;
 }) {
   const { state } = useConsole();
   const usage = request.usage;
-  const tokens = (n: number) => (usage.known ? count(n) : c.unknownUsage);
+  const key = state.keys.find((item) => item.id === request.access_key_id);
+  // The facts list says once that usage was not confirmed; the figures
+  // themselves only say that they have no number.
+  const tokens = (n: number) =>
+    usage.known ? count(n) : <span title={u.usageNotReported}>—</span>;
+  const keyFact: [string, ReactNode] = [
+    t.key,
+    key ? <span title={key.id}>{key.name}</span> : request.access_key_id,
+  ];
   const totals = usageTokens(usage);
   const streamed = payload?.response.content_type?.includes("text/event-stream");
-  // Operators see the host that served the request.
+  // Operators see the workspace, the credential and the host that served the
+  // request, by name. A credential that was deleted is named as such.
+  const customer = state.customers?.find((item) => item.id === request.tenant_id);
   const credential = state.credentials?.find((item) => item.id === request.credential_id);
   const endpoint = state.endpoints?.find((item) => item.id === credential?.endpoint_id);
   // "Served by" and the disclosure follow the request's own record of the
@@ -286,13 +499,22 @@ function OverviewPanel({
   const upstream = endpoint ? (backup ? `${b.requestBackup} · ${backup.name}` : `${vendorLabel(endpoint.provider)} · ${endpoint.name}`) : undefined;
   return (
     <>
+      {request.error_code && (
+        <RequestError
+          code={request.error_code}
+          message={error}
+          recorded={!!payload?.response.body}
+        />
+      )}
       <div className="rp-request-summary">
-        {[
-          [t.inputTokens, tokens(totals.input)],
-          [t.outputTokens, tokens(totals.output)],
-          [t.charge, requestCharge(request)],
-          [t.latency, `${count(request.latency_ms)} ms`],
-        ].map(([label, value]) => (
+        {(
+          [
+            [t.inputTokens, tokens(totals.input)],
+            [t.outputTokens, tokens(totals.output)],
+            [t.charge, requestCharge(request)],
+            [t.latency, `${count(request.latency_ms)} ms`],
+          ] as [string, ReactNode][]
+        ).map(([label, value]) => (
           <div key={label}>
             <span>{label}</span>
             <strong>{value}</strong>
@@ -304,23 +526,43 @@ function OverviewPanel({
           <h3 className="rp-request-label">{d.requestFacts}</h3>
           <Facts
             rows={[
-              [t.requestID, request.id],
               [d.endpoint, payload ? `${payload.request.method} ${payload.request.path}` : undefined],
               [d.stream, payload ? (streamed ? t.yes : t.no) : undefined],
               [ds.apiFormat, apiFormat(request, payload)],
               [ds.servedByLabel, deepSeek ? ds.vendor : undefined],
-              [t.status, requestStatus(request).label],
               [t.errorCode, request.error_code],
-              [t.key, request.access_key_id],
+              // An operator's request column already carries the workspace,
+              // the upstream and the credential; the key sits with the usage
+              // it was billed to, so that the two columns stay even.
+              ...(isOperator ? [] : [keyFact]),
               ...(isOperator
                 ? ([
-                    [t.customerID, request.tenant_id],
-                    [ds.upstream, upstream],
-                    [t.credential, request.credential_id],
+                    [
+                      t.tenant,
+                      customer ? (
+                        <Link href="/app/customers">{customer.name}</Link>
+                      ) : (
+                        request.tenant_id
+                      ),
+                    ],
+                    [
+                      ds.upstream,
+                      upstream ??
+                        (request.credential_id ? u.upstreamUnavailable : undefined),
+                    ],
+                    [
+                      t.credential,
+                      credential ? (
+                        <Link href="/app/upstreams">{credential.name}</Link>
+                      ) : request.credential_id ? (
+                        <span title={request.credential_id}>
+                          {u.credentialRemoved} ({request.credential_id.slice(0, 13)}…)
+                        </span>
+                      ) : undefined,
+                    ],
                     [ds.traceId, payload?.upstream_trace_id ? <code className="break-all">{payload.upstream_trace_id}</code> : undefined],
                   ] as [string, ReactNode][])
                 : []),
-              [t.createdAt, timestamp(request.created_at)],
             ]}
           />
           {deepSeek && <p className="rp-request-note">{ds.servedBy}</p>}
@@ -329,6 +571,7 @@ function OverviewPanel({
           <h3 className="rp-request-label">{d.usageFacts}</h3>
           <Facts
             rows={[
+              ...(isOperator ? [keyFact] : []),
               [t.cachedTokens, tokens(usage.cached_tokens)],
               [t.cacheWriteTokens, tokens(usage.cache_write_tokens)],
               ...(usage.reasoning_tokens ? ([[ds.reasoningTokens, tokens(usage.reasoning_tokens)]] as [string, ReactNode][]) : []),
@@ -513,22 +756,22 @@ function ConversationView({ conversation }: { conversation: Conversation }) {
 }
 
 function ResponsePanel({
+  request,
   payload,
+  output,
   view,
   onView,
   isOperator,
 }: {
+  request: RequestLog;
   payload: RequestPayload;
+  output?: Output;
   view: View;
   onView: (view: View) => void;
   isOperator: boolean;
 }) {
   const got = payload.response;
   const contentType = got.content_type ?? "";
-  const output = useMemo(
-    () => responseOutput(payload.request.path, contentType, got.body),
-    [payload.request.path, contentType, got.body],
-  );
   const meta = [
     got.bytes ? formatBytes(got.bytes) : undefined,
     output?.events ? d.events.replace("{count}", count(output.events)) : undefined,
@@ -537,6 +780,13 @@ function ResponsePanel({
     .join(" · ");
   return (
     <>
+      {(request.error_code || output?.error) && (
+        <RequestError
+          code={request.error_code}
+          message={output?.error}
+          recorded={!!got.body}
+        />
+      )}
       <section className="rp-request-section">
         {got.status ? (
           <>
@@ -575,12 +825,6 @@ const statusTone = (status: number) =>
 function OutputView({ output }: { output: Output }) {
   return (
     <>
-      {output.error && (
-        <div className="rp-request-error">
-          <p className="rp-request-label">{d.returnedError}</p>
-          <p>{output.error}</p>
-        </div>
-      )}
       {output.turns.length > 0 ? (
         <div className="rp-request-group">
           <h3 className="rp-request-label">{d.output}</h3>
@@ -707,12 +951,20 @@ function PartView({ part, role }: { part: Part; role: string }) {
 
 function TextPart({ text, tone }: { text: string; tone?: "thinking" | "refusal" }) {
   const [open, setOpen] = useState(false);
-  const long = text.length > textPreview + 600;
+  const long = text.length > textPreview + 200;
+  const clamped = long && !open;
   return (
     <div className="rp-request-text" data-tone={tone}>
       {tone && <p className="rp-request-label">{tone === "thinking" ? d.thinking : d.refusal}</p>}
       {text ? (
-        <p className="rp-request-text-body">{long && !open ? `${text.slice(0, textPreview)}…` : text}</p>
+        <p
+          className="rp-request-text-body"
+          data-clamped={clamped || undefined}
+          // The first line says what the collapsed text is.
+          title={clamped ? text.split("\n")[0].slice(0, 120) : undefined}
+        >
+          {clamped ? `${text.slice(0, textPreview)}…` : text}
+        </p>
       ) : (
         <p className="rp-request-muted">{d.empty}</p>
       )}
@@ -796,14 +1048,29 @@ function Highlighted({ text }: { text: string }) {
 }
 
 function RawBody({ body, label }: { body: string; label: string }) {
+  const [open, setOpen] = useState(false);
   const pretty = useMemo(() => displayJSON(body), [body]);
   const text = pretty?.text ?? body;
   const shown = text.length > displayLimit ? text.slice(0, displayLimit) : text;
+  // A long body is capped at a height of its own, so that it never takes the
+  // whole dialog; "Show all" lifts the cap and the dialog body scrolls.
+  const capped = text.length > rawPreview && !open;
   return (
     <div className="rp-request-group">
-      <pre className="rp-request-raw" tabIndex={0} role="region" aria-label={label}>
+      <pre
+        className="rp-request-raw"
+        data-capped={capped || undefined}
+        tabIndex={capped ? undefined : 0}
+        role="region"
+        aria-label={label}
+      >
         <code>{shown.length <= highlightLimit ? <Highlighted text={shown} /> : shown}</code>
       </pre>
+      {text.length > rawPreview && (
+        <Button size="sm" variant="light" className="rp-request-more" onPress={() => setOpen(!open)}>
+          {open ? d.showLess : d.showAll.replace("{count}", count(text.length))}
+        </Button>
+      )}
       {pretty?.shortened && <p className="rp-request-note">{d.shortened}</p>}
       {text.length > displayLimit && (
         <p className="rp-request-note">{d.displayLimit.replace("{count}", count(displayLimit))}</p>

@@ -1,2 +1,239 @@
-/* Styles that belong to the usage area only. Tokens and shared primitives
+/* Styles that belong to the usage area only: the request table, its toolbar
+   and filter chips, and the phone card list. Tokens and shared primitives
    live in globals.css and components.css. */
+
+/* --- Table ---------------------------------------------------------------
+   A request row is 44px with one line and about 57px with the request ID
+   under its model. The shared table's 15px gutters are narrowed here. */
+.rp-data-table .route-table .rp-usage-col { padding: 12px 16px; }
+.rp-data-table .route-table .rp-usage-col-time {
+  padding-left: 20px;
+  font-size: 12px;
+  color: var(--rp-muted);
+  font-variant-numeric: tabular-nums;
+}
+.rp-data-table .route-table .rp-usage-col-details { padding-right: 12px; }
+
+.rp-usage-model {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.3;
+}
+.rp-usage-model-name {
+  max-width: 150px;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--rp-ink);
+}
+/* The request ID is cut with an ellipsis; its tooltip has all of it. */
+.rp-usage-id {
+  max-width: 15ch;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  color: var(--rp-muted);
+}
+.rp-usage-hint { font-size: 11px; color: var(--rp-muted); }
+/* The workspace under the model, where a narrow table has no room for its
+   own column. */
+.rp-usage-model-workspace { display: none; font-size: 11px; color: var(--rp-muted); }
+/* A key or workspace name is cut with an ellipsis; its tooltip has all of it. */
+.rp-usage-name { max-width: 120px; font-size: 12px; color: var(--rp-ink); }
+.rp-usage-name-workspace { max-width: 110px; }
+.rp-usage-name.is-id {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  color: var(--rp-muted);
+}
+.rp-usage-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  max-width: 152px;
+}
+.rp-usage-error-code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 11px;
+  color: var(--rp-muted);
+}
+.rp-usage-charge {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Toolbar and filter chips --------------------------------------------
+   The filter tabs, the selects and Open by ID come first; the search box
+   takes the rest of their row, or a row of its own, and the count closes the
+   first row. */
+.rp-usage-toolbar { margin-bottom: 20px; }
+.rp-usage-toolbar .rp-list-toolbar { margin-bottom: 0; }
+.rp-usage-toolbar .rp-list-toolbar-filters { flex: 1 1 0; min-width: 0; }
+.rp-usage-select { width: 160px; max-width: 100%; }
+.rp-usage-search { flex: 1 1 360px; max-width: 460px; }
+/* The count closes the first row, whatever else is on it. */
+.rp-usage-summary { order: 5; margin-left: auto; }
+.rp-usage-select-trigger { height: 40px; min-height: 40px; padding: 0 12px; }
+.rp-usage-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.rp-usage-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--rp-control-line);
+  border-radius: 999px;
+  background: var(--rp-surface);
+  color: var(--rp-ink);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rp-usage-chip > span { color: var(--rp-muted); }
+.rp-usage-chip > svg { flex-shrink: 0; color: var(--rp-muted); }
+.rp-usage-chip-clear {
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--rp-accent);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.rp-usage-scope { display: block; }
+/* The pager and the scope line give the rows more of the height. */
+.rp-list-page:has(> .rp-usage-toolbar) .rp-pager,
+.rp-list-page:has(> .rp-usage-toolbar) .rp-data-table-footer { padding-block: 8px; }
+
+/* The column set follows the width, so that the table never scrolls sideways.
+   What a narrower table leaves out is in the detail dialog and in the phone
+   card: the key below 1440px on an administrator's table, then latency and
+   the key, and on an administrator's table the workspace moves under the
+   model. */
+@media (max-width: 1439.98px) {
+  .rp-data-table .route-table .rp-usage-col { padding-inline: 10px; }
+  .rp-data-table .route-table .rp-usage-col-time { padding-left: 16px; }
+  .rp-data-table .route-table .rp-usage-col-details { padding-right: 10px; }
+  .rp-data-table:has(.rp-usage-col-workspace) .route-table .rp-usage-col-key { display: none; }
+}
+@media (max-width: 1279.98px) {
+  .rp-data-table .route-table .rp-usage-col-latency,
+  .rp-data-table .route-table .rp-usage-col-key,
+  .rp-data-table .route-table .rp-usage-col-workspace { display: none; }
+  .rp-usage-model-workspace { display: block; }
+}
+/* Between the phone and 1280px the count is in the footer line under the
+   rows; the toolbar keeps it for screen readers only. A customer's toolbar
+   has room for it only at full width. */
+@media (min-width: 720px) and (max-width: 1279.98px) {
+  .rp-usage-summary {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (min-width: 1280px) and (max-width: 1439.98px) {
+  .rp-usage-toolbar:not(.is-operator) .rp-usage-summary {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* --- Phone card list ----------------------------------------------------- */
+.rp-usage-card { display: grid; gap: 9px; }
+.rp-usage-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rp-usage-card-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.rp-usage-card .rp-usage-status { max-width: none; }
+.rp-usage-card .rp-usage-model-name { max-width: none; }
+.rp-usage-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--rp-muted);
+  font-variant-numeric: tabular-nums;
+}
+.rp-usage-card-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--rp-line);
+  font-size: 12px;
+}
+.rp-usage-card-facts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 76px) minmax(0, 1fr);
+  gap: 10px;
+}
+.rp-usage-card-facts dt { color: var(--rp-muted); }
+.rp-usage-card-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+
+/* Below 720px the table is a card list. A list page keeps its header and
+   toolbar in place and lets only its rows scroll, which on a phone would
+   leave room for one card: the page scrolls as a whole instead. */
+@media (min-height: 560px) and (max-width: 719.98px) {
+  .rp-console-content:has(.rp-usage-toolbar) { overflow: auto; }
+  .rp-console-content:has(.rp-usage-toolbar) > .rp-console-content-inner {
+    display: block;
+    flex: none;
+  }
+  .rp-console-content:has(.rp-usage-toolbar) .rp-list-page,
+  .rp-console-content:has(.rp-usage-toolbar) .rp-list-page > .rp-data-table {
+    display: block;
+  }
+}
+
+/* Touch targets, and one control per row. */
+@media (max-width: 767px) {
+  .rp-usage-toolbar .rp-filter-tabs { gap: 12px; }
+  .rp-usage-toolbar .rp-filter-tabs > button,
+  .rp-usage-toolbar .rp-list-toolbar-filters > button { min-height: 44px; }
+  .rp-usage-toolbar .rp-filter-tabs > button { white-space: nowrap; }
+  .rp-usage-search { flex-basis: 100%; max-width: none; min-height: 44px; }
+  /* Two selects share a row; one takes it all. */
+  .rp-usage-select { flex: 1 1 140px; width: auto; }
+  .rp-usage-select-trigger { height: 44px; min-height: 44px; }
+  .rp-usage-summary { flex-basis: 100%; margin-left: 0; }
+  .rp-usage-chip, .rp-usage-chip-clear { min-height: 44px; }
+  .rp-usage-card-title { min-height: 44px; justify-content: center; }
+  .rp-list-page:has(> .rp-usage-toolbar) .rp-pager-button { min-height: 44px; }
+}
