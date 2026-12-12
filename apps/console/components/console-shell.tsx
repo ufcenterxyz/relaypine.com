@@ -1,4 +1,5 @@
 "use client";
+
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -13,97 +14,147 @@ import {
 } from "@heroui/react";
 import {
   Activity,
-  ArrowUpRight,
-  ChevronRight,
-  ChevronsUpDown,
-  Coins,
+  Boxes,
+  Ellipsis,
   GitBranch,
   Github,
   KeyRound,
   LayoutDashboard,
   LogOut,
-  Menu,
   Moon,
   Network,
   RefreshCw,
   Server,
   ShieldCheck,
+  SquareTerminal,
   Sun,
   Users,
-  Waypoints,
+  Wallet,
+  type LucideIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { t, c } from "@/i18n";
+import { t, c, sh } from "@/i18n";
 import { useLocale } from "@/app/providers";
 import { api, errorMessage } from "@/lib/api";
 import { timeShort } from "@/lib/format";
 import {
   Brand,
   ContentSkeleton,
-  Dialog,
   ErrorBanner,
   ErrorBox,
   LanguageToggle,
   SkipLink,
 } from "./shared";
+import { Integration } from "./marketing";
 import { useConsoleState } from "./console-provider";
 import { GITHUB_REPOSITORY_URL } from "@/config/links";
 
-type NavItem = {
+type Destination = {
   id: string;
   label: string;
-  icon: React.ComponentType<{
-    size?: number;
-    strokeWidth?: number;
-    className?: string;
-  }>;
+  short: string;
+  icon: LucideIcon;
 };
 
-// The navigation is built when the shell renders, so its labels follow the
-// active locale; a module-scope constant would keep the first language.
-const customerNav = (): NavItem[] => [
-  { id: "", label: t.overview, icon: LayoutDashboard },
-  { id: "keys", label: t.keys, icon: KeyRound },
-  { id: "models", label: t.models, icon: Waypoints },
-  { id: "usage", label: t.usage, icon: Activity },
-  { id: "billing", label: t.billing, icon: Coins },
-];
-const operatorNav = (): NavItem[] => [
-  { id: "upstreams", label: t.upstreams, icon: Server },
-  { id: "proxies", label: t.proxies, icon: Network },
-  { id: "routing", label: t.routing, icon: GitBranch },
-  { id: "customers", label: t.customers, icon: Users },
-];
+function destinations(operator: boolean) {
+  const overview = {
+    id: "",
+    label: t.overview,
+    short: t.overview,
+    icon: LayoutDashboard,
+  };
+  const workspace: Destination[] = [
+    { id: "usage", label: sh.requests, short: sh.log, icon: Activity },
+    { id: "keys", label: t.keys, short: sh.keys, icon: KeyRound },
+    { id: "models", label: t.models, short: sh.models, icon: Boxes },
+    { id: "billing", label: t.billing, short: sh.billing, icon: Wallet },
+  ];
+  const operations: Destination[] = [
+    { id: "upstreams", label: t.upstreams, short: sh.hosts, icon: Server },
+    { id: "proxies", label: t.proxies, short: sh.proxies, icon: Network },
+    { id: "routing", label: t.routing, short: sh.routing, icon: GitBranch },
+    { id: "customers", label: t.customers, short: sh.customers, icon: Users },
+  ];
+  return operator
+    ? { primary: [overview, ...operations], more: workspace }
+    : { primary: [overview, ...workspace], more: [] };
+}
 
-export function ConsoleShell({ children }: { children: React.ReactNode }) {
-  // A root of the product: it has to re-render when the locale changes, or
-  // nothing below it would read the new dictionary. See LocaleProvider.
-  useLocale();
-  const { state, refresh, refreshing, loading, error, lastUpdated, clearError } =
-    useConsoleState();
-  const path = usePathname();
-  const router = useRouter();
+const href = (id: string) => (id ? "/app/" + id : "/app");
+
+function Navigation({
+  operator,
+  active,
+}: {
+  operator: boolean;
+  active: string;
+}) {
+  const { primary, more } = destinations(operator);
+  const selected = more.find((item) => item.id === active);
+  return (
+    <nav
+      className="rp-pulse-nav"
+      aria-label={operator ? t.operations : t.workspace}
+    >
+      {primary.map((item) => (
+        <Link
+          key={item.id}
+          href={href(item.id)}
+          aria-current={active === item.id ? "page" : undefined}
+          aria-label={item.label}
+        >
+          <item.icon size={16} strokeWidth={1.7} aria-hidden />
+          <span className="rp-nav-long">{item.label}</span>
+          <span className="rp-nav-short">{item.short}</span>
+        </Link>
+      ))}
+      {operator && (
+        <Dropdown placement="bottom-end">
+          <DropdownTrigger>
+            <Button
+              variant="light"
+              className="rp-nav-more"
+              data-current={!!selected}
+              aria-label={selected?.label ?? sh.more}
+            >
+              <Ellipsis size={16} />
+              <span>{selected?.short ?? sh.more}</span>
+            </Button>
+          </DropdownTrigger>
+          <DropdownMenu aria-label={sh.more} items={more}>
+            {(item) => (
+              <DropdownItem
+                key={item.id}
+                href={href(item.id)}
+                startContent={<item.icon size={16} />}
+                className="min-h-11"
+                aria-current={active === item.id ? "page" : undefined}
+              >
+                {item.label}
+              </DropdownItem>
+            )}
+          </DropdownMenu>
+        </Dropdown>
+      )}
+    </nav>
+  );
+}
+
+function Account() {
+  const { state, lastUpdated } = useConsoleState();
   const { resolvedTheme, setTheme } = useTheme();
-  const [menu, setMenu] = useState(false);
+  const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
-  const isOperator = !!state && state.surface === "admin" && state.user.operator;
-  const isAdmin = state?.surface === "admin";
-  const isActive = (id: string) =>
-    id ? path.startsWith(`/app/${id}`) : path === "/app";
-  const customer = customerNav();
-  const operator = operatorNav();
-  const title =
-    [...customer, ...operator].find((item) => isActive(item.id))?.label ||
-    t.overview;
-  const userName = state?.user.name ?? "";
-  const userEmail = state?.user.email ?? "";
-  const initials = userName
-    .split(" ")
+  if (!state) return null;
+  const username = state.user.email.split("@")[0];
+  const initials = (state.user.name || username)
+    .trim()
+    .split(/\s+/)
     .map((word) => word[0])
-    .join("")
     .slice(0, 2)
+    .join("")
     .toUpperCase();
-  const themeLabel = resolvedTheme === "dark" ? t.lightMode : t.darkMode;
+  const dark = resolvedTheme === "dark";
   async function signOut() {
     if (loggingOut) return;
     setLoggingOut(true);
@@ -115,254 +166,163 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       setLoggingOut(false);
     }
   }
-  const navItems = (items: NavItem[]) =>
-    items.map((item) => (
-      <Button
-        key={item.id}
-        as={Link}
-        href={`/app${item.id ? `/${item.id}` : ""}`}
-        onPress={() => setMenu(false)}
-        variant="light"
-        aria-current={isActive(item.id) ? "page" : undefined}
-        className={`rp-console-nav-item ${isActive(item.id) ? "is-active" : ""}`}
-        startContent={<item.icon size={17} strokeWidth={1.65} />}
-      >
-        <span>{item.label}</span>
-        {isActive(item.id) && (
-          <ChevronRight
-            className="rp-console-nav-indicator"
-            size={14}
-            aria-hidden="true"
-          />
-        )}
-      </Button>
-    ));
-  const nav = (
-    <div className="rp-console-navigation">
-      {state && (
-        <div className="rp-console-workspace">
-          <div className="rp-console-workspace-monogram" aria-hidden="true">
-            {state.tenant.name.charAt(0).toUpperCase()}
-          </div>
-          <div className="min-w-0">
-            <p title={state.tenant.name}>{state.tenant.name}</p>
-            <span>{state.project.name}</span>
-          </div>
-        </div>
-      )}
-      <p className="rp-console-nav-label">{c.workspaceNavigation}</p>
-      <nav aria-label={t.workspace}>{navItems(customer)}</nav>
-      {isOperator && (
-        <>
-          <p className="rp-console-nav-label rp-console-operations-label">
-            {t.operations}
-          </p>
-          <nav aria-label={t.operations}>{navItems(operator)}</nav>
-        </>
-      )}
-      <div className="rp-console-account">
+  return (
+    <Dropdown placement="bottom-end">
+      <DropdownTrigger>
         <Button
-          as="a"
-          role="link"
+          isIconOnly
+          variant="light"
+          aria-label={c.account}
+          className="rp-pulse-account"
+        >
+          <span>{initials}</span>
+        </Button>
+      </DropdownTrigger>
+      <DropdownMenu
+        aria-label={c.account}
+        disabledKeys={loggingOut ? ["signout"] : []}
+        itemClasses={{ base: "min-h-11" }}
+        topContent={
+          <div className="rp-account-summary">
+            <strong>
+              {"@"}
+              {username}
+            </strong>
+            <p>
+              {state.tenant.name} / {state.project.name}
+            </p>
+            {lastUpdated && (
+              <p>
+                {t.updated} {timeShort(lastUpdated)}
+              </p>
+            )}
+          </div>
+        }
+      >
+        <DropdownItem
+          key="theme"
+          startContent={dark ? <Sun size={16} /> : <Moon size={16} />}
+          onPress={() => setTheme(dark ? "light" : "dark")}
+        >
+          {dark ? t.lightMode : t.darkMode}
+        </DropdownItem>
+        <DropdownItem
+          key="github"
           href={GITHUB_REPOSITORY_URL}
           target="_blank"
           rel="noopener noreferrer"
-          variant="light"
-          className="rp-console-nav-item rp-console-source"
-          aria-label={t.githubSourceNewTab}
-          startContent={<Github size={17} strokeWidth={1.65} />}
-          endContent={<ArrowUpRight size={14} className="ml-auto" />}
+          startContent={<Github size={16} />}
         >
           {t.githubSource}
-        </Button>
-        <Dropdown
-          disableAnimation
-          placement="top-start"
-          offset={8}
-          radius="sm"
-          classNames={{ content: "rp-console-user-menu" }}
+        </DropdownItem>
+        <DropdownItem
+          key="signout"
+          color="danger"
+          startContent={<LogOut size={16} />}
+          onPress={() => void signOut()}
         >
-          <DropdownTrigger>
-            <Button
-              className="rp-console-user-row"
-              variant="light"
-              aria-label={userEmail ? `${c.account}: ${userEmail}` : c.account}
-              aria-busy={loggingOut || undefined}
-            >
-              <span className="rp-console-avatar" aria-hidden="true">
-                {initials}
-              </span>
-              {userName && (
-                <span className="rp-console-user-copy">
-                  <strong>{userName}</strong>
-                  <span>{userEmail}</span>
-                </span>
-              )}
-              <ChevronsUpDown size={15} className="rp-console-user-chevron" aria-hidden="true" />
-            </Button>
-          </DropdownTrigger>
-          <DropdownMenu
-            disabledKeys={loggingOut ? ["signout"] : []}
-            onAction={(key) => {
-              if (key === "signout") void signOut();
-              if (key === "theme")
-                setTheme(resolvedTheme === "dark" ? "light" : "dark");
-            }}
-            itemClasses={{ base: "min-h-11 rounded-[2px]" }}
-            topContent={
-              userEmail ? (
-                <p className="rp-console-user-menu-address">{userEmail}</p>
-              ) : undefined
-            }
-          >
-            <DropdownItem
-              key="theme"
-              startContent={
-                resolvedTheme === "dark" ? (
-                  <Sun size={16} strokeWidth={1.7} />
-                ) : (
-                  <Moon size={16} strokeWidth={1.7} />
-                )
-              }
-            >
-              {themeLabel}
-            </DropdownItem>
-            <DropdownItem key="signout" color="danger" startContent={<LogOut size={16} strokeWidth={1.7} />}>
-              {t.signOut}
-            </DropdownItem>
-          </DropdownMenu>
-        </Dropdown>
-      </div>
-    </div>
+          {t.signOut}
+        </DropdownItem>
+      </DropdownMenu>
+    </Dropdown>
   );
+}
+
+export function ConsoleShell({ children }: { children: React.ReactNode }) {
+  useLocale();
+  const { state, refresh, refreshing, loading, error, clearError } =
+    useConsoleState();
+  const active = usePathname().split("/")[2] ?? "";
+  const operator = state?.surface === "admin" && state.user.operator;
+  const { primary, more } = destinations(operator);
+  const title =
+    [...primary, ...more].find((item) => item.id === active)?.label ??
+    t.overview;
+  const [docs, setDocs] = useState(false);
   return (
     <div className="rp-console-shell">
       <SkipLink />
-      <aside className="rp-console-sidebar">
-        <div className="rp-console-brand">
+      <header className="rp-pulse-bar">
+        <div className="rp-pulse-bar-inner">
           <Brand />
-          <span className="rp-console-edition">
-            {c.consoleLabel}
-            {isAdmin && (
-              <>
-                <span aria-hidden="true"> · </span>
-                <span className="rp-console-admin-badge">{c.adminBadge}</span>
-              </>
-            )}
-          </span>
-        </div>
-        <div className="rp-console-sidebar-inner">{nav}</div>
-      </aside>
-      <div className="rp-console-main">
-        <header className="rp-console-topbar">
-          <div className="rp-console-breadcrumb">
-            <Button
-              isIconOnly
-              className="lg:hidden"
-              variant="light"
-              aria-label={t.menu}
-              onPress={() => setMenu(true)}
-            >
-              <Menu size={20} />
-            </Button>
-            <span className="rp-console-mobile-brand">
-              <Brand />
-            </span>
-            <Link href="/app" className="rp-console-project">
-              {state?.tenant.name ?? c.workspaceNavigation}
-            </Link>
-            <ChevronRight
-              className="rp-console-breadcrumb-divider"
-              size={13}
-              strokeWidth={1.6}
-              aria-hidden="true"
-            />
-            <span className="rp-console-current-page">{title}</span>
-          </div>
-          <div className="rp-console-topbar-actions">
-            {lastUpdated && (
-              <span className="rp-console-updated">
-                {t.updated} <time dateTime={lastUpdated.toISOString()}>{timeShort(lastUpdated)}</time>
+          {state && <Navigation operator={operator} active={active} />}
+          <div className="rp-pulse-tools">
+            {operator ? (
+              <span className="rp-pulse-admin">
+                <ShieldCheck size={15} />
+                {c.adminBadge}
               </span>
+            ) : (
+              state && (
+                <Button
+                  variant="bordered"
+                  className="rp-pulse-guide"
+                  onPress={() => setDocs(true)}
+                  aria-label={sh.guide}
+                >
+                  <SquareTerminal size={16} />
+                  <span>{sh.guide}</span>
+                </Button>
+              )
             )}
             <LanguageToggle />
-            <Tooltip content={t.refresh}>
-              <Button
-                isIconOnly
-                variant="light"
-                aria-label={t.refresh}
-                aria-busy={refreshing || undefined}
-                onPress={() => {
-                  // Never isLoading: a disabled button cannot keep the focus
-                  // that is on it.
-                  if (!refreshing) void refresh();
-                }}
-              >
-                <RefreshCw
-                  size={16}
-                  className={refreshing ? "rp-spin" : undefined}
-                />
-              </Button>
-            </Tooltip>
-          </div>
-        </header>
-        <main
-          className="rp-console-content"
-          id="rp-console-content"
-          tabIndex={0}
-          aria-label={title}
-        >
-          <div className="rp-console-content-inner">
-            {state ? (
-              <>
-                {error && (
-                  <ErrorBanner
-                    message={error}
-                    retry={() => void refresh()}
-                    onDismiss={clearError}
+            {state && (
+              <Tooltip content={t.refresh}>
+                <Button
+                  isIconOnly
+                  variant="light"
+                  aria-label={t.refresh}
+                  aria-busy={refreshing || undefined}
+                  onPress={() => {
+                    if (!refreshing) void refresh();
+                  }}
+                >
+                  <RefreshCw
+                    size={16}
+                    className={refreshing ? "rp-spin" : undefined}
                   />
-                )}
-                {children}
-              </>
-            ) : error ? (
-              <ErrorBox
-                message={`${t.loadError}: ${error}`}
-                retry={() => void refresh()}
-              />
-            ) : loading ? (
-              <ContentSkeleton />
-            ) : null}
+                </Button>
+              </Tooltip>
+            )}
+            <Account />
           </div>
-        </main>
-        <footer className="rp-console-footer">
-          <span>
-            <ShieldCheck size={13} strokeWidth={1.65} />
-            {t.privacyNote}
-          </span>
-          <span className="rp-console-footer-brand">
-            {t.brand}
-            <span>/</span>
-            {c.consoleLabel}
-          </span>
-        </footer>
-      </div>
-      {menu && (
-        <Dialog
-          isOpen
-          onClose={() => setMenu(false)}
-          title={<Brand />}
-          size="sm"
-          placement="top"
-          disableAnimation
-          className="rp-console-drawer max-h-[100dvh]"
-          classNames={{
-            wrapper: "rp-console-drawer-wrapper",
-            header: "rp-console-drawer-header",
-            body: "rp-console-mobile-menu",
-          }}
-        >
-          {nav}
-        </Dialog>
+        </div>
+      </header>
+      <main
+        key={active}
+        id="rp-console-content"
+        className="rp-console-content"
+        tabIndex={-1}
+        aria-label={title}
+      >
+        <div className="rp-console-content-inner">
+          {state ? (
+            <>
+              {error && (
+                <ErrorBanner
+                  message={error}
+                  retry={() => void refresh()}
+                  onDismiss={clearError}
+                />
+              )}
+              {children}
+            </>
+          ) : error ? (
+            <ErrorBox
+              message={t.loadError + " · " + error}
+              retry={() => void refresh()}
+            />
+          ) : loading ? (
+            <ContentSkeleton />
+          ) : null}
+        </div>
+      </main>
+      {docs && state && (
+        <Integration
+          models={state.models}
+          appURL={state.app_url}
+          onClose={() => setDocs(false)}
+        />
       )}
     </div>
   );

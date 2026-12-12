@@ -43,7 +43,7 @@ import {
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
-import { t, c } from "@/i18n";
+import { t, c, sh } from "@/i18n";
 import { useLocale } from "@/app/providers";
 import { errorMessage } from "@/lib/api";
 import { count, dateShort, dateTime, relativeTime } from "@/lib/format";
@@ -723,7 +723,8 @@ export function Metric({
 // A page that renders its own footer: the rows of one page of `items`, and
 // the numbers a "1–25 of 66" line needs. `first` and `last` are the positions
 // of the first and last item on the page, 0 when there are none.
-export function usePager<T>(items: T[], pageSize = 25, resetKey?: string) {
+export function usePager<T>(items: T[], initialSize = 20, resetKey?: string) {
+  const [pageSize, changeSize] = useState(initialSize);
   // The page belongs to the key it was set under: a new filter starts at 1
   // without an effect that would render twice.
   const [state, setState] = useState({ page: 1, key: resetKey });
@@ -735,6 +736,7 @@ export function usePager<T>(items: T[], pageSize = 25, resetKey?: string) {
   return {
     page: current,
     pageSize,
+    setPageSize: (next: number) => { changeSize(next); setState({page:1,key:resetKey}); },
     total,
     items: items.slice(first ? first - 1 : 0, last),
     setPage: (page: number) => setState({ page, key: resetKey }),
@@ -750,11 +752,13 @@ export function PagerFooter({
   pageSize,
   total,
   onPage,
+  onPageSize,
 }: {
   page: number;
   pageSize: number;
   total: number;
   onPage: (page: number) => void;
+  onPageSize?: (size: number) => void;
 }) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const first = total ? (page - 1) * pageSize + 1 : 0;
@@ -769,6 +773,9 @@ export function PagerFooter({
           .replace("{to}", count(last))
           .replace("{total}", count(total))}
       </span>
+      {onPageSize && <div className="rp-pager-sizes" role="group" aria-label={sh.pageSize}>
+        {[20, 50, 100].map(size=><button type="button" key={size} aria-pressed={pageSize===size} onClick={()=>onPageSize(size)}>{size}</button>)}
+      </div>}
       <div className="rp-pager-actions">
         <button
           type="button"
@@ -831,7 +838,7 @@ export function DataTable({
   sort,
   onSortChange,
   mobileCard,
-  pageSize,
+  pageSize: initialSize,
   footer,
   className = "",
 }: {
@@ -861,6 +868,8 @@ export function DataTable({
   // A line under the rows, such as the scope of the list.
   footer?: ReactNode;
 }) {
+  const [chosenSize, setChosenSize] = useState<number>();
+  const pageSize = initialSize ? (chosenSize ?? initialSize) : undefined;
   const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
   // The page belongs to the resetKey it was set under, so a new filter starts
@@ -883,7 +892,7 @@ export function DataTable({
   // the table is its own scroller, so it would otherwise open mid-list.
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
-  }, [resetKey, current]);
+  }, [resetKey, current, pageSize]);
 
   // A shadow on the edge the table can scroll to. The width of the rows
   // changes with the data, so the table itself is observed as well.
@@ -1057,6 +1066,7 @@ export function DataTable({
               pageSize={pageSize}
               total={total}
               onPage={setPage}
+              onPageSize={(size) => { setChosenSize(size); setPage(1); }}
             />
           ) : null}
           {footer ? <div className="rp-data-table-footer">{footer}</div> : null}

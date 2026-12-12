@@ -282,7 +282,7 @@ export function Customers() {
       <DataTable
         caption={t.customers}
         dense
-        pageSize={25}
+        pageSize={20}
         resetKey={`${filter}|${query}|${sort?.key ?? ""}|${sort?.direction ?? ""}`}
         sort={sort}
         onSortChange={onSort}

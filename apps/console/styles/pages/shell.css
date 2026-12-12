@@ -1,2 +1,399 @@
-/* Styles that belong to the shell area only. Tokens and shared primitives
-   live in globals.css and components.css. */
+.rp-console-shell {
+  --rp-gutter: clamp(22px, 2.6vw, 48px);
+  --rp-width: 1760px;
+  --rp-console-line: var(--rp-line);
+  --rp-console-muted: var(--rp-muted);
+  --rp-console-faint: var(--rp-muted);
+  --rp-console-surface: var(--rp-surface);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  font-variant-numeric: tabular-nums;
+}
+.rp-pulse-bar {
+  flex: none;
+  padding-inline: var(--rp-gutter);
+  border-bottom: 1px solid var(--rp-line);
+}
+.rp-pulse-bar-inner,
+.rp-pulse-nav,
+.rp-pulse-tools,
+.rp-pulse-admin {
+  display: flex;
+  align-items: center;
+}
+.rp-pulse-bar-inner {
+  height: 57px;
+  margin: auto;
+  max-width: var(--rp-width);
+  gap: clamp(20px, 3vw, 48px);
+}
+.rp-pulse-nav {
+  gap: 4px;
+}
+.rp-pulse-nav > :is(a, button) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 14px;
+  height: 34px;
+  color: var(--rp-muted);
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 160ms,
+    color 160ms;
+}
+.rp-pulse-nav > :is(a, button):hover {
+  color: var(--rp-ink);
+  background: var(--rp-surface);
+}
+.rp-pulse-nav > :is([aria-current="page"], [data-current="true"]) {
+  background: var(--rp-accent-soft);
+  color: var(--rp-accent);
+  font-weight: 600;
+}
+.rp-nav-short {
+  display: none;
+}
+.rp-pulse-tools {
+  margin-left: auto;
+  gap: 5px;
+  color: var(--rp-muted);
+}
+.rp-pulse-tools button {
+  height: 34px;
+  min-width: 34px;
+  min-height: 0;
+}
+.rp-pulse-tools button[data-icon-only="true"] {
+  width: 34px;
+}
+.rp-pulse-tools .rp-pulse-guide {
+  gap: 8px;
+  padding-inline: 12px;
+  font-size: 13px;
+  color: var(--rp-ink);
+  border: 1px solid var(--rp-line);
+  margin-right: 7px;
+}
+.rp-pulse-admin {
+  gap: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.rp-pulse-account {
+  border-radius: 50%;
+  margin-left: 6px;
+}
+.rp-pulse-account span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--rp-accent-soft);
+  color: var(--rp-accent);
+}
+.rp-account-summary {
+  max-width: min(268px, 76vw);
+  padding: 12px;
+  border-bottom: 1px solid var(--rp-line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rp-account-summary p {
+  margin-top: 4px;
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-console-content {
+  --rp-content-pad-top: 26px;
+  padding: 0 var(--rp-gutter) 32px;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  position: relative;
+}
+.rp-console-content:focus {
+  outline: none;
+}
+.rp-console-content-inner {
+  max-width: var(--rp-width);
+  margin: auto;
+  padding-top: var(--rp-content-pad-top);
+}
+.rp-console-content:has(> .rp-console-content-inner > .rp-list-page) {
+  padding-bottom: 0;
+}
+.rp-console-shell .rp-data-table .route-table thead {
+  background: var(--rp-surface);
+}
+.rp-console-shell .rp-data-table .route-table thead th {
+  height: 36px;
+  padding-block: 7px;
+  text-transform: none;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.rp-console-shell .route-table tbody tr:hover {
+  background: var(--rp-wash);
+}
+.rp-console-shell .rp-data-table .route-table tbody :is(th, td) {
+  padding-block: var(--rp-cell-pad-y, 7px);
+}
+.rp-console-shell .rp-list-toolbar {
+  gap: 12px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  margin-bottom: 16px;
+}
+.rp-console-shell .rp-filter-tabs {
+  gap: 2px;
+  padding: 3px;
+  border: none;
+  background: var(--rp-surface);
+  border-radius: 6px;
+}
+.rp-console-shell .rp-filter-tabs > button {
+  height: 28px;
+  border: none;
+  margin: 0;
+  padding: 0 10px;
+  border-radius: 4px;
+  transition:
+    color 0.16s,
+    background-color 0.16s;
+}
+.rp-console-shell .rp-filter-tabs > button[aria-pressed="true"] {
+  background: var(--rp-accent-soft);
+  color: var(--rp-accent);
+}
+.rp-console-shell .rp-filter-tabs > button:hover {
+  color: var(--rp-ink);
+}
+.rp-console-shell .rp-pager {
+  padding: 10px 0;
+  margin-top: auto;
+  flex: none;
+  gap: 8px;
+}
+.rp-pager-sizes {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 5px;
+  background: var(--rp-surface);
+}
+.rp-pager-sizes button {
+  font-size: 12px;
+  min-width: 32px;
+  height: 26px;
+  padding: 0 5px;
+  border-radius: 4px;
+}
+.rp-pager-sizes button[aria-pressed="true"] {
+  background: var(--rp-accent-soft);
+  color: var(--rp-accent);
+}
+.rp-console-shell .rp-pager-button {
+  background: transparent;
+  border: 0;
+}
+.rp-console-shell .rp-pager-button:not([aria-disabled="true"]):hover {
+  background: var(--rp-wash);
+}
+.rp-console-shell .rp-page-header {
+  align-items: center;
+}
+.rp-console-shell .rp-page-header h1 {
+  font-weight: 600;
+  line-height: 1.25;
+}
+.rp-console-shell .rp-page-header p {
+  margin-top: 6px;
+  line-height: 1.5;
+}
+.rp-console-shell .rp-page-actions :is(button, a) {
+  min-height: 34px;
+  height: 34px;
+  font-size: 13px;
+}
+@media (max-width: 1220px) {
+  .rp-pulse-nav > :is(a, button) {
+    padding-inline: 9px;
+  }
+  .rp-pulse-bar-inner {
+    gap: 20px;
+  }
+}
+@media (min-width: 761px) and (max-width: 1130px) {
+  .rp-pulse-nav svg,
+  .rp-pulse-tools .rp-pulse-guide span {
+    display: none;
+  }
+  .rp-pulse-nav {
+    gap: 1px;
+  }
+  .rp-pulse-tools {
+    gap: 2px;
+  }
+  .rp-pulse-tools .rp-pulse-guide {
+    border: none;
+    padding: 0;
+    margin: 0;
+  }
+}
+@media (min-width: 761px) and (max-width: 965px) {
+  .rp-nav-short {
+    display: inline;
+  }
+  .rp-nav-long,
+  .rp-pulse-admin {
+    display: none;
+  }
+  .rp-pulse-bar-inner {
+    gap: 10px;
+  }
+  .rp-pulse-nav > :is(a, button) {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 760px) {
+  .rp-console-shell {
+    --rp-gutter: clamp(12px, 4.6vw, 20px);
+  }
+  .rp-console-content {
+    --rp-content-pad-top: 18px;
+    padding-bottom: 20px;
+  }
+  .rp-console-shell:has(.rp-pulse-nav) {
+    padding-bottom: calc(60px + env(safe-area-inset-bottom));
+  }
+  .rp-pulse-bar-inner {
+    height: 54px;
+    gap: 0;
+  }
+  .rp-pulse-bar .rp-brand {
+    font-size: 18px;
+    gap: 7px;
+  }
+  .rp-pulse-bar .rp-brand-mark {
+    width: 26px;
+    height: 26px;
+    flex-basis: 26px;
+  }
+  .rp-pulse-tools {
+    gap: 0;
+  }
+  .rp-pulse-tools .rp-pulse-guide {
+    border: none;
+    margin: 0;
+  }
+  .rp-pulse-tools :is(button, button[data-icon-only="true"]) {
+    min-width: 44px;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+  }
+  .rp-pulse-guide span,
+  .rp-nav-long {
+    display: none;
+  }
+  .rp-pulse-admin {
+    margin-right: 6px;
+    font-size: 11px;
+  }
+  .rp-pulse-admin svg {
+    display: none;
+  }
+  .rp-nav-short {
+    display: inline;
+  }
+  .rp-pulse-nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 30;
+    background: var(--rp-paper);
+    border-top: 1px solid var(--rp-line);
+    padding-bottom: env(safe-area-inset-bottom);
+    gap: 0;
+  }
+  .rp-pulse-nav > :is(a, button) {
+    flex: 1;
+    height: 59px;
+    padding: 0;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 11px;
+  }
+  .rp-pulse-nav > :is([aria-current="page"], [data-current="true"]) {
+    background: none;
+  }
+  .rp-pulse-nav svg {
+    width: 18px;
+    height: 18px;
+  }
+  .rp-console-shell .rp-page-actions :is(button, a),
+  .rp-console-shell .rp-filter-tabs > button {
+    height: 44px;
+  }
+  .rp-console-shell .rp-filter-tabs {
+    max-width: 100%;
+    overflow: auto;
+  }
+  .rp-console-shell .rp-page-header {
+    margin-bottom: 16px;
+    gap: 12px;
+  }
+  .rp-console-shell .rp-pager {
+    padding: 6px 0;
+  }
+  .rp-pager-sizes {
+    padding: 0;
+  }
+  .rp-pager-sizes button {
+    height: 44px;
+    min-width: 44px;
+  }
+  .rp-console-shell .rp-data-table-cards {
+    gap: 0;
+    padding: 0;
+  }
+  .rp-console-shell .rp-data-card {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding-inline: 0;
+  }
+  .rp-console-shell .rp-data-card + .rp-data-card {
+    border-top: 1px solid var(--rp-line);
+  }
+}
+@media (max-width: 374px) {
+  .rp-pulse-bar .rp-brand {
+    font-size: 16px;
+    gap: 4px;
+  }
+  .rp-pulse-tools .rp-pulse-guide {
+    display: none;
+  }
+  .rp-pulse-admin {
+    margin-right: 0;
+  }
+}

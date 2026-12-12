@@ -328,7 +328,7 @@ export function Usage() {
       <RequestTable
         requests={rows}
         resetKey={`${status}|${key}|${model}|${workspace}|${q}`}
-        pageSize={25}
+        pageSize={20}
         onOpen={(row) => openRequest(row.id)}
         footer={
           <span className="rp-usage-scope">

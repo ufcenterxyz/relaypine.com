@@ -33,7 +33,7 @@ import { KeyForm } from "../forms/key-form";
 
 // The snapshot returns at most this many keys.
 const keyCap = 500;
-const pageSize = 25;
+const pageSize = 20;
 
 // A name is cut for a dialog title, at a word when there is one; the whole
 // name stays in the tooltip.

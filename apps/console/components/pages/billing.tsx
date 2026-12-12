@@ -29,7 +29,7 @@ import {
 
 // The snapshot carries the newest entries of the ledger and nothing older.
 const LEDGER_CAP = 100;
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 20;
 
 const ledgerFilters = { kind: "all", q: "" };
 const filterKinds = ["all", "charge", "credit"] as const;
@@ -427,6 +427,7 @@ export function Billing() {
                 pageSize={pager.pageSize}
                 total={pager.total}
                 onPage={pager.setPage}
+                onPageSize={pager.setPageSize}
               />
             )}
           </div>
