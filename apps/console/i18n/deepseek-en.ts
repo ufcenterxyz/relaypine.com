@@ -14,9 +14,9 @@ export const deepseek = {
   limitsHelp:
     "DeepSeek publishes no per-key RPM or TPM limit and sends no rate-limit headers; these values are local guardrails. DeepSeek limits concurrency per account: 2,500 requests for deepseek-flash and 500 for deepseek-v4-pro, shared by all keys of the account. The default of 10 concurrent requests per key also bounds the gateway's own memory use; raise it only when the gateway has memory to spare.",
   quotaGroupHelp:
-    "Keys of one DeepSeek account share its balance and concurrency. DeepSeek keys have no quota group by default: give every key of one account the same group name, and each account its own.",
+    "Keys on a DeepSeek account share its balance and concurrency. The rate limit group starts blank. Use one group per account.",
   quotaGroupShared:
-    "Another DeepSeek key already uses this quota group. If this key belongs to a different DeepSeek account, give it its own group.",
+    "Another DeepSeek key already uses this rate limit group. If this key belongs to a different DeepSeek account, give it its own group.",
   verifyScope: "Checks model access and reads the account balance. No paid request is sent; prices are not imported.",
   balanceLabel: "Provider balance",
   balanceUpdated: "Updated {time}",

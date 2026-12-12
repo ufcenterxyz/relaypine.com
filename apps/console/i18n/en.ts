@@ -18,7 +18,7 @@ export const en = {
   modelsTitle: "Model catalog",
   modelsAdminTitle: "Model pricing",
   routingTitle: "Routing and limits",
-  upstreamsTitle: "API hosts and credentials",
+  upstreamsTitle: "Upstreams",
   customersTitle: "Customer workspaces",
   proxiesTitle: "Proxy connections",
   workspace: "Workspace",
@@ -146,7 +146,7 @@ export const en = {
   entryType: "Type",
   reference: "Reference",
   upstreamsDescription:
-    "Manage official and compatible API hosts, credentials, and shared quota groups.",
+    "Manage API hosts, keys and rate limit groups. Track subscriptions and quota packs.",
   hosts: "API hosts",
   credentials: "Credentials",
   addHost: "Add API host",
@@ -170,7 +170,7 @@ export const en = {
     "Required for a key that is not bound to a workspace. For a workspace-bound key, leave empty or enter its matching workspace ID. This value is sent with this upstream key.",
   invalidAnthropicWorkspace:
     "Use a workspace ID starting with wrkspc_, followed by letters and numbers (up to 128 characters).",
-  quotaGroup: "Shared quota group",
+  quotaGroup: "Shared rate limit group",
   proxy: "Egress proxy",
   budgetHelp:
     "A zero budget disables the local budget cap. This is not a live provider balance.",
@@ -259,10 +259,10 @@ export const en = {
     "Suggestions apply only to settings you have not edited. Check Advanced settings before saving.",
   credentialEditPreserved:
     "Your saved settings and current edits have been preserved.",
-  credentialImportLimits: "Use suggested limits and quota group",
-  credentialLimitsImported: "Suggested limits and quota group applied",
+  credentialImportLimits: "Use suggested rate limits and group",
+  credentialLimitsImported: "Suggested rate limits and group applied",
   credentialImportLimitsHelp:
-    "This replaces RPM, TPM, concurrency, and the shared quota group. It also disables the credential if the provider reports zero capacity. Other settings stay unchanged until you save.",
+    "This replaces RPM, TPM, concurrency, and the shared rate limit group. It also disables the credential if the provider reports zero capacity. Other settings stay unchanged until you save.",
   credentialVerificationScope:
     "Checks model access only; no paid request is sent. Balance and prices are not imported.",
   credentialAutoName: "Generated from the selected host. You can rename it.",

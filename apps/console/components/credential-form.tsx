@@ -17,6 +17,7 @@ import {
   Check,
   Eye,
   EyeOff,
+  Plus,
   RefreshCw,
   KeyRound,
 } from "lucide-react";
@@ -32,6 +33,7 @@ import type {
   Endpoint,
   Proxy,
   UpstreamBalance,
+  UpstreamPlan,
 } from "@/lib/types";
 import {
   deepSeekHost,
@@ -41,6 +43,7 @@ import {
 } from "@/lib/vendors";
 import { BusyButton, Dialog, ErrorBox, InfoTip } from "./shared";
 import { UpstreamBalanceCell } from "./deepseek";
+import { PlanDialog } from "./upstream-plans";
 
 interface CredentialDefaults {
   name: string;
@@ -151,6 +154,9 @@ const hostLabel = (endpoint: Endpoint) =>
 export function CredentialForm({
   credential,
   credentials = [],
+  plans,
+  initialPlanId,
+  onSavePlan,
   endpoints,
   proxies,
   onSave,
@@ -159,6 +165,9 @@ export function CredentialForm({
 }: {
   credential?: Credential;
   credentials?: Credential[];
+  plans: UpstreamPlan[];
+  initialPlanId?: string;
+  onSavePlan: (plan: UpstreamPlan) => Promise<UpstreamPlan>;
   endpoints: Endpoint[];
   proxies: Proxy[];
   onSave: (body: unknown) => Promise<void>;
@@ -184,8 +193,13 @@ export function CredentialForm({
   const [reveal, setReveal] = useState(false);
   const sourceEdited = useRef(false);
   const [source, setSource] = useState<BillingSource>(
-    credential?.billing_source ?? "unclassified",
+    credential?.billing_source ?? (!credential && initialPlanId ? "plan_credits" : "unclassified"),
   );
+  const [planId, setPlanId] = useState((credential ? credential.plan_id : initialPlanId) ?? "");
+  const [creatingPlan, setCreatingPlan] = useState(false);
+  const [createdPlan, setCreatedPlan] = useState<UpstreamPlan | null>(null);
+  const availablePlans = createdPlan && !plans.some((plan) => plan.id === createdPlan.id)
+    ? [createdPlan, ...plans] : plans;
   const errorElement = useRef<HTMLDivElement | null>(null);
   const fieldsElement = useRef<HTMLDivElement | null>(null);
   const [errors, setErrors] = useState<Partial<Record<keyof Values, string>>>(
@@ -292,16 +306,22 @@ export function CredentialForm({
     if (key === "endpoint_id" && value === values.endpoint_id) return;
     if (key === "endpoint_id") {
       setReveal(false);
-      sourceEdited.current = false;
-      setSource(
-        value === credential?.endpoint_id
-          ? credential?.billing_source ?? "unclassified"
-          : "unclassified",
-      );
+      if (credential || values.secret.trim()) {
+        sourceEdited.current = false;
+        const original = value === credential?.endpoint_id;
+        setSource(original ? credential?.billing_source ?? "unclassified" : "unclassified");
+        setPlanId(original ? credential?.plan_id ?? "" : "");
+      }
     }
     if (key === "secret" && !sourceEdited.current && credential && values.endpoint_id === credential.endpoint_id) {
-      if (!values.secret.trim() && String(value).trim()) setSource("unclassified");
-      if (!String(value).trim()) setSource(credential.billing_source ?? "unclassified");
+      if (!values.secret.trim() && String(value).trim()) {
+        setSource("unclassified");
+        setPlanId("");
+      }
+      if (!String(value).trim()) {
+        setSource(credential.billing_source ?? "unclassified");
+        setPlanId(credential.plan_id ?? "");
+      }
     }
     touched.current.add(key);
     const clearDiscoveredWorkspace = key === "secret" && autoWorkspace.current;
@@ -467,6 +487,7 @@ export function CredentialForm({
       await onSave({
         ...(credential || {}),
         billing_source: source,
+        plan_id: source === "plan_credits" ? planId : "",
         name: values.name.trim(),
         endpoint_id: values.endpoint_id,
         secret: values.secret.trim(),
@@ -539,6 +560,20 @@ export function CredentialForm({
     />
   );
 
+  if (creatingPlan) {
+    return (
+      <PlanDialog
+        onClose={() => setCreatingPlan(false)}
+        onSave={async (plan) => {
+          const item = await onSavePlan(plan);
+          sourceEdited.current = true;
+          setCreatedPlan(item);
+          setSource("plan_credits");
+          setPlanId(item.id);
+        }}
+      />
+    );
+  }
   return (
     <Dialog
       isOpen
@@ -711,13 +746,51 @@ export function CredentialForm({
               onChange={(event) => {
                 sourceEdited.current = true;
                 setSource(event.target.value as BillingSource);
+                if (event.target.value !== "plan_credits") setPlanId("");
               }}
-              description={source === "plan_credits" ? up.planHelp : up.sourceHelp}
+              description={source === "plan_credits" ? up.planSelectorHelp : up.sourceHelp}
             >
               {Object.entries(sourceLabels()).map(([key, label]) => (
                 <SelectItem key={key}>{label}</SelectItem>
               ))}
             </Select>
+            {source === "plan_credits" && (
+              <div className="rp-plan-binding">
+                <Select
+                  label={up.planBinding}
+                  variant="bordered"
+                  isDisabled={saving}
+                  disallowEmptySelection
+                  selectedKeys={[planId || "none"]}
+                  onChange={(event) => {
+                    sourceEdited.current = true;
+                    setPlanId(event.target.value === "none" ? "" : event.target.value);
+                  }}
+                  description={up.planBindingHelp}
+                >
+                  {[
+                    { id: "none", name: up.noPlanBinding },
+                    ...availablePlans.filter((plan) => !plan.archived || plan.id === planId).map((plan) => ({
+                      id: plan.id,
+                      name: [plan.name, up.plansUi[plan.kind], plan.archived ? up.plansUi.archived : plan.next_date].filter(Boolean).join(" · "),
+                    })),
+                  ].map((item) => <SelectItem key={item.id}>{item.name}</SelectItem>)}
+                </Select>
+                <Button
+                  type="button"
+                  variant="light"
+                  size="sm"
+                  isDisabled={phase !== "idle"}
+                  startContent={<Plus size={14} />}
+                  onPress={() => { setReveal(false); setCreatingPlan(true); }}
+                >
+                  {up.addPlanInline}
+                </Button>
+                {createdPlan?.id === planId && (
+                  <p role="status" className="col-span-full text-xs text-success-700">{up.plansUi.added}</p>
+                )}
+              </div>
+            )}
             {anthropic && workspaceRequired && (
               <div className="space-y-3 rounded-[3px] border border-warning-200 bg-warning-50 p-4">
                 <p className="text-sm leading-6">

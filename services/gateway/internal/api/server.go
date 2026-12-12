@@ -120,6 +120,10 @@ func (s *Server) report(w http.ResponseWriter, err error) {
 		fail(w, 409, "endpoint_provider_locked", "A saved host's provider cannot change. Add a new host and enter its keys there.")
 	case errors.Is(err, store.ErrEndpointOriginLocked):
 		fail(w, 409, "endpoint_origin_locked", "This API host has saved keys. To change the scheme, hostname or port, add a new host and enter its keys there.")
+	case errors.Is(err, store.ErrInvalidUpstreamPlan):
+		fail(w, 400, "invalid_upstream_plan", "Check the plan name, kind, date, unit and amounts.")
+	case errors.Is(err, store.ErrInvalidPlanID):
+		fail(w, 400, "invalid_plan_id", "Choose an existing plan for a plan_credits API key or clear the plan.")
 	case errors.Is(err, store.ErrBillingSource):
 		fail(w, 400, "invalid_billing_source", "Choose metered, plan_credits or unclassified for an upstream API key.")
 	case errors.Is(err, store.ErrStoredKeyEndpointMismatch):
@@ -321,6 +325,18 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, user domain.User,
 			return
 		}
 		value.Official = value.OfficialVendor()
+		write(w, 200, value)
+	case "/api/admin/upstream-plans":
+		plan, err := readUpstreamPlan(r)
+		if err != nil {
+			s.report(w, store.ErrInvalidUpstreamPlan)
+			return
+		}
+		value, err := s.Store.SaveUpstreamPlan(ctx, plan)
+		if err != nil {
+			s.report(w, err)
+			return
+		}
 		write(w, 200, value)
 	case "/api/admin/credentials/discover":
 		s.discoverCredential(w, r, user)

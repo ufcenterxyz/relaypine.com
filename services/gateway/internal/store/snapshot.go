@@ -103,6 +103,9 @@ func (s *Store) Snapshot(ctx context.Context, user domain.User) (domain.Snapshot
 		if result.Endpoints, err = s.ListEndpoints(ctx); err != nil {
 			return result, err
 		}
+		if result.UpstreamPlans, err = s.listUpstreamPlans(ctx); err != nil {
+			return result, err
+		}
 		if result.Credentials, err = s.ListCredentials(ctx); err != nil {
 			return result, err
 		}

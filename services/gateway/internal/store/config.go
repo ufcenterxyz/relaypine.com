@@ -378,6 +378,9 @@ func (s *Store) BackupManagementKey(ctx context.Context, vendor string) (string,
 // saveCredentialTx validates and upserts a credential. backup states which kind
 // of endpoint the credential must belong to.
 func (s *Store) saveCredentialTx(ctx context.Context, tx *sql.Tx, c domain.Credential, backup bool) (domain.Credential, error) {
+	if c.PlanID != "" && c.BillingSource != "plan_credits" {
+		return c, ErrInvalidPlanID
+	}
 	switch c.BillingSource {
 	case "", "unclassified", "metered", "plan_credits":
 	default:
@@ -433,10 +436,18 @@ func (s *Store) saveCredentialTx(ctx context.Context, tx *sql.Tx, c domain.Crede
 			if err = json.Unmarshal(oldRaw, &old); err != nil {
 				return c, err
 			}
-			c.BillingSource = old.BillingSource
+			c.BillingSource, c.PlanID = old.BillingSource, old.PlanID
 		}
 		c.Secret, err = s.decrypt(encrypted, "credential:"+c.ID)
 		if err != nil {
+			return c, err
+		}
+	}
+	if c.PlanID != "" {
+		if _, err = loadUpstreamPlan(ctx, tx, c.PlanID); err != nil {
+			if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalidUpstreamPlan) {
+				return c, ErrInvalidPlanID
+			}
 			return c, err
 		}
 	}

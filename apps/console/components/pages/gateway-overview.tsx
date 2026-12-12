@@ -29,6 +29,7 @@ import {
 } from "@/lib/format";
 import { totalTokens } from "@/lib/images";
 import { needsPricing } from "@/lib/model-rates";
+import { planStatus } from "@/lib/plan-status";
 import { isErrorRequest, requestStatus } from "@/lib/status";
 import type { Credential, Endpoint, RequestLog, Snapshot } from "@/lib/types";
 import { upstreamRoutes } from "@/lib/upstream-routes";
@@ -242,6 +243,11 @@ function issuesFor(
     (proxy) => !proxy.enabled,
   ).length;
   const unpriced = state.models.filter(needsPricing).length;
+  // One manual plan can cover multiple keys. Its reminder never affects eligibility.
+  const plansToReview = new Set<string>();
+  for (const plan of state.upstream_plans ?? []) {
+    if (planStatus(plan) !== "normal") plansToReview.add(plan.id);
+  }
   if (unrouted.size)
     issues.push({
       title: plural(gw.unroutedOne, gw.unroutedMany, unrouted.size),
@@ -253,6 +259,12 @@ function issuesFor(
       title: plural(o.budgetOne, o.budgetMany, exhausted.length),
       detail: exhausted.length === 1 ? exhausted[0].name : o.reviewCredentials,
       href: "/app/upstreams?filter=budget-used",
+    });
+  if (plansToReview.size)
+    issues.push({
+      title: plural(gw.planOne, gw.planMany, plansToReview.size),
+      detail: gw.planReview,
+      href: "/app/upstreams?tab=plans",
     });
   if (disabledHosts)
     issues.push({

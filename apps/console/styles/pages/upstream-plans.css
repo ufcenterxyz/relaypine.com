@@ -1,0 +1,103 @@
+.rp-upstream-plans {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.rp-plans-header,
+.rp-plans-header h2,
+.rp-plan-keys {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rp-plans-header {
+  flex-wrap: wrap;
+  margin-bottom: 9px;
+}
+.rp-plans-header h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.rp-plans-header > button {
+  margin-left: auto;
+}
+.rp-plans-header h2 span,
+.rp-plan-cell small,
+.rp-plan-muted,
+.rp-plans-help {
+  font-size: 12px;
+  line-height: 1.6;
+  font-weight: 400;
+  color: var(--rp-muted);
+}
+.rp-upstream-plans > .rp-plans-help {
+  margin-bottom: 18px;
+}
+.rp-plan-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+}
+.rp-plan-name {
+  font-weight: 600;
+  width: clamp(120px, 16vw, 280px);
+}
+.rp-plan-amount {
+  color: var(--rp-muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rp-plan-amount strong {
+  color: var(--rp-ink);
+  font-weight: 600;
+}
+.rp-plan-amount[data-empty="true"] strong {
+  color: var(--rp-danger);
+}
+.rp-plan-meter {
+  width: min(100%, 150px);
+  height: 4px;
+  background: var(--rp-line);
+  overflow: hidden;
+  border-radius: 2px;
+}
+.rp-plan-meter i {
+  display: block;
+  height: 100%;
+  background: var(--rp-accent);
+}
+.rp-plan-keys {
+  min-height: 36px;
+  gap: 6px;
+  color: var(--rp-accent);
+  cursor: pointer;
+}
+.rp-plan-keys:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rp-plan-fields {
+  display: grid;
+  gap: 14px 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-block: 12px;
+}
+.rp-plan-fields > :first-child,
+.rp-plan-fields > :nth-child(4) {
+  grid-column: 1 / -1;
+}
+@media (max-width: 719.98px) {
+  .rp-plan-cell {
+    align-items: flex-end;
+  }
+  .rp-plan-name {
+    width: auto;
+    max-width: 45vw;
+  }
+}
+@media (max-width: 489.98px) {
+  .rp-plan-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

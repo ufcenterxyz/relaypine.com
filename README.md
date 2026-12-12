@@ -72,9 +72,11 @@ Published model lists are filtered by protocol, enabled state, and access-key pe
 
 ### Upstream API funding
 
-Use a provider-issued API key for each primary credential. Keep personal login tokens, cookies and account exports out of the gateway. If a subscription grants API credits, use an API key belonging to the credited account. Select **Plan API credits** under **API funding** to find those keys later. Select **Pay as you go** for ordinary API billing. Existing keys stay **Unclassified** until labeled.
+Enter only a provider-issued API key. Keep cookies, login tokens and account exports out of the gateway. In **Upstreams → Keys and hosts**, set **API funding** to **Pay as you go** or **Subscription / pack**. Existing keys stay **Unclassified** until labeled.
 
-These labels only organize keys. Verify allowance resets and overage terms with the provider. The gateway continues to apply its configured model prices and local budgets. A key with a zero budget has no local spending cap. Hosts with saved keys keep their original scheme, hostname and port. To move to a new origin, add an API host and supply the key again.
+In **Subscriptions and packs**, record a monthly plan or quota pack once. Link each key drawing from it to that plan. Set a renewal or expiry date and update the remaining allowance manually. A blank balance means unknown. Zero means depleted. The dashboard flags plans due in the next seven days, past their date, or with no remaining allowance. Archive a plan to stop reminders while keeping its key links.
+
+Verify resets and overage terms with the provider. Plan records do not change routing, rate limits, model prices, local budgets or settlement. A zero local key budget means no spending cap. Hosts with saved keys keep their original scheme, hostname and port. To change origin, add a host and supply the key again.
 
 ## Client connections
 

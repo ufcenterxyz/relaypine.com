@@ -45,6 +45,6 @@ export const routingEn = {
   balancedSelect:
     "Balanced — load plus the share of the local budget cap already spent",
   eligibilityNote:
-    "A credential is eligible when it and its host are enabled, it may serve the model, and its local budget cap is not spent. A credential in cooldown ranks last, and one at its own rate limit ranks lower. Credentials in the same quota group share capacity.",
+    "A credential is eligible when it and its host are enabled, it may serve the model, and its local budget cap is not spent. A credential in cooldown ranks last, and one at its own rate limit ranks lower. Credentials in the same rate limit group share capacity.",
 } as const;
 export type routingCopy = typeof routingEn;

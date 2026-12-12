@@ -1,13 +1,75 @@
 /* Styles that belong to the upstreams area only. Tokens and shared primitives
    live in globals.css and components.css. */
 
+/* A previous save must not cover a subsequent dialog's submit button. */
+body:has(.rp-dialog[role="dialog"]) .rp-upstream-saved {
+  visibility: hidden;
+  pointer-events: none;
+}
+.rp-upstream-nav {
+  display: flex;
+  gap: 24px;
+  margin: -10px 0 22px;
+  border-bottom: 1px solid var(--rp-line);
+  color: var(--rp-muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+.rp-upstream-nav a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.rp-upstream-nav a:hover,
+.rp-upstream-nav a[aria-current] {
+  color: var(--rp-accent);
+  border-bottom-color: currentColor;
+}
+.rp-funding-link {
+  color: var(--rp-accent);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.rp-funding-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rp-funding-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 6px 0 16px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rp-plan-binding {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+.rp-plan-binding > button {
+  margin-top: 6px;
+  min-height: 44px;
+  color: var(--rp-accent);
+}
+@media (max-width: 480px) {
+  .rp-upstream-nav { gap: 16px; font-size: 13px; }
+  .rp-plan-binding { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .rp-plan-binding > button { justify-self: start; margin: 0; }
+}
+
 /* --- Summary line ------------------------------------------------------- */
 .rp-upstream-summary {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 14px;
-  margin: -14px 0 22px;
+  margin: -6px 0 22px;
   color: var(--rp-muted);
   font-size: 13px;
   line-height: 1.7;

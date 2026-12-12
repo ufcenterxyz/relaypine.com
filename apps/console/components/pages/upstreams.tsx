@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Button, Chip, Select, SelectItem, Skeleton, addToast } from "@heroui/react";
 import { Edit3, LifeBuoy, Plus, Power, RefreshCw } from "lucide-react";
 import { t, b, im, lm, ds, up } from "@/i18n";
 
 import { localBudgetLeft } from "@/lib/credential-budget";
 import { sourceLabels } from "@/lib/upstream-keys";
+import { planStatus } from "@/lib/plan-status";
 import { supportsBackup, upstreamRoutes } from "@/lib/upstream-routes";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import {
@@ -36,11 +38,13 @@ import type {
   ReportedLimit,
   RequestLog,
   UpstreamBalance,
+  UpstreamPlan,
 } from "@/lib/types";
 import { useConsole } from "../console-provider";
 import { BackupForm } from "../backup-form";
 import { UpstreamBalanceCell } from "../deepseek";
 import { CredentialForm } from "../credential-form";
+import { UpstreamPlans } from "../upstream-plans";
 import {
   BusyButton,
   DataTable,
@@ -238,7 +242,7 @@ function credentialHealth({
 
 // The filters of this page, which also live in the address bar: the admin
 // Overview links to ?filter=budget-used and ?filter=disabled-hosts.
-const urlDefaults = { filter: "all", q: "", source: "all" };
+const urlDefaults = { filter: "all", q: "", source: "all", plan: "" };
 const filterKeys = ["all", "attention", "budget-used", "disabled-hosts"] as const;
 type FilterKey = (typeof filterKeys)[number];
 const filterLabels = (): Record<FilterKey, string> => ({
@@ -680,7 +684,60 @@ function DisableDialog({
   );
 }
 
+function showSaved() {
+  addToast({ title: t.saved, color: "success", timeout: 2000, classNames: { base: "rp-upstream-saved" } });
+}
+
 export function Upstreams() {
+  const { state, refresh } = useConsole();
+  const router = useRouter();
+  const planTab = useSearchParams().get("tab") === "plans";
+  const plans = state.upstream_plans ?? [];
+  async function savePlan(input: UpstreamPlan) {
+    try {
+      const plan = await api<UpstreamPlan>("/api/admin/upstream-plans", input);
+      await refresh();
+      if (planTab) showSaved();
+      return plan;
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "invalid_upstream_plan") throw new Error(up.planSaveError);
+      if (e instanceof ApiError && e.code === "not_found") throw new Error(up.planUnavailable);
+      throw e;
+    }
+  }
+  if (!planTab) return <UpstreamKeys plans={plans} onSavePlan={savePlan} />;
+  const backupIDs = new Set((state.endpoints ?? []).filter(isBackup).map((item) => item.id));
+  return (
+    <>
+      <PageHeader title={t.upstreamsTitle} description={t.upstreamsDescription} />
+      <UpstreamNav planTab />
+      <UpstreamPlans
+        plans={plans}
+        credentials={(state.credentials ?? []).filter((key) => !backupIDs.has(key.endpoint_id))}
+        onSelect={(id) => router.push(`/app/upstreams?source=plan_credits&plan=${encodeURIComponent(id)}`)}
+        onSave={async (plan) => { await savePlan(plan); }}
+      />
+    </>
+  );
+}
+
+function UpstreamNav({ planTab = false }: { planTab?: boolean }) {
+  return (
+    <nav className="rp-upstream-nav" aria-label={t.upstreams}>
+      <Link href="/app/upstreams" aria-current={planTab ? undefined : "page"}>
+        {up.credentialsTab}
+      </Link>
+      <Link href="/app/upstreams?tab=plans" aria-current={planTab ? "page" : undefined}>
+        {up.subscriptionsTab}
+      </Link>
+    </nav>
+  );
+}
+
+function UpstreamKeys({ plans, onSavePlan }: {
+  plans: UpstreamPlan[];
+  onSavePlan: (plan: UpstreamPlan) => Promise<UpstreamPlan>;
+}) {
   const { state, refresh } = useConsole();
   const [filters, setFilters] = useUrlState(urlDefaults);
   const [form, setForm] = useState<FormConfig | null>(null);
@@ -838,10 +895,28 @@ export function Upstreams() {
     [filter],
   );
   const labels = sourceLabels();
-  const source = Object.hasOwn(labels, filters.source) ? filters.source : "all";
-  const inSource = source === "all" ? rows : rows.filter(
-    ({ credential }) => (credential.billing_source ?? "unclassified") === source,
+  const plansById = new Map(plans.map((plan) => [plan.id, plan]));
+  const boundPlan = plansById.get(filters.plan);
+  const source = filters.plan ? "plan_credits" : Object.hasOwn(labels, filters.source) ? filters.source : "all";
+  const inSource = source === "all" ? rows : rows.filter(({ credential }) =>
+    (credential.billing_source ?? "unclassified") === source &&
+    (!filters.plan || (credential.plan_id || "unlinked") === filters.plan),
   );
+  function fundingLabel(credential: Credential) {
+    const label = labels[credential.billing_source ?? "unclassified"];
+    const plan = credential.plan_id && plansById.get(credential.plan_id);
+    if (!plan) return label;
+    return (
+      <>
+        {label} · <button type="button" className="rp-funding-link"
+          onClick={() => setFilters({ ...urlDefaults, source: "plan_credits", plan: plan.id })}>
+          {plan.name}
+        </button>
+        {plan.archived && <span> · {up.plansUi.archived}</span>}
+        {planStatus(plan) !== "normal" && <span className="text-warning-700"> · {up.needsReview}</span>}
+      </>
+    );
+  }
   const searched = inSource.filter(matchesQuery);
   const visibleRows = searched.filter(matchesFilter);
   const hostMatchesQuery = useCallback(
@@ -871,9 +946,14 @@ export function Upstreams() {
   const enabledCredentials = credentials.filter((credential) => credential.enabled).length;
 
   async function save(path: string, body: unknown) {
-    await api(`/api/admin/${path}`, body);
+    try {
+      await api(`/api/admin/${path}`, body);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "invalid_plan_id") throw new Error(up.planUnavailable);
+      throw e;
+    }
     await refresh();
-    addToast({ title: t.saved, color: "success" });
+    showSaved();
   }
   async function toggleBackup(route: BackupRoute) {
     const enabled = !!route.credential?.enabled && route.endpoint.enabled;
@@ -1189,7 +1269,7 @@ export function Upstreams() {
           <Truncated text={host?.name ?? credential.endpoint_id} />
         </p>
         <code className="rp-upstream-secret">{credential.masked_key}</code>
-        <p className="rp-upstream-source">{labels[credential.billing_source ?? "unclassified"]}</p>
+        <p className="rp-upstream-source">{fundingLabel(credential)}</p>
         {host && !host.enabled && (
           <span className="rp-upstream-chip rp-upstream-chip-warn">
             {up.hostDisabledChip}
@@ -1247,6 +1327,7 @@ export function Upstreams() {
           </div>
         }
       />
+      <UpstreamNav />
       {/* One line of counts, each linking to its section. */}
       <p className="rp-upstream-summary">
         <a href="#rp-upstream-credentials">
@@ -1336,7 +1417,7 @@ export function Upstreams() {
           variant="bordered"
           selectedKeys={[source]}
           disallowEmptySelection
-          onChange={(event) => setFilters({ source: event.target.value })}
+          onChange={(event) => setFilters({ source: event.target.value, plan: "" })}
         >
           {Object.entries({ all: up.allSources, ...labels }).map(([key, label]) => (
             <SelectItem key={key}>{label}</SelectItem>
@@ -1350,6 +1431,20 @@ export function Upstreams() {
           className="rp-upstream-search"
         />
       </ListToolbar>
+      {filters.plan ? (
+        <div className="rp-funding-filter">
+          <span>{up.boundFilter} · {filters.plan === "unlinked" ? up.noPlanBinding : boundPlan?.name ?? up.planUnavailable}</span>
+          <button type="button" className="rp-funding-link" onClick={() => setFilters({ plan: "", source: "plan_credits" })}>
+            {up.clearPlanFilter}
+          </button>
+        </div>
+      ) : source === "plan_credits" && inSource.some(({ credential }) => !credential.plan_id) ? (
+        <div className="rp-funding-filter">
+          <button type="button" className="rp-funding-link" onClick={() => setFilters({ plan: "unlinked" })}>
+            {up.selectUnbound}
+          </button>
+        </div>
+      ) : null}
       </div>
 
       <section id="rp-upstream-credentials" className="rp-upstream-section">
@@ -1396,7 +1491,7 @@ export function Upstreams() {
         <DataTable
           caption={t.credentials}
           dense
-          resetKey={`${filter}:${source}:${filters.q}`}
+          resetKey={`${filter}:${source}:${filters.plan}:${filters.q}`}
           columns={[
             t.name,
             t.endpoint,
@@ -1425,7 +1520,7 @@ export function Upstreams() {
                   {" · "}
                   <code>{credential.masked_key}</code>
                   {" · "}
-                  {labels[credential.billing_source ?? "unclassified"]}
+                  {fundingLabel(credential)}
                 </p>
                 {/* The id is the only way to match the raw credential_id a
                     request detail prints. */}
@@ -1527,7 +1622,7 @@ export function Upstreams() {
         <div className="rp-upstream-table">
         <DataTable
           caption={t.hosts}
-          resetKey={`${filter}:${source}:${filters.q}`}
+          resetKey={`${filter}:${source}:${filters.plan}:${filters.q}`}
           columns={[
             t.name,
             t.provider,
@@ -1784,6 +1879,9 @@ export function Upstreams() {
       {credentialDialog && (
         <CredentialForm
           credential={credentialDialog.credential}
+          plans={plans}
+          initialPlanId={boundPlan?.archived ? undefined : boundPlan?.id}
+          onSavePlan={onSavePlan}
           credentials={credentials}
           endpoints={endpoints}
           proxies={proxies}

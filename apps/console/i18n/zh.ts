@@ -19,7 +19,7 @@ export const zh: Copy = {
   modelsTitle: "可用模型",
   modelsAdminTitle: "模型定价",
   routingTitle: "路由与限流",
-  upstreamsTitle: "API 地址与上游密钥",
+  upstreamsTitle: "上游服务",
   customersTitle: "客户工作空间",
   proxiesTitle: "代理连接",
   workspace: "工作空间",
@@ -139,7 +139,7 @@ export const zh: Copy = {
   billingDescription: "查看余额、请求预留与用量账本。",
   entryType: "类型",
   reference: "关联编号",
-  upstreamsDescription: "管理官方与兼容 API 地址、密钥和共享额度组。",
+  upstreamsDescription: "管理 API 地址、密钥与限流组，跟踪订阅和额度包的使用情况。",
   hosts: "API 地址",
   credentials: "上游密钥",
   addHost: "添加 API 地址",
@@ -161,7 +161,7 @@ export const zh: Copy = {
     "未绑定工作区的 Key 必须填写。已绑定工作区的 Key 可留空，或填写与其一致的工作区 ID。该值随这把上游 Key 一同发送。",
   invalidAnthropicWorkspace:
     "请填写以 wrkspc_ 开头、后接字母和数字的工作区 ID，总长度不超过 128 个字符。",
-  quotaGroup: "共享额度组",
+  quotaGroup: "共享限流组",
   proxy: "出口代理",
   budgetHelp: "预算为 0 时不设置本地预算上限。这不是供应商的实时余额。",
   unlimited: "无本地上限",
@@ -237,10 +237,10 @@ export const zh: Copy = {
   credentialUntouchedDefaults:
     "建议仅应用于尚未手动编辑的设置，保存前可在高级设置中检查。",
   credentialEditPreserved: "已保留原有设置和当前修改。",
-  credentialImportLimits: "使用建议限制与额度组",
-  credentialLimitsImported: "已应用建议限制与额度组",
+  credentialImportLimits: "使用建议的限流设置",
+  credentialLimitsImported: "已应用建议的限流设置",
   credentialImportLimitsHelp:
-    "替换 RPM、TPM、并发数和共享额度组。如果供应商报告容量为零，还会停用密钥。其余设置保持不变，保存后生效。",
+    "替换 RPM、TPM、并发数和共享限流组。如果供应商报告容量为零，还会停用密钥。其余设置保持不变，保存后生效。",
   credentialVerificationScope:
     "仅检查模型访问，不发送付费请求；余额和价格不会自动导入。",
   credentialAutoName: "根据所选 API 地址生成，可自行修改。",

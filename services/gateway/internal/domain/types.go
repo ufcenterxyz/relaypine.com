@@ -72,6 +72,7 @@ type Credential struct {
 	// BillingSource is operator metadata for an API key. Never use it to
 	// choose authentication, infer an account balance, or price a request.
 	BillingSource  string `json:"billing_source,omitempty"`
+	PlanID         string `json:"plan_id,omitempty"`
 	QuotaGroup     string `json:"quota_group"`
 	ProxyID        string `json:"proxy_id"`
 	Enabled        bool   `json:"enabled"`
@@ -386,6 +387,8 @@ type Snapshot struct {
 	Proxies     []Proxy         `json:"proxies,omitempty"`
 	Customers   []Tenant        `json:"customers,omitempty"`
 	Routing     RouteConfig     `json:"routing"`
+	// Only admin snapshots load plans. An empty list means none are registered.
+	UpstreamPlans []UpstreamPlan `json:"upstream_plans,omitzero"`
 	// ReportedLimits holds, per credential ID, the rate limits official
 	// upstreams stated in their latest responses. Operators only.
 	ReportedLimits map[string][]ReportedLimit `json:"reported_limits,omitempty"`

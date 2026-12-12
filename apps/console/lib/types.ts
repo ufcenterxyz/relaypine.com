@@ -75,6 +75,17 @@ export interface BackupCheck {
   checked_at: string;
 }
 export type BillingSource = "metered" | "plan_credits" | "unclassified";
+export interface UpstreamPlan {
+  id: string;
+  name: string;
+  archived?: boolean;
+  kind: "monthly" | "pack";
+  next_date: string;
+  unit: "requests" | "tokens" | "usd" | "credits";
+  allowance: number;
+  remaining?: number;
+  checked_at?: string;
+}
 export interface Credential {
   id: string;
   name: string;
@@ -82,6 +93,7 @@ export interface Credential {
   workspace_id: string;
   masked_key: string;
   billing_source?: BillingSource;
+  plan_id?: string;
   quota_group: string;
   proxy_id: string;
   enabled: boolean;
@@ -343,6 +355,7 @@ export interface Snapshot {
   ledger: LedgerEntry[];
   endpoints?: Endpoint[];
   credentials?: Credential[];
+  upstream_plans?: UpstreamPlan[];
   proxies?: Proxy[];
   customers?: Tenant[];
   routing: RouteConfig;
