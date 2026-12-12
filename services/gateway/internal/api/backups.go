@@ -60,6 +60,9 @@ func (s *Server) saveBackup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid_backup", "Choose OpenRouter or ZenMux and enter a valid API key.")
 		return
 	}
+	if rejectSessionInput(w, input.Secret) || rejectSessionInput(w, input.ManagementKey) {
+		return
+	}
 	vendor, ok := domain.FindBackupVendor(input.Vendor)
 	if !ok {
 		fail(w, 400, "invalid_backup", "Choose OpenRouter or ZenMux and enter a valid API key.")
@@ -139,6 +142,9 @@ func (s *Server) checkBackup(w http.ResponseWriter, r *http.Request, user domain
 	}
 	if read(r, &input) != nil || !validSecretInput(input.Secret) || !validSecretInput(input.ManagementKey) || len(input.ProxyID) > 64 {
 		fail(w, 400, "invalid_backup", "Choose OpenRouter or ZenMux and enter a valid API key.")
+		return
+	}
+	if rejectSessionInput(w, input.Secret) || rejectSessionInput(w, input.ManagementKey) {
 		return
 	}
 	vendor, ok := domain.FindBackupVendor(input.Vendor)

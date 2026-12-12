@@ -63,12 +63,15 @@ type Endpoint struct {
 	Official string `json:"official,omitempty"`
 }
 type Credential struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	EndpointID     string `json:"endpoint_id"`
-	WorkspaceID    string `json:"workspace_id"`
-	Secret         string `json:"-"`
-	MaskedKey      string `json:"masked_key"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	EndpointID  string `json:"endpoint_id"`
+	WorkspaceID string `json:"workspace_id"`
+	Secret      string `json:"-"`
+	MaskedKey   string `json:"masked_key"`
+	// BillingSource is operator metadata for an API key. Never use it to
+	// choose authentication, infer an account balance, or price a request.
+	BillingSource  string `json:"billing_source,omitempty"`
 	QuotaGroup     string `json:"quota_group"`
 	ProxyID        string `json:"proxy_id"`
 	Enabled        bool   `json:"enabled"`

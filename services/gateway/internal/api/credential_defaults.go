@@ -2,11 +2,26 @@ package api
 
 import (
 	"context"
+	"net/http"
 	"strings"
 
 	"relaypine.com/gateway/internal/domain"
 	"relaypine.com/gateway/internal/store"
 )
+
+// Reject common paste mistakes before either upstream discovery or storage.
+// Opaque secrets cannot be classified reliably. Never infer the billing
+// source from a key, or require branded key prefixes on compatible hosts.
+func rejectSessionInput(w http.ResponseWriter, secret string) bool {
+	value := strings.ToLower(strings.TrimSpace(secret))
+	for _, prefix := range []string{"{", "[", "authorization:", "bearer ", "cookie:", "x-api-key:", "sk-ant-oat", "rp_live_", "rps_"} {
+		if strings.HasPrefix(value, prefix) {
+			fail(w, http.StatusBadRequest, "upstream_api_key_required", "Enter only the upstream API key, without a header, session, sign-in token or RelayPine key.")
+			return true
+		}
+	}
+	return false
+}
 
 // Pointer fields distinguish omission from an invalid, explicitly supplied zero.
 // Creation may omit advanced settings; updates retain the full-object contract.

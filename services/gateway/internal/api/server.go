@@ -118,6 +118,10 @@ func (s *Server) report(w http.ResponseWriter, err error) {
 		fail(w, 400, "deepseek_host_requires_preset", "DeepSeek's official API is configured through the DeepSeek official host. Keep this host disabled and add your key to DeepSeek official instead.")
 	case errors.Is(err, store.ErrEndpointProviderLocked):
 		fail(w, 409, "endpoint_provider_locked", "A saved host's provider cannot change. Add a new host and enter its keys there.")
+	case errors.Is(err, store.ErrEndpointOriginLocked):
+		fail(w, 409, "endpoint_origin_locked", "This API host has saved keys. To change the scheme, hostname or port, add a new host and enter its keys there.")
+	case errors.Is(err, store.ErrBillingSource):
+		fail(w, 400, "invalid_billing_source", "Choose metered, plan_credits or unclassified for an upstream API key.")
 	case errors.Is(err, store.ErrStoredKeyEndpointMismatch):
 		fail(w, 400, "stored_key_endpoint_mismatch", "To move this key to another host, enter its API key again. A saved key is used only with the host it was saved for.")
 	case errors.Is(err, store.ErrModelVendorName):
@@ -332,6 +336,9 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, user domain.User,
 		var input credentialInput
 		if read(r, &input) != nil || input.EndpointID == "" || len(input.SecretValue) > 4096 || strings.ContainsAny(input.SecretValue, "\r\n\x00") {
 			fail(w, 400, "invalid_credential", "Choose an endpoint and enter a valid API key.")
+			return
+		}
+		if rejectSessionInput(w, input.SecretValue) {
 			return
 		}
 		v, endpoint, err := s.credentialValues(ctx, input)

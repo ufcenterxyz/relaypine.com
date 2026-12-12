@@ -28,6 +28,9 @@ func (s *Server) discoverCredential(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 	input.Secret, input.WorkspaceID = strings.TrimSpace(input.Secret), strings.TrimSpace(input.WorkspaceID)
+	if rejectSessionInput(w, input.Secret) {
+		return
+	}
 	if !domain.ValidAnthropicWorkspaceID(input.WorkspaceID) {
 		s.report(w, store.ErrInvalidWorkspaceID)
 		return

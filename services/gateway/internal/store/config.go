@@ -30,6 +30,8 @@ var (
 	// which its credentials, models and routing were set up for, and keeps the
 	// ID deepseek-official for DeepSeek's preset.
 	ErrEndpointProviderLocked = errors.New("a saved endpoint's provider cannot change")
+	ErrEndpointOriginLocked   = errors.New("an endpoint with saved credentials cannot change origin")
+	ErrBillingSource          = errors.New("unsupported API key billing source")
 	// ErrStoredKeyEndpointMismatch refuses to move a saved key to another
 	// endpoint without entering it again, so a key is never sent to an
 	// upstream it was not given for.
@@ -154,6 +156,25 @@ func (s *Store) ListProxies(ctx context.Context) ([]domain.Proxy, error) {
 	return out, rows.Err()
 }
 
+// A path edit (e.g. adding /v1) stays on the same origin. An explicit
+// default port and an omitted port refer to the same destination.
+func sameEndpointOrigin(previous string, next *url.URL) bool {
+	old, err := url.Parse(previous)
+	if err != nil || old.Scheme != next.Scheme || !strings.EqualFold(old.Hostname(), next.Hostname()) {
+		return false
+	}
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		if u.Scheme == "https" {
+			return "443"
+		}
+		return "80"
+	}
+	return port(old) == port(next)
+}
+
 // SaveEndpoint creates or updates an OpenAI-, Anthropic- or DeepSeek-provider
 // endpoint. A DeepSeek endpoint is a vendor preset: it is stored with
 // DeepSeek's address and Bearer authentication whatever the caller sends,
@@ -232,6 +253,17 @@ func (s *Store) SaveEndpoint(ctx context.Context, e domain.Endpoint) (domain.End
 		}
 		if old.Provider != e.Provider {
 			return e, ErrEndpointProviderLocked
+		}
+		// saveCredentialTx holds a shared lock on this same endpoint row.
+		// Include disabled keys: they can still be used for discovery.
+		if !sameEndpointOrigin(old.BaseURL, u) {
+			var bound bool
+			if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM credentials WHERE endpoint_id=?)", e.ID).Scan(&bound); err != nil {
+				return e, err
+			}
+			if bound {
+				return e, ErrEndpointOriginLocked
+			}
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return e, err
@@ -346,6 +378,11 @@ func (s *Store) BackupManagementKey(ctx context.Context, vendor string) (string,
 // saveCredentialTx validates and upserts a credential. backup states which kind
 // of endpoint the credential must belong to.
 func (s *Store) saveCredentialTx(ctx context.Context, tx *sql.Tx, c domain.Credential, backup bool) (domain.Credential, error) {
+	switch c.BillingSource {
+	case "", "unclassified", "metered", "plan_credits":
+	default:
+		return c, ErrBillingSource
+	}
 	c.WorkspaceID = strings.TrimSpace(c.WorkspaceID)
 	if !domain.ValidAnthropicWorkspaceID(c.WorkspaceID) {
 		return c, ErrInvalidWorkspaceID
@@ -388,6 +425,15 @@ func (s *Store) saveCredentialTx(ctx context.Context, tx *sql.Tx, c domain.Crede
 		// needs the key entered again.
 		if oldEndpointID != c.EndpointID {
 			return c, ErrStoredKeyEndpointMismatch
+		}
+		// Older clients don't send the label when toggling or editing a key.
+		// With a new secret the label must be supplied again.
+		if c.BillingSource == "" {
+			var old domain.Credential
+			if err = json.Unmarshal(oldRaw, &old); err != nil {
+				return c, err
+			}
+			c.BillingSource = old.BillingSource
 		}
 		c.Secret, err = s.decrypt(encrypted, "credential:"+c.ID)
 		if err != nil {
