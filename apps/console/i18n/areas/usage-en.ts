@@ -11,6 +11,10 @@ export const usageEn = {
   resize: "Resize request details",
   placeholder: "Model, key or request ID",
   inputOutput: "Input / output",
+  cacheReads: "Input tokens read from cache",
+  cacheWrites: "Input tokens written to cache",
+  outsideSample: "The selected request is outside this sample.",
+  outsideList: "The selected request is outside this list.",
 
   filterStatus: "Filter requests by status",
   search: "Search model, ID, status, error code or key",
@@ -57,6 +61,7 @@ export const usageEn = {
   tokensCount: "{count} tokens",
   // Request detail.
   copyLink: "Copy link",
+  recordedError: "Error in the request log",
   requestNotFound: "No request with this ID exists in this workspace.",
   // The gateway's own refusal when the upstream sent no readable message
   // (services/gateway/internal/relay/upstream_error.go, contracts/http.md).

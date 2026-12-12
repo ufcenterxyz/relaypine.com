@@ -1,11 +1,13 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Button, Chip, Skeleton, addToast } from "@heroui/react";
+import { Button, Chip, Select, SelectItem, Skeleton, addToast } from "@heroui/react";
 import { Edit3, LifeBuoy, Plus, Power, RefreshCw } from "lucide-react";
 import { t, b, im, lm, ds, up } from "@/i18n";
 
 import { localBudgetLeft } from "@/lib/credential-budget";
+import { sourceLabels } from "@/lib/upstream-keys";
+import { supportsBackup, upstreamRoutes } from "@/lib/upstream-routes";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import {
   count,
@@ -24,14 +26,12 @@ import {
   hostNameAfterPreset,
   isDeepSeekEndpoint,
   isLegacyDeepSeekHost,
-  routable,
   vendorLabel,
 } from "@/lib/vendors";
 import type {
   BackupBalance,
   Credential,
   Endpoint,
-  Model,
   Proxy,
   ReportedLimit,
   RequestLog,
@@ -81,6 +81,7 @@ const hostPresets: Record<string, { base_url: string; auth_mode: string }> = {
 export function hostError(error: unknown) {
   if (error instanceof ApiError && error.code === "deepseek_host_requires_preset") return new Error(ds.hostRequiresPreset);
   if (error instanceof ApiError && error.code === "endpoint_provider_locked") return new Error(ds.providerLocked);
+  if (error instanceof ApiError && error.code === "endpoint_origin_locked") return new Error(up.originLocked);
   return error;
 }
 
@@ -89,10 +90,11 @@ export function hostError(error: unknown) {
 // snapshot holds the latest 100 requests, so this is a statement about that
 // window and never a live health check: the UI says so wherever it shows one.
 
-// The five states the console prints for a key, in the order they win.
+// The states the console prints for a key, in the order they win.
 type CredentialHealthKind =
   | "disabled"
   | "budget"
+  | "unmatched"
   | "failing"
   | "healthy"
   | "idle";
@@ -143,6 +145,8 @@ function credentialRequestsById(
     (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
   );
   for (const request of ordered) {
+    // An unfinished request has no final outcome for the health indicator.
+    if (request.status === "in_progress") continue;
     const entries = [...(request.attempts ?? [])];
     // A request that was not rerouted lists no attempts: the key that served
     // it is the one on the request, with the request's own error, if any.
@@ -186,11 +190,13 @@ function credentialHealth({
   host,
   proxy,
   requests,
+  matched,
 }: {
   credential: Credential;
   host?: Endpoint;
   proxy?: Proxy;
   requests: CredentialRequest[];
+  matched: boolean;
 }): CredentialHealth {
   const failures = requests.filter((request) => request.outcome !== "served");
   const base = {
@@ -204,9 +210,9 @@ function credentialHealth({
   };
   const blocker: CredentialBlocker | undefined = !credential.enabled
     ? "key"
-    : host && !host.enabled
+    : !host?.enabled
       ? "host"
-      : proxy && !proxy.enabled
+      : credential.proxy_id && !proxy?.enabled
         ? "proxy"
         : undefined;
   if (blocker)
@@ -221,6 +227,8 @@ function credentialHealth({
     };
   if (localBudgetLeft(credential) <= 0)
     return { ...base, kind: "budget", tone: "warning", needsAttention: true };
+  if (!matched)
+    return { ...base, kind: "unmatched", tone: "warning", needsAttention: true };
   if (!requests.length)
     return { ...base, kind: "idle", tone: "neutral", needsAttention: false };
   if (requests[0].outcome !== "served")
@@ -230,7 +238,7 @@ function credentialHealth({
 
 // The filters of this page, which also live in the address bar: the admin
 // Overview links to ?filter=budget-used and ?filter=disabled-hosts.
-const urlDefaults = { filter: "all", q: "" };
+const urlDefaults = { filter: "all", q: "", source: "all" };
 const filterKeys = ["all", "attention", "budget-used", "disabled-hosts"] as const;
 type FilterKey = (typeof filterKeys)[number];
 const filterLabels = (): Record<FilterKey, string> => ({
@@ -245,6 +253,7 @@ const healthLabels = () => ({
   failing: up.healthFailing,
   idle: up.healthIdle,
   budget: up.healthBudgetUsed,
+  unmatched: up.healthUnmatched,
   disabled: up.healthDisabled,
 } as const);
 
@@ -315,18 +324,20 @@ function HealthCell({
           : up.healthKeyDisabled
       : health.kind === "budget"
         ? up.healthBudgetDetail
-        : health.kind === "idle"
-          ? up.healthNoTraffic
-          : health.kind === "failing"
-            ? health.lastError?.code
-              ? up.healthLastError
-                  .replace("{code}", health.lastError.code)
-                  .replace("{when}", relativeTime(health.lastError.at))
-              : up.healthLastErrorNoCode.replace(
-                  "{when}",
-                  relativeTime(health.lastError?.at ?? health.lastUsed ?? ""),
-                )
-            : succeeded;
+        : health.kind === "unmatched"
+          ? up.healthUnmatchedDetail
+          : health.kind === "idle"
+            ? up.healthNoTraffic
+            : health.kind === "failing"
+              ? health.lastError?.code
+                ? up.healthLastError
+                    .replace("{code}", health.lastError.code)
+                    .replace("{when}", relativeTime(health.lastError.at))
+                : up.healthLastErrorNoCode.replace(
+                    "{when}",
+                    relativeTime(health.lastError?.at ?? health.lastUsed ?? ""),
+                  )
+              : succeeded;
   const second =
     health.kind === "failing"
       ? failed
@@ -778,17 +789,8 @@ export function Upstreams() {
       setRefreshingUpstream(false);
     }
   }
-  // An enabled key whose host can route no enabled model needs models.
-  const needsModels = credentials.some((credential) => {
-    const endpoint = state.endpoints?.find(
-      (host) => host.id === credential.endpoint_id,
-    );
-    return (
-      credential.enabled &&
-      !!endpoint?.enabled &&
-      !state.models.some((model) => model.enabled && routable(model, endpoint))
-    );
-  });
+  const routes = useMemo(() => upstreamRoutes(state), [state]);
+  const needsModels = routes.primary.some((key) => !routes.available.has(key.id));
 
   // Health comes from the loaded requests, once for the whole page.
   const rows = useMemo<CredentialRow[]>(() => {
@@ -805,11 +807,12 @@ export function Upstreams() {
           host,
           proxy,
           requests: index.get(credential.id) ?? [],
+          matched: routes.available.has(credential.id),
         }),
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.requests, state.credentials, state.endpoints, state.proxies]);
+  }, [state.requests, state.credentials, state.endpoints, state.proxies, routes]);
 
   const filter = (filterKeys as readonly string[]).includes(filters.filter)
     ? (filters.filter as FilterKey)
@@ -834,7 +837,12 @@ export function Upstreams() {
     },
     [filter],
   );
-  const searched = rows.filter(matchesQuery);
+  const labels = sourceLabels();
+  const source = Object.hasOwn(labels, filters.source) ? filters.source : "all";
+  const inSource = source === "all" ? rows : rows.filter(
+    ({ credential }) => (credential.billing_source ?? "unclassified") === source,
+  );
+  const searched = inSource.filter(matchesQuery);
   const visibleRows = searched.filter(matchesFilter);
   const hostMatchesQuery = useCallback(
     (endpoint: Endpoint) =>
@@ -844,19 +852,19 @@ export function Upstreams() {
       endpoint.provider.toLowerCase().includes(query),
     [query],
   );
-  const hostMatchesFilter = useCallback(
-    (endpoint: Endpoint) => {
-      const own = rows.filter((row) => row.host?.id === endpoint.id);
-      if (filter === "attention")
-        return !endpoint.enabled || own.some((row) => row.health.needsAttention);
-      if (filter === "budget-used")
-        return own.some((row) => budgetUsedUp(row.credential));
-      if (filter === "disabled-hosts") return !endpoint.enabled;
-      return true;
-    },
-    [filter, rows],
+  const hostMatchesFilter = (endpoint: Endpoint) => {
+    const own = inSource.filter((row) => row.host?.id === endpoint.id);
+    if (filter === "attention")
+      return !endpoint.enabled || own.some((row) => row.health.needsAttention);
+    if (filter === "budget-used")
+      return own.some((row) => budgetUsedUp(row.credential));
+    if (filter === "disabled-hosts") return !endpoint.enabled;
+    return true;
+  };
+  const selectedHosts = new Set(inSource.map((row) => row.host?.id));
+  const searchedHosts = endpoints.filter(
+    (host) => (source === "all" || selectedHosts.has(host.id)) && hostMatchesQuery(host),
   );
-  const searchedHosts = endpoints.filter(hostMatchesQuery);
   const visibleHosts = searchedHosts.filter(hostMatchesFilter);
   const attention = rows.filter((row) => row.health.needsAttention).length;
   const enabledHosts = endpoints.filter((endpoint) => endpoint.enabled).length;
@@ -873,7 +881,7 @@ export function Upstreams() {
     const run = () =>
       save("backups", { vendor: route.vendor, enabled: !enabled, proxy_id: route.credential?.proxy_id ?? "" });
     if (enabled) {
-      const other = backups.find((item) => item.vendor !== route.vendor);
+      const other = routes.backups.find((item) => item.vendor !== route.vendor);
       setDisable({
         title: up.disableBackupTitle.replace("{name}", route.name),
         body: up.disableBackupBody,
@@ -902,6 +910,9 @@ export function Upstreams() {
     }
   }
   function hostForm(endpoint?: Endpoint) {
+    // Disabled credentials are still bound, including during discovery.
+    const bound = endpoint && credentials.some((key) => key.endpoint_id === endpoint.id);
+
     // DeepSeek's addresses are fixed, and a saved host keeps its provider.
     const deepSeek = (values: FormValues) => values.provider === "deepseek";
     const legacy = (values: FormValues) =>
@@ -928,7 +939,19 @@ export function Upstreams() {
           label: t.baseURL,
           required: true,
           readOnly: deepSeek,
-          description: (values) => (deepSeek(values) ? ds.hostLocked : legacy(values) ? ds.legacyHostHelp : undefined),
+          description: (values) => deepSeek(values)
+            ? ds.hostLocked
+            : [bound && up.originLocked, legacy(values) && ds.legacyHostHelp].filter(Boolean).join(" "),
+          validate: (value) => {
+            try {
+              const url = new URL(value);
+              if (!["https:", "http:"].includes(url.protocol)) return t.urlRequired;
+              if (endpoint && bound && url.origin !== new URL(endpoint.base_url).origin)
+                return up.originLocked;
+            } catch {
+              return t.urlRequired;
+            }
+          },
         },
         {
           key: "auth_mode",
@@ -968,12 +991,6 @@ export function Upstreams() {
           : values,
       onSubmit: async (values) => {
         try {
-          const url = new URL(String(values.base_url));
-          if (!["https:", "http:"].includes(url.protocol)) throw new Error();
-        } catch {
-          throw new Error(t.urlRequired);
-        }
-        try {
           await save("endpoints", {
             // official is computed by the gateway and never saved.
             ...Object.fromEntries(Object.entries(values).filter(([key]) => key !== "official")),
@@ -990,89 +1007,56 @@ export function Upstreams() {
   function credentialForm(credential?: Credential) {
     setCredentialDialog({ credential });
   }
-  // The models an endpoint may serve, and the ones nothing else can serve.
-  function modelsOnlyOn(endpoint: Endpoint): Model[] {
-    const others = endpoints.filter(
-      (item) => item.id !== endpoint.id && item.enabled,
-    );
-    return (state.models ?? []).filter(
-      (model) =>
-        model.enabled &&
-        routable(model, endpoint) &&
-        !others.some((other) => routable(model, other)),
+  // Evaluate each enabled model separately. Another key might cover only a
+  // subset, and a backup is never interchangeable with a primary route.
+  function routeImpact(removed: (key: Credential) => boolean) {
+    const affected = routes.coverage.filter(({ keys }) => keys.some(removed));
+    const lost = affected.filter(({ keys }) => keys.every(removed));
+    if (!affected.length) return <li>{up.disableNoMatch}</li>;
+    const backup = routes.backups[0];
+    const possible = backup ? lost.filter(({ model }) => supportsBackup(model)) : [];
+    return (
+      <>
+        <li>
+          {lost.length
+            ? plural(up.disableModelsOnlyOne, up.disableModelsOnly, lost.length)
+            : up.disableNoModelsOnly}
+          {lost.length > 0 && (
+            <span className="rp-upstream-impact-names">
+              {" "}{lost.map(({ model }) => model.id).join(", ")}
+            </span>
+          )}
+        </li>
+        {lost.length > 0 && (
+          <li>
+            {backup && possible.length
+              ? up.disableBackupCovers
+                  .replace("{name}", backup.name)
+                  .replace("{models}", possible.map(({ model }) => model.id).join(", "))
+              : up.disableNoBackup}
+          </li>
+        )}
+        <li>{up.disableRouteCaveat}</li>
+      </>
     );
   }
   function hostImpact(endpoint: Endpoint) {
     const own = credentials.filter(
-      (credential) => credential.endpoint_id === endpoint.id,
+      (credential) => credential.endpoint_id === endpoint.id && credential.enabled,
     );
-    const only = modelsOnlyOn(endpoint);
-    const backup = backups[0];
     return (
       <ul className="rp-upstream-impact">
         {own.length > 0 && (
           <li>
             {plural(up.disableCredentialsStopOne, up.disableCredentialsStop, own.length)}{" "}
             <span className="rp-upstream-impact-names">
-              {own
-                .slice(0, 3)
-                .map((credential) => credential.name)
-                .join(", ")}
+              {own.slice(0, 3).map((credential) => credential.name).join(", ")}
               {own.length > 3 &&
                 ` ${up.disableAndMore.replace("{count}", count(own.length - 3))}`}
             </span>
           </li>
         )}
-        <li>
-          {only.length === 0
-            ? up.disableNoModelsOnly
-            : plural(up.disableModelsOnlyOne, up.disableModelsOnly, only.length)}
-        </li>
-        {only.length > 0 && (
-          <li>
-            {backup
-              ? up.disableBackupCovers.replace("{name}", backup.name)
-              : up.disableNoBackup}
-          </li>
-        )}
-        {only.length > 0 && <li>{up.disableResponsesNote}</li>}
-      </ul>
-    );
-  }
-  function credentialImpact(row: CredentialRow) {
-    const host = row.host;
-    const served = (state.models ?? []).filter(
-      (model) => model.enabled && !!host && routable(model, host),
-    );
-    const others = credentials.filter((other) => {
-      if (other.id === row.credential.id || !other.enabled) return false;
-      const otherHost = endpoints.find((item) => item.id === other.endpoint_id);
-      return (
-        !!otherHost?.enabled &&
-        served.some((model) => routable(model, otherHost))
-      );
-    });
-    return (
-      <ul className="rp-upstream-impact">
-        <li>
-          {(served.length === 0
-            ? up.disableCredentialServesNone
-            : plural(
-                up.disableCredentialServesOne,
-                up.disableCredentialServes,
-                served.length,
-              )
-          ).replace("{host}", host?.name ?? row.credential.endpoint_id)}
-        </li>
-        <li>
-          {others.length === 0
-            ? up.disableCredentialNoOthers
-            : plural(
-                up.disableCredentialOthersOne,
-                up.disableCredentialOthers,
-                others.length,
-              )}
-        </li>
+        {routeImpact((key) => key.endpoint_id === endpoint.id)}
       </ul>
     );
   }
@@ -1096,13 +1080,16 @@ export function Upstreams() {
           run,
         });
       } else {
-        const entry = rows.find((item) => item.credential.id === row.id);
         setDisable({
           title: up.disableCredentialTitle.replace("{name}", row.name),
           body: up.disableCredentialBody,
           action: up.disableCredentialAction.replace("{name}", actionName(row.name)),
           fullAction: up.disableCredentialAction.replace("{name}", row.name),
-          impact: entry ? credentialImpact(entry) : null,
+          impact: (
+            <ul className="rp-upstream-impact">
+              {routeImpact((key) => key.id === row.id)}
+            </ul>
+          ),
           run,
         });
       }
@@ -1202,6 +1189,7 @@ export function Upstreams() {
           <Truncated text={host?.name ?? credential.endpoint_id} />
         </p>
         <code className="rp-upstream-secret">{credential.masked_key}</code>
+        <p className="rp-upstream-source">{labels[credential.billing_source ?? "unclassified"]}</p>
         {host && !host.enabled && (
           <span className="rp-upstream-chip rp-upstream-chip-warn">
             {up.hostDisabledChip}
@@ -1286,7 +1274,7 @@ export function Upstreams() {
             className="rp-upstream-summary-attention"
             aria-pressed={filter === "attention"}
             onClick={() =>
-              setFilters({ filter: filter === "attention" ? "all" : "attention" })
+              setFilters({ ...urlDefaults, filter: filter === "attention" ? "all" : "attention" })
             }
           >
             {plural(up.attentionOne, up.attention, attention)}
@@ -1296,9 +1284,9 @@ export function Upstreams() {
       {needsModels && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-[3px] border border-default-200 p-5">
           <div>
-            <h2 className="text-sm font-medium">{t.modelsNextStepTitle}</h2>
+            <h2 className="text-sm font-medium">{up.modelsNextStepTitle}</h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-default-500">
-              {t.modelsNextStepBody}
+              {up.modelsNextStepBody}
             </p>
           </div>
           <Button as={Link} href="/app/models" variant="bordered">
@@ -1341,6 +1329,19 @@ export function Upstreams() {
                     : searchedHosts.filter((endpoint) => !endpoint.enabled).length,
           }))}
         />
+        <Select
+          aria-label={up.billingSource}
+          className="rp-source-filter"
+          size="sm"
+          variant="bordered"
+          selectedKeys={[source]}
+          disallowEmptySelection
+          onChange={(event) => setFilters({ source: event.target.value })}
+        >
+          {Object.entries({ all: up.allSources, ...labels }).map(([key, label]) => (
+            <SelectItem key={key}>{label}</SelectItem>
+          ))}
+        </Select>
         <SearchInput
           value={filters.q}
           onChange={(value) => setFilters({ q: value })}
@@ -1395,7 +1396,7 @@ export function Upstreams() {
         <DataTable
           caption={t.credentials}
           dense
-          resetKey={`${filter}:${filters.q}`}
+          resetKey={`${filter}:${source}:${filters.q}`}
           columns={[
             t.name,
             t.endpoint,
@@ -1423,6 +1424,8 @@ export function Upstreams() {
                   <Segments text={host?.name ?? credential.endpoint_id} />
                   {" · "}
                   <code>{credential.masked_key}</code>
+                  {" · "}
+                  {labels[credential.billing_source ?? "unclassified"]}
                 </p>
                 {/* The id is the only way to match the raw credential_id a
                     request detail prints. */}
@@ -1489,7 +1492,7 @@ export function Upstreams() {
                 rows.length ? (
                   <Button
                     variant="bordered"
-                    onPress={() => setFilters({ filter: "all", q: "" })}
+                    onPress={() => setFilters(urlDefaults)}
                   >
                     {up.clearFilters}
                   </Button>
@@ -1524,7 +1527,7 @@ export function Upstreams() {
         <div className="rp-upstream-table">
         <DataTable
           caption={t.hosts}
-          resetKey={`${filter}:${filters.q}`}
+          resetKey={`${filter}:${source}:${filters.q}`}
           columns={[
             t.name,
             t.provider,
@@ -1642,7 +1645,7 @@ export function Upstreams() {
                 endpoints.length ? (
                   <Button
                     variant="bordered"
-                    onPress={() => setFilters({ filter: "all", q: "" })}
+                    onPress={() => setFilters(urlDefaults)}
                   >
                     {up.clearFilters}
                   </Button>

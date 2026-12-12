@@ -25,8 +25,8 @@ export const keysEn = {
   createEyebrow: "API KEY",
   createDescription:
     "A key authenticates the requests of one application. Its secret is shown once, right after you create it.",
-  nameHelp: "Up to 100 characters.",
-  nameTooLong: "Enter a name of at most 100 characters.",
+  nameHelp: "Up to 100 UTF-8 bytes.",
+  nameTooLong: "Shorten the name to 100 UTF-8 bytes or fewer.",
   rpmHelp:
     "Requests per minute for this key, from 1 to 10,000. A request over the limit is answered with 429.",
   rpmInvalid: "Enter a whole number from 1 to 10,000.",

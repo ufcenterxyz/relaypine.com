@@ -70,6 +70,12 @@ Open [localhost:4810](http://localhost:4810) for the customer console or [admin.
 
 Published model lists are filtered by protocol, enabled state, and access-key permissions. An empty `/v1/models` response usually means there is no matching published model. No example model prices or spendable balances are seeded.
 
+### Upstream API funding
+
+Use a provider-issued API key for each primary credential. Keep personal login tokens, cookies and account exports out of the gateway. If a subscription grants API credits, use an API key belonging to the credited account. Select **Plan API credits** under **API funding** to find those keys later. Select **Pay as you go** for ordinary API billing. Existing keys stay **Unclassified** until labeled.
+
+These labels only organize keys. Verify allowance resets and overage terms with the provider. The gateway continues to apply its configured model prices and local budgets. A key with a zero budget has no local spending cap. Hosts with saved keys keep their original scheme, hostname and port. To move to a new origin, add an API host and supply the key again.
+
 ## Client connections
 
 Keep your native SDK and replace its base URL and API key:

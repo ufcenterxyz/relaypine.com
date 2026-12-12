@@ -28,9 +28,11 @@ import {
   timeShort,
 } from "@/lib/format";
 import { totalTokens } from "@/lib/images";
+import { needsPricing } from "@/lib/model-rates";
 import { isErrorRequest, requestStatus } from "@/lib/status";
 import type { Credential, Endpoint, RequestLog, Snapshot } from "@/lib/types";
-import { officialVendor, vendorLabel } from "@/lib/vendors";
+import { upstreamRoutes } from "@/lib/upstream-routes";
+import { officialVendor, servedByDeepSeek, vendorLabel } from "@/lib/vendors";
 import { useConsole } from "../console-provider";
 import {
   Empty,
@@ -41,7 +43,6 @@ import {
   PageHeader,
 } from "../shared";
 import { VendorMark } from "../vendor-mark";
-import { needsPricing } from "./models-shared";
 
 const withCount = (text: string, n: number) =>
   text.replace("{count}", count(n));
@@ -231,6 +232,8 @@ function issuesFor(
   hosts: Endpoint[],
   credentials: Credential[],
   errors: RequestLog[],
+  unrouted: Set<string>,
+  finished: number,
 ) {
   const issues: Issue[] = [];
   const exhausted = credentials.filter((key) => localBudgetLeft(key) === 0);
@@ -239,6 +242,12 @@ function issuesFor(
     (proxy) => !proxy.enabled,
   ).length;
   const unpriced = state.models.filter(needsPricing).length;
+  if (unrouted.size)
+    issues.push({
+      title: plural(gw.unroutedOne, gw.unroutedMany, unrouted.size),
+      detail: Array.from(unrouted).join(", "),
+      href: "/app/models?filter=no-primary",
+    });
   if (exhausted.length)
     issues.push({
       title: plural(o.budgetOne, o.budgetMany, exhausted.length),
@@ -263,11 +272,11 @@ function issuesFor(
       detail: o.reviewProxies,
       href: "/app/proxies?filter=disabled",
     });
-  if (errors.length > state.requests.length * 0.2)
+  if (errors.length > finished * 0.2)
     issues.push({
-      title: withCount(o.errorsRate, state.requests.length).replace(
+      title: withCount(gw.errorsRate, finished).replace(
         "{rate}",
-        percent(errors.length / state.requests.length),
+        percent(errors.length / finished),
       ),
       detail: o.viewErrors,
       href: "/app/usage?status=errors",
@@ -334,8 +343,8 @@ function Attention({ issues }: { issues: Issue[] }) {
 }
 
 function UpstreamTraffic({ state }: { state: Snapshot }) {
-  // A reroute still represents a single request. Attribute it to the final
-  // credential, never to every attempt or the SDK protocol.
+  // A reroute still represents a single request. Only DeepSeek is pinned
+  // in the price snapshot. Otherwise use the final key’s current host.
   const hosts = new Map(state.endpoints?.map((host) => [host.id, host]));
   const keys = new Map(
     state.credentials?.map((key) => [key.id, key.endpoint_id]),
@@ -346,7 +355,7 @@ function UpstreamTraffic({ state }: { state: Snapshot }) {
   >();
   for (const request of state.requests) {
     const host = hosts.get(keys.get(request.credential_id ?? "") ?? "");
-    const provider = officialVendor(host);
+    const provider = servedByDeepSeek(request) ? "deepseek" : officialVendor(host);
     const backup = isBackup(host)
       ? backupVendors.find((item) => item.id === host?.vendor)
       : undefined;
@@ -457,16 +466,12 @@ export function GatewayOverview() {
       .filter((k) => k.enabled && k.proxy_id)
       .map((k) => k.proxy_id),
   );
-  const available = enabled.filter(
-    (k) =>
-      enabledHosts.has(k.endpoint_id) &&
-      (!k.proxy_id || exits.has(k.proxy_id)) &&
-      localBudgetLeft(k) > 0,
-  );
+  const { primary, available, unrouted } = upstreamRoutes(state);
+  const finished = requests.filter((row) => row.status !== "in_progress");
   const enabledModels = models.filter((m) => m.enabled).length;
-  const completedCount = requests.filter(completed).length;
-  const errors = requests.filter(isErrorRequest);
-  const issues = issuesFor(state, hosts, credentials, errors);
+  const completedCount = finished.filter(completed).length;
+  const errors = finished.filter(isErrorRequest);
+  const issues = issuesFor(state, hosts, credentials, errors, unrouted, finished.length);
   const balance = wallet.balance_micros - wallet.held_micros;
   const strategy = state.routing.strategy;
   const routingLabel =
@@ -510,14 +515,17 @@ export function GatewayOverview() {
           {
             title: c.credentialStep,
             detail: c.credentialStepBody,
-            done: enabled.some((k) => enabledHosts.has(k.endpoint_id)),
+            done: primary.length > 0,
             href: "/app/upstreams",
           },
           {
-            title: c.modelStep,
-            detail: c.modelStepBody,
-            done: enabledModels > 0,
-            href: "/app/models",
+            title: enabledModels ? gw.modelStep : c.modelStep,
+            detail: enabledModels ? gw.modelStepBody : c.modelStepBody,
+            done: available.size > 0,
+            href:
+              enabledModels && !available.size
+                ? "/app/models?filter=no-primary"
+                : "/app/models",
           },
         ]}
       />
@@ -528,7 +536,7 @@ export function GatewayOverview() {
             href="/app/usage?status=completed"
             label={gw.success}
             value={
-              requests.length ? percent(completedCount / requests.length) : "—"
+              finished.length ? percent(completedCount / finished.length) : "—"
             }
             caption={withCount(gw.completed, completedCount)}
           />
@@ -538,12 +546,14 @@ export function GatewayOverview() {
             label={gw.errors}
             value={count(errors.length).padStart(2, "0")}
             caption={
-              requests.length
+              finished.length
                 ? gw.errorRate.replace(
                     "{rate}",
-                    percent(errors.length / requests.length),
+                    percent(errors.length / finished.length),
                   )
-                : t.noRequests
+                : requests.length
+                  ? s.inProgress
+                  : t.noRequests
             }
           />
           <Metric
@@ -552,7 +562,7 @@ export function GatewayOverview() {
             label={gw.available}
             value={
               <span title={gw.availableHelp}>
-                {count(available.length).padStart(2, "0")}
+                {count(available.size).padStart(2, "0")}
                 <small> / {count(credentials.length).padStart(2, "0")}</small>
               </span>
             }

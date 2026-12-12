@@ -74,12 +74,14 @@ export interface BackupCheck {
   models: BackupCoverage[];
   checked_at: string;
 }
+export type BillingSource = "metered" | "plan_credits" | "unclassified";
 export interface Credential {
   id: string;
   name: string;
   endpoint_id: string;
   workspace_id: string;
   masked_key: string;
+  billing_source?: BillingSource;
   quota_group: string;
   proxy_id: string;
   enabled: boolean;

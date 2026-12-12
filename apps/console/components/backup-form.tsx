@@ -18,6 +18,7 @@ import { Check, Eye, EyeOff, LifeBuoy, RefreshCw } from "lucide-react";
 import { t, b, up } from "@/i18n";
 
 import { api, errorMessage } from "@/lib/api";
+import { invalidUpstreamKey } from "@/lib/upstream-keys";
 import { count, money } from "@/lib/format";
 import { backupVendors, type BackupRoute } from "@/lib/backups";
 import type { BackupCheck, BackupVendor, Proxy } from "@/lib/types";
@@ -147,6 +148,7 @@ export function BackupForm({
     setError(t.credentialDiscoveryInterrupted);
   }
   function update<K extends keyof Values>(key: K, value: Values[K]) {
+    if (key === "vendor" && value === values.vendor) return;
     // A different key, provider or exit invalidates the previous check.
     if (["vendor", "secret", "proxy_id", "management_key", "remove_management_key"].includes(key)) {
       revision.current += 1;
@@ -160,11 +162,25 @@ export function BackupForm({
     }
     setError("");
     setErrors((current) => ({ ...current, [key]: undefined }));
-    setValues((current) => ({ ...current, [key]: value }));
+    if (key === "vendor") {
+      setRevealKey(false);
+      setRevealManagement(false);
+      setErrors({});
+    }
+    setValues((current) => ({
+      ...current,
+      [key]: value,
+      ...(key === "vendor" ? { secret: "", management_key: "" } : {}),
+    }));
   }
   function validate(full: boolean) {
     const next: Partial<Record<keyof Values, string>> = {};
     if (!backup && !values.secret.trim()) next.secret = b.keyRequired;
+    if (invalidUpstreamKey(values.secret)) next.secret = up.invalidKey;
+    if (!values.remove_management_key && invalidUpstreamKey(values.management_key)) {
+      next.management_key = up.invalidKey;
+      setAdvanced(true);
+    }
     if (full) {
       for (const field of numericFields()) {
         const value = Number(values[field.key]);
@@ -542,6 +558,8 @@ export function BackupForm({
                   </button>
                 }
                 isDisabled={saving || values.remove_management_key}
+                isInvalid={!!errors.management_key}
+                errorMessage={errors.management_key}
               />
               {managementSaved && (
                 <div>

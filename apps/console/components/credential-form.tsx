@@ -23,8 +23,10 @@ import {
 import { t, lm, ds, up } from "@/i18n";
 
 import { api, dollars, errorMessage } from "@/lib/api";
+import { invalidUpstreamKey, sourceLabels } from "@/lib/upstream-keys";
 import { count } from "@/lib/format";
 import type {
+  BillingSource,
   Credential,
   DiscoveredModel,
   Endpoint,
@@ -180,6 +182,10 @@ export function CredentialForm({
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [reveal, setReveal] = useState(false);
+  const sourceEdited = useRef(false);
+  const [source, setSource] = useState<BillingSource>(
+    credential?.billing_source ?? "unclassified",
+  );
   const errorElement = useRef<HTMLDivElement | null>(null);
   const fieldsElement = useRef<HTMLDivElement | null>(null);
   const [errors, setErrors] = useState<Partial<Record<keyof Values, string>>>(
@@ -283,6 +289,20 @@ export function CredentialForm({
     return next;
   }
   function update<K extends keyof Values>(key: K, value: Values[K]) {
+    if (key === "endpoint_id" && value === values.endpoint_id) return;
+    if (key === "endpoint_id") {
+      setReveal(false);
+      sourceEdited.current = false;
+      setSource(
+        value === credential?.endpoint_id
+          ? credential?.billing_source ?? "unclassified"
+          : "unclassified",
+      );
+    }
+    if (key === "secret" && !sourceEdited.current && credential && values.endpoint_id === credential.endpoint_id) {
+      if (!values.secret.trim() && String(value).trim()) setSource("unclassified");
+      if (!String(value).trim()) setSource(credential.billing_source ?? "unclassified");
+    }
     touched.current.add(key);
     const clearDiscoveredWorkspace = key === "secret" && autoWorkspace.current;
     if (
@@ -316,6 +336,7 @@ export function CredentialForm({
     setErrors((current) => ({ ...current, [key]: undefined }));
     setValues((current) => {
       let next = { ...current, [key]: value };
+      if (key === "endpoint_id") next.secret = "";
       if (key === "endpoint_id" || clearDiscoveredWorkspace)
         next.workspace_id = "";
       if (identityChanged && !credential)
@@ -329,6 +350,7 @@ export function CredentialForm({
   function validate(manual: boolean) {
     const next: Partial<Record<keyof Values, string>> = {};
     if (!endpoint) next.endpoint_id = t.required;
+    if (invalidUpstreamKey(values.secret)) next.secret = up.invalidKey;
     if (secretRequired && !values.secret.trim())
       next.secret = credential
         ? t.credentialChangedHostSecret
@@ -356,6 +378,8 @@ export function CredentialForm({
         )
           next[field.key] = t.credentialInvalidLimit;
       }
+      if (!next.budget && !/^(?:\d+(?:\.\d{0,6})?|\.\d{1,6})$/.test(values.budget.trim()))
+        next.budget = up.budgetPrecision;
     }
     setErrors(next);
     if (
@@ -442,6 +466,7 @@ export function CredentialForm({
     try {
       await onSave({
         ...(credential || {}),
+        billing_source: source,
         name: values.name.trim(),
         endpoint_id: values.endpoint_id,
         secret: values.secret.trim(),
@@ -660,7 +685,7 @@ export function CredentialForm({
                   ? credential.endpoint_id !== values.endpoint_id
                     ? t.credentialChangedHostSecret
                     : t.preserveSecret
-                  : t.protectedSecret
+                  : `${t.protectedSecret} · ${up.apiKeyOnly}`
               }
               endContent={
                 <button
@@ -677,6 +702,22 @@ export function CredentialForm({
               isInvalid={!!errors.secret}
               errorMessage={errors.secret}
             />
+            <Select
+              label={up.billingSource}
+              variant="bordered"
+              isDisabled={saving}
+              disallowEmptySelection
+              selectedKeys={[source]}
+              onChange={(event) => {
+                sourceEdited.current = true;
+                setSource(event.target.value as BillingSource);
+              }}
+              description={source === "plan_credits" ? up.planHelp : up.sourceHelp}
+            >
+              {Object.entries(sourceLabels()).map(([key, label]) => (
+                <SelectItem key={key}>{label}</SelectItem>
+              ))}
+            </Select>
             {anthropic && workspaceRequired && (
               <div className="space-y-3 rounded-[3px] border border-warning-200 bg-warning-50 p-4">
                 <p className="text-sm leading-6">

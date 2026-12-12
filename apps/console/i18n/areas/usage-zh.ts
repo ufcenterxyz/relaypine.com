@@ -13,6 +13,10 @@ export const usageZh: Record<keyof typeof usageEn, string> = {
   resize: "调整请求详情宽度",
   placeholder: "模型、密钥或请求 ID",
   inputOutput: "输入 / 输出",
+  cacheReads: "输入中的缓存读取 Token",
+  cacheWrites: "输入中的缓存写入 Token",
+  outsideSample: "所选请求不在当前统计范围内。",
+  outsideList: "所选请求不在当前列表中。",
 
   filterStatus: "按状态筛选请求",
   search: "搜索模型、ID、状态、错误代码或密钥",
@@ -57,6 +61,7 @@ export const usageZh: Record<keyof typeof usageEn, string> = {
   tokensCount: "{count} Token",
   // Request detail.
   copyLink: "复制链接",
+  recordedError: "请求记录中的错误",
   requestNotFound: "此工作空间中没有这个 ID 的请求。",
   // The gateway's own refusal when the upstream sent no readable message
   // (services/gateway/internal/relay/upstream_error.go, contracts/http.md).

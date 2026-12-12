@@ -1,5 +1,15 @@
 // Copy that belongs to the upstreams area only. Shared copy lives in ../en.ts.
 export const upstreamsEn = {
+  billingSource: "API funding",
+  allSources: "All funding sources",
+  metered: "Pay as you go",
+  planCredits: "Plan API credits",
+  unclassified: "Unclassified",
+  sourceHelp: "This label groups keys without changing routing, budgets or prices.",
+  planHelp: "Use the API key for the account that receives the credits. Check renewal and overage charges with the provider. RelayPine does not track the remaining allowance.",
+  apiKeyOnly: "Use an API key issued by the provider. Do not paste ChatGPT, Codex or Claude sign-in credentials.",
+  invalidKey: "Enter only the provider API key. Remove any header, session data or RelayPine key.",
+  budgetPrecision: "Use up to six decimal places. A zero budget removes the spending cap.",
   // The one line of counts under the page description.
   hostCountOne: "1 API host",
   hostCount: "{count} API hosts",
@@ -46,6 +56,10 @@ export const upstreamsEn = {
   reportedLimitsTitle: "Provider-reported limits",
 
   // Health, derived from the loaded requests.
+  healthUnmatched: "No match",
+  healthUnmatchedDetail: "No matching enabled model with complete rates",
+  modelsNextStepTitle: "Check the models for your keys",
+  modelsNextStepBody: "At least one primary key has no matching enabled model. Check the provider, allowed models, sales rates and upstream costs.",
   healthHealthy: "Healthy",
   healthFailing: "Failing",
   healthIdle: "Idle",
@@ -117,27 +131,21 @@ export const upstreamsEn = {
   disableBackupAction: "Disable {name}",
   disableBackupBody:
     "Requests that no official key can serve will no longer try this backup.",
-  disableCredentialsStopOne: "1 credential stops serving:",
-  disableCredentialsStop: "{count} credentials stop serving:",
+  disableCredentialsStopOne: "1 enabled key is attached to this host.",
+  disableCredentialsStop: "{count} enabled keys are attached to this host.",
   disableAndMore: "and {count} more",
-  disableModelsOnlyOne: "1 enabled model is routed only to this host.",
-  disableModelsOnly: "{count} enabled models are routed only to this host.",
-  disableNoModelsOnly: "No enabled model is routed only to this host.",
-  disableBackupCovers: "They fall through to backup route {name}.",
-  disableNoBackup:
-    "No backup route is configured, so those requests will return an error to customers.",
-  disableResponsesNote:
-    "Responses and token counting never fall back to a backup.",
-  disableCredentialServesNone: "It serves no enabled model on {host}.",
-  disableCredentialServesOne: "It serves 1 enabled model on {host}.",
-  disableCredentialServes: "It serves {count} enabled models on {host}.",
-  disableCredentialOthersOne: "1 other key can serve the same models.",
-  disableCredentialOthers: "{count} other keys can serve the same models.",
-  disableCredentialNoOthers:
-    "No other key can serve the same models, so those requests will return an error to customers.",
-  disableBackupOther: "They move to backup route {name}.",
-  disableBackupNoOther:
-    "No other backup route is configured, so those requests will return an error to customers.",
+  disableModelsOnlyOne: "1 enabled model will lose its last primary route.",
+  disableModelsOnly: "{count} enabled models will lose their last primary route.",
+  disableNoModelsOnly: "Every affected model has another primary route in this snapshot.",
+  disableNoMatch: "This configuration matches no enabled model in the current snapshot.",
+  disableBackupCovers:
+    "{name} may handle stateless Chat Completions or Messages for {models} only. Other requests for models losing their last route may fail.",
+  disableNoBackup: "No eligible backup was found for these models. Requests may fail.",
+  disableRouteCaveat:
+    "These checks use saved settings. Connectivity, rate limits and the budget required for a request may still prevent it from going through.",
+  disableBackupOther:
+    "{name} remains a candidate for supported stateless Chat Completions and Messages requests. Model coverage and capacity may vary.",
+  disableBackupNoOther: "No other backup meets the current key, host, proxy and budget requirements.",
 
   // Credential dialog.
   credentialEyebrow: "Credential",
@@ -169,6 +177,8 @@ export const upstreamsEn = {
   hideManagementKey: "Hide the management key",
 
   // API host dialog.
+  originLocked:
+    "This host has saved keys. You can edit the path. To change the scheme, hostname or port, add a new API host and enter the keys there.",
   editHostIntro:
     "Change this host's name, address, authentication or allowed models. Its provider cannot change.",
 } as const;

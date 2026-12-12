@@ -24,6 +24,22 @@ import { RequestDivider, useRequestLayout } from "./request-divider";
 
 const pagingDefaults = { page: "1", size: "20", request: "" };
 
+function revealSelection(list: HTMLDivElement) {
+  const tableRow = list.querySelector(".rp-usage-selected");
+  const row = tableRow?.clientHeight
+    ? tableRow
+    : list.querySelector(".rp-usage-card[aria-current]");
+  const scroller = row?.closest(".rp-table-scroll, .rp-data-table-cards");
+  if (!row || !scroller || !row.clientHeight) return;
+  const bounds = scroller.getBoundingClientRect();
+  const header = scroller.querySelector("thead")?.clientHeight ?? 0;
+  const rect = row.getBoundingClientRect();
+  if (rect.top < bounds.top + header)
+    scroller.scrollTop += rect.top - bounds.top - header;
+  else if (rect.bottom > bounds.bottom)
+    scroller.scrollTop += rect.bottom - bounds.bottom;
+}
+
 // The first explicit selection creates a Back destination. Browsing adjacent
 // items replaces it, keeping the original list a single Back gesture away.
 export function useRequestSelection() {
@@ -92,27 +108,24 @@ export function RequestWorkbench({
   if (!layout.wide && requestId && requestId !== previous)
     setPrevious(requestId);
 
+  // Pagination is external to DataTable. Keep its scroll reset and selection
+  // together here so that a page change cannot undo the selected row's scroll.
   useLayoutEffect(() => {
     const el = list.current;
     el?.querySelector(".rp-table-scroll")?.scrollTo({ top: 0 });
     el?.querySelector(".rp-data-table-cards")?.scrollTo({ top: 0 });
   }, [page, size, resetKey]);
   useLayoutEffect(() => {
-    if (!requestId || !layout.ready) return;
-    const tableRow = list.current?.querySelector(".rp-usage-selected");
-    const row = tableRow?.clientHeight
-      ? tableRow
-      : list.current?.querySelector(".rp-usage-card[aria-current]");
-    const scroller = row?.closest(".rp-table-scroll, .rp-data-table-cards");
-    if (!row || !scroller || !row.clientHeight) return;
-    const bounds = scroller.getBoundingClientRect();
-    const header = scroller.querySelector("thead")?.clientHeight ?? 0;
-    const rect = row.getBoundingClientRect();
-    if (rect.top < bounds.top + header)
-      scroller.scrollTop += rect.top - bounds.top - header;
-    else if (rect.bottom > bounds.bottom)
-      scroller.scrollTop += rect.bottom - bounds.bottom;
-  }, [requestId, page, size, layout.ready, docked, index]);
+    const el = list.current;
+    if (!el || !layout.ready || (!requestId && !split)) return;
+    revealSelection(el);
+    // Also follow an explicit selection when the viewport shrinks or the
+    // list switches between table and cards during a resize.
+    if (index < 0) return;
+    const observer = new ResizeObserver(() => revealSelection(el));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [requestId, page, size, resetKey, layout.ready, split, docked, index]);
 
   const move = (i: number) => {
     if (requests[i]) openRequest(requests[i].id);
@@ -148,6 +161,11 @@ export function RequestWorkbench({
             )}
           </div>
         </div>
+        {requestId && index < 0 && (
+          <p role="status" className="rp-request-note rp-request-scope">
+            {compact ? u.outsideSample : u.outsideList}
+          </p>
+        )}
         <RequestInspector
           key={id}
           id={id}
@@ -177,7 +195,6 @@ export function RequestWorkbench({
           <RequestTable
             requests={visible}
             short={compact}
-            resetKey={`${resetKey}|${page}|${size}`}
             selectedId={split || compact ? active : requestId}
             onOpen={openRequest}
             empty={empty}

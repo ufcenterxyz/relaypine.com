@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   Button,
   Dropdown,
@@ -35,7 +35,7 @@ import {
 import { useTheme } from "next-themes";
 import { t, c, sh } from "@/i18n";
 import { useLocale } from "@/app/providers";
-import { api, errorMessage } from "@/lib/api";
+import { api, ApiError, errorMessage } from "@/lib/api";
 import { timeShort } from "@/lib/format";
 import {
   Brand,
@@ -140,10 +140,9 @@ function Navigation({
   );
 }
 
-function Account() {
+function Account({ onSignedOut }: { onSignedOut: () => void }) {
   const { state, lastUpdated } = useConsoleState();
   const { resolvedTheme, setTheme } = useTheme();
-  const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
   if (!state) return null;
   const username = state.user.email.split("@")[0];
@@ -160,11 +159,18 @@ function Account() {
     setLoggingOut(true);
     try {
       await api("/api/auth/logout", {});
-      router.replace("/");
     } catch (e) {
-      addToast({ title: errorMessage(e), color: "danger" });
-      setLoggingOut(false);
+      // An expired session or sign-out in another tab has already logged us out.
+      if (!(e instanceof ApiError && e.status === 401)) {
+        addToast({ title: errorMessage(e), color: "danger" });
+        setLoggingOut(false);
+        return;
+      }
     }
+    // Remove the current view even if the new document is slow to load.
+    onSignedOut();
+    // A full navigation also discards the client router's cached pages.
+    window.location.replace("/");
   }
   return (
     <Dropdown placement="bottom-end">
@@ -239,6 +245,8 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
     [...primary, ...more].find((item) => item.id === active)?.label ??
     t.overview;
   const [docs, setDocs] = useState(false);
+  const [signedOut, setSignedOut] = useState(false);
+  if (signedOut) return <ContentSkeleton />;
   return (
     <div className="rp-console-shell">
       <SkipLink />
@@ -284,7 +292,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
                 </Button>
               </Tooltip>
             )}
-            <Account />
+            <Account onSignedOut={() => setSignedOut(true)} />
           </div>
         </div>
       </header>

@@ -319,6 +319,7 @@
   min-height: 0;
 }
 .rp-request-inspector { height: 100%; }
+.rp-request-scope { margin-bottom: 10px; }
 .rp-request-body { flex: 1; }
 .rp-request-controls {
   display: flex;

@@ -25,8 +25,8 @@ export const keysZh: Record<keyof typeof keysEn, string> = {
   // Create dialog
   createEyebrow: "API 密钥",
   createDescription: "密钥用于验证某个应用的请求。创建后只会显示一次完整密钥。",
-  nameHelp: "最多 100 个字符。",
-  nameTooLong: "请输入不超过 100 个字符的名称。",
+  nameHelp: "最多 100 个 UTF-8 字节，约 33 个汉字。",
+  nameTooLong: "名称不能超过 100 个 UTF-8 字节，请缩短名称。",
   rpmHelp: "此密钥每分钟可发起的请求数，范围 1 到 10,000。超出限制的请求将返回 429。",
   rpmInvalid: "请输入 1 到 10,000 之间的整数。",
   allModelsSwitch: "所有已启用的模型",

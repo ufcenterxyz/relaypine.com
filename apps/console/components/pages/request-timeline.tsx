@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type KeyboardEvent } from "react";
-import { o, t } from "@/i18n";
+import { o, t, u } from "@/i18n";
 import {
   count,
   dateTime,
@@ -13,6 +13,7 @@ import { requestStatus, isErrorRequest } from "@/lib/status";
 import { usageTokens, totalTokens } from "@/lib/images";
 import type { RequestLog } from "@/lib/types";
 import { FilterTabs } from "../shared";
+import { chargePending } from "../request-detail";
 import { useRequestSelection } from "../request-workbench";
 
 type Metric = "tokens" | "latency" | "cost";
@@ -20,12 +21,15 @@ function measure(row: RequestLog, metric: Metric) {
   if (metric === "tokens")
     return row.usage.known ? totalTokens(row.usage) : null;
   if (metric === "latency") return row.latency_ms > 0 ? row.latency_ms : null;
-  return row.charge_micros;
+  return chargePending(row) ? null : row.charge_micros;
 }
 
 function describe(row: RequestLog, metric: Metric) {
   const value = measure(row, metric);
-  if (value === null) return metric === "tokens" ? o.unreported : "—";
+  if (value === null) {
+    if (metric === "cost") return t.costPending;
+    return metric === "tokens" ? o.unreported : "—";
+  }
   if (metric === "cost") return moneyExact(value);
   if (metric === "latency") return count(value) + " ms";
   const { input, output } = usageTokens(row.usage);
@@ -60,7 +64,6 @@ export function RequestTimeline({ rows }: { rows: RequestLog[] }) {
   const { requestId, openRequest } = useRequestSelection();
   const [hovered, setHovered] = useState("");
   const [focus, setFocus] = useState(false);
-  const latest = rows[0];
   const ordered = rows.slice().reverse();
   const values = ordered.map((row) => measure(row, metric));
   const known = values.filter((value) => value !== null);
@@ -69,11 +72,13 @@ export function RequestTimeline({ rows }: { rows: RequestLog[] }) {
   const done = rows.filter(
     (row) => requestStatus(row).tone === "positive",
   ).length;
+  const finished = rows.filter((row) => row.status !== "in_progress").length;
   const errors = rows.filter(isErrorRequest).length;
   const other = rows.length - done - errors;
   const tokenRows = rows.filter((row) => row.usage.known);
   const latencyRows = rows.filter((row) => row.latency_ms > 0);
-  const charges = rows.reduce((total, r) => total + r.charge_micros, 0);
+  const settled = rows.filter((row) => !chargePending(row));
+  const charges = settled.reduce((total, r) => total + r.charge_micros, 0);
   const average = latencyRows.length
     ? Math.round(
         latencyRows.reduce((sum, row) => sum + row.latency_ms, 0) /
@@ -88,11 +93,16 @@ export function RequestTimeline({ rows }: { rows: RequestLog[] }) {
         ? count(tokenRows.reduce((sum, row) => sum + totalTokens(row.usage), 0))
         : "—",
     ],
-    [o.costs, moneyExact(charges)],
+    [o.costs, settled.length ? moneyExact(charges) : "—"],
     [o.average, average !== null ? count(average) + " ms" : "—"],
-    [o.success, percent(done / rows.length)],
+    [o.success, finished ? percent(done / finished) : "—"],
   ];
-  const active = ordered.find((r) => r.id === requestId) ?? latest;
+  // A refresh may push an explicit selection out of the current sample.
+  // Keep its inspector open without pointing to an unrelated bar.
+  const index = requestId
+    ? ordered.findIndex((r) => r.id === requestId)
+    : ordered.length - 1;
+  const active = ordered[index];
   const point = ordered.find((r) => r.id === hovered);
   const preview = point ?? (focus ? active : undefined);
   const formatter = new Intl.DateTimeFormat(getFormatLocale(), {
@@ -108,14 +118,13 @@ export function RequestTimeline({ rows }: { rows: RequestLog[] }) {
       ),
     ),
   ];
-  const index = ordered.indexOf(active);
   function move(event: KeyboardEvent<HTMLDivElement>) {
     const target = (
       {
         ArrowRight: index + 1,
         ArrowUp: index + 1,
-        ArrowLeft: index - 1,
-        ArrowDown: index - 1,
+        ArrowLeft: index < 0 ? ordered.length - 1 : index - 1,
+        ArrowDown: index < 0 ? ordered.length - 1 : index - 1,
         Home: 0,
         End: ordered.length - 1,
       } as Record<string, number>
@@ -176,15 +185,19 @@ export function RequestTimeline({ rows }: { rows: RequestLog[] }) {
             <div
               role="slider"
               aria-label={o.timeline}
-              aria-valuemin={1}
+              aria-valuemin={active ? 1 : 0}
               aria-valuemax={ordered.length}
               aria-valuenow={index + 1}
-              aria-valuetext={[
-                dateTime(active.created_at),
-                active.model,
-                requestStatus(active).label,
-                describe(active, metric),
-              ].join(" · ")}
+              aria-valuetext={
+                active
+                  ? [
+                      dateTime(active.created_at),
+                      active.model,
+                      requestStatus(active).label,
+                      describe(active, metric),
+                    ].join(" · ")
+                  : u.outsideSample
+              }
               tabIndex={0}
               onKeyDown={move}
               onFocus={() => setFocus(true)}
@@ -210,7 +223,7 @@ export function RequestTimeline({ rows }: { rows: RequestLog[] }) {
                           : "other"
                     }
                     data-empty={total === null}
-                    data-current={active.id === row.id}
+                    data-current={active?.id === row.id}
                     aria-hidden
                     onPointerEnter={() => setHovered(row.id)}
                     onClick={() => openRequest(row.id)}

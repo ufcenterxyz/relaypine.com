@@ -125,7 +125,7 @@ function Workspace() {
                 count(Math.min(num, state.requests.length)),
               ),
             }))}
-            onChange={(value) => setParams({ limit: value, request: "" })}
+            onChange={(value) => setParams({ limit: value })}
           />
         )}
       </div>
@@ -136,11 +136,9 @@ function Workspace() {
           used={!!rows.length}
         />
       )}
-      {rows.length > 0 && (
-        <>
-          <RequestTimeline rows={rows} />
-          <RequestWorkbench requests={rows} compact />
-        </>
+      {rows.length > 0 && <RequestTimeline rows={rows} />}
+      {(rows.length > 0 || !!params.request) && (
+        <RequestWorkbench requests={rows} compact resetKey={String(limit)} />
       )}
     </div>
   );
@@ -148,11 +146,12 @@ function Workspace() {
 
 export function Overview() {
   const { state } = useConsole();
+  const [{ request }] = useUrlState(rangeDefaults);
   if (state.surface === "admin" && state.user.operator) {
     return (
       <div className="rp-pulse-operations">
         <GatewayOverview />
-        {state.requests.length > 0 && (
+        {(state.requests.length > 0 || !!request) && (
           <RequestWorkbench requests={state.requests.slice(0, 8)} compact />
         )}
       </div>

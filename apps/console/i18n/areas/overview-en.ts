@@ -7,7 +7,7 @@ export const overviewEn = {
   success: "Success rate",
   average: "Avg. latency",
   tokens: "Tokens used",
-  costs: "Charges",
+  costs: "Settled charges",
   errors: "Errors",
   other: "Other",
   completed: "Completed",

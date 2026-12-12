@@ -6,7 +6,8 @@ import { ArrowUpRight, Check, ChevronDown, Copy } from "lucide-react";
 import { t, p, im, lc, fx, ds, mdl, ma } from "@/i18n";
 
 import { safeReferenceURL } from "@/lib/pricing";
-import { isImageUpstream, isPriced } from "@/lib/images";
+import { isPriced } from "@/lib/images";
+import { needsPricing } from "@/lib/model-rates";
 import { count, dateTime, moneyExact, padMoney } from "@/lib/format";
 import { VendorMark } from "../vendor-mark";
 import { protocolsOf, vendorLabel } from "@/lib/vendors";
@@ -50,7 +51,6 @@ export const rateLabels = () => [
   t.costCachedRate,
   t.costCacheWriteRate,
 ];
-export const imageRateFields = ["image_input_rate", "image_output_rate", "cost_image_input_rate", "cost_image_output_rate"];
 export const imageRateLabels = () => [im.imageInputRate, im.imageOutputRate, im.costImageInputRate, im.costImageOutputRate];
 // Model fields only DeepSeek models have, and the form fields behind them.
 export const deepSeekModelKeys = ["context_window", "output_limit", "input_modalities", "default_thinking"];
@@ -65,22 +65,6 @@ export const longRateLabels = () => [
   lc.costLongCachedRate,
   lc.costLongCacheWriteRate,
 ];
-
-export const routesImages = (values: Record<string, unknown>) =>
-  isImageUpstream(String(values.provider ?? ""), String(values.upstream_model ?? ""));
-
-// A model the gateway can serve but that has no rates to charge with. The
-// tab, the phone card, the row tag, the "Set rates" action and the enable
-// path all ask this one question, so a model with one rate but not the other
-// reads the same everywhere.
-export const needsPricing = (model: Model) =>
-  model.billing_mode !== "usage_only" && !isPriced(model);
-
-// The rates an enabled model needs. Image models publish no text output price.
-export const requiredRates = (values: Record<string, unknown>) =>
-  routesImages(values)
-    ? ["input_rate", "cost_input_rate", ...imageRateFields]
-    : ["input_rate", "output_rate", "cost_input_rate", "cost_output_rate"];
 
 // The four rate categories of a model, each with the customer rate and the
 // upstream cost the console shows side by side.
@@ -404,7 +388,7 @@ const costOutputOf = (model: Model) =>
 export function AdminSalesRates({ model }: { model: Model }) {
   const usageOnly = model.billing_mode === "usage_only";
   const output = outputOf(model);
-  const unpriced = needsPricing(model);
+  const unpriced = !isPriced(model);
   return (
     <Popover placement="bottom-end" showArrow>
       <PopoverTrigger>

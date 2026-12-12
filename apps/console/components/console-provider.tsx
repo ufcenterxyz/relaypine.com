@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
@@ -50,15 +51,22 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const revision = useRef(0);
   const refresh = useCallback(
     async (options?: { throwOnError?: boolean }) => {
+      const current = ++revision.current;
       setRefreshing(true);
       try {
         const data = await api<Snapshot>("/api/state");
+        if (current !== revision.current) return;
         setState(data);
         setError("");
         setLastUpdated(new Date());
       } catch (e) {
+        if (current !== revision.current) {
+          if (options?.throwOnError) throw e;
+          return;
+        }
         if (e instanceof ApiError && e.status === 401) {
           setState(null);
           router.replace("/?auth=login");
@@ -67,7 +75,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
         }
         if (options?.throwOnError) throw e;
       } finally {
-        setRefreshing(false);
+        if (current === revision.current) setRefreshing(false);
       }
     },
     [router],
@@ -105,8 +113,19 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
     }),
     [state, refresh, refreshing, error, lastUpdated],
   );
+  // A different session can replace the cookie in another tab. Never carry
+  // request bodies, form drafts or revealed secrets into a different scope.
+  const scope = state
+    ? JSON.stringify([
+        state.surface,
+        state.user.id,
+        state.user.operator,
+        state.tenant.id,
+        state.project.id,
+      ])
+    : "loading";
   return (
-    <StateContext.Provider value={value}>
+    <StateContext.Provider key={scope} value={value}>
       <ConsoleSurfaceProvider surface={state?.surface ?? null}>
         {children}
       </ConsoleSurfaceProvider>

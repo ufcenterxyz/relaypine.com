@@ -2,6 +2,16 @@ import type { UpstreamsCopy } from "./upstreams-en";
 
 // Copy that belongs to the upstreams area only. Shared copy lives in ../zh.ts.
 export const upstreamsZh: UpstreamsCopy = {
+  billingSource: "API 费用来源",
+  allSources: "全部费用来源",
+  metered: "按量付费",
+  planCredits: "套餐 API 额度",
+  unclassified: "未标记",
+  sourceHelp: "仅用于分类和筛选，路由、预算与计费规则保持不变。",
+  planHelp: "请使用获得套餐额度的账户签发的 API 密钥。剩余额度、重置时间及超额费用请在供应商后台确认。",
+  apiKeyOnly: "请填写供应商签发的 API 密钥。请勿粘贴 ChatGPT、Codex 或 Claude 的登录凭据。",
+  invalidKey: "仅填写上游 API 密钥，请移除请求头、登录信息或 RelayPine 密钥。",
+  budgetPrecision: "预算最多支持六位小数。输入 0 将取消预算上限。",
   // The one line of counts under the page description.
   hostCountOne: "1 个 API 地址",
   hostCount: "{count} 个 API 地址",
@@ -43,6 +53,10 @@ export const upstreamsZh: UpstreamsCopy = {
   reportedLimitsTitle: "供应商报告的限额",
 
   // Health, derived from the loaded requests.
+  healthUnmatched: "无匹配模型",
+  healthUnmatchedDetail: "没有匹配的已启用模型，或模型费率不完整",
+  modelsNextStepTitle: "检查上游密钥对应的模型",
+  modelsNextStepBody: "部分主通道密钥没有匹配的已启用模型。请检查提供商、允许的模型、销售价和上游成本价。",
   healthHealthy: "正常",
   healthFailing: "失败",
   healthIdle: "空闲",
@@ -109,23 +123,18 @@ export const upstreamsZh: UpstreamsCopy = {
   disableBackupTitle: "停用 {name}？",
   disableBackupAction: "停用 {name}",
   disableBackupBody: "官方密钥都无法处理的请求将不再尝试此备用通道。",
-  disableCredentialsStopOne: "1 个上游密钥将停止服务：",
-  disableCredentialsStop: "{count} 个上游密钥将停止服务：",
+  disableCredentialsStopOne: "此地址已绑定 1 个启用中的密钥。",
+  disableCredentialsStop: "此地址已绑定 {count} 个启用中的密钥。",
   disableAndMore: "另有 {count} 个",
-  disableModelsOnlyOne: "有 1 个已启用模型只路由到此地址。",
-  disableModelsOnly: "有 {count} 个已启用模型只路由到此地址。",
-  disableNoModelsOnly: "没有已启用模型只路由到此地址。",
-  disableBackupCovers: "它们会转到备用通道 {name}。",
-  disableNoBackup: "没有配置备用通道，这些请求将向客户返回错误。",
-  disableResponsesNote: "Responses 和 Token 计数始终不会回退到备用通道。",
-  disableCredentialServesNone: "它在 {host} 上不服务任何已启用模型。",
-  disableCredentialServesOne: "它在 {host} 上服务 1 个已启用模型。",
-  disableCredentialServes: "它在 {host} 上服务 {count} 个已启用模型。",
-  disableCredentialOthersOne: "另有 1 个密钥可以服务同样的模型。",
-  disableCredentialOthers: "另有 {count} 个密钥可以服务同样的模型。",
-  disableCredentialNoOthers: "没有其他密钥可以服务同样的模型，这些请求将向客户返回错误。",
-  disableBackupOther: "它们会转到备用通道 {name}。",
-  disableBackupNoOther: "没有配置其他备用通道，这些请求将向客户返回错误。",
+  disableModelsOnlyOne: "1 个已启用模型将失去最后一条主通道。",
+  disableModelsOnly: "{count} 个已启用模型将失去最后一条主通道。",
+  disableNoModelsOnly: "按当前配置，受影响的模型均有其他主通道。",
+  disableNoMatch: "按当前配置，没有已启用模型匹配此通道。",
+  disableBackupCovers: "上述模型中，仅 {models} 的无状态 Chat Completions 或 Messages 请求可能改走 {name}。其他请求可能失败。",
+  disableNoBackup: "这些模型没有符合条件的备用通道，请求可能失败。",
+  disableRouteCaveat: "以上判断基于配置快照。实际请求还受连通性、速率限制和单次请求所需预算影响。",
+  disableBackupOther: "{name} 仍是部分无状态 Chat Completions 和 Messages 请求的候选备用通道，实际取决于模型支持和容量。",
+  disableBackupNoOther: "没有其他备用通道符合当前的密钥、地址、代理和预算要求。",
 
   // Credential dialog.
   credentialEyebrow: "上游密钥",
@@ -154,5 +163,6 @@ export const upstreamsZh: UpstreamsCopy = {
   hideManagementKey: "隐藏管理密钥",
 
   // API host dialog.
+  originLocked: "此地址已绑定密钥，可以修改路径。如需更换协议、主机名或端口，请新建 API 地址并重新录入密钥。",
   editHostIntro: "修改此地址的名称、地址、认证方式或允许的模型。它的提供商不能修改。",
 };

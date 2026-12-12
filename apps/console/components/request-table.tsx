@@ -52,14 +52,12 @@ function Hints({ row }: { row: RequestLog }) {
 export const RequestTable = memo(function RequestTable({
   requests,
   short,
-  resetKey,
   selectedId,
   onOpen,
   empty,
 }: {
   requests: RequestLog[];
   short: boolean;
-  resetKey: string;
   selectedId?: string;
   onOpen: (id: string) => void;
   empty?: ReactNode;
@@ -99,7 +97,6 @@ export const RequestTable = memo(function RequestTable({
     <DataTable
       caption={t.requests}
       className="rp-request-table"
-      resetKey={resetKey}
       rowKeys={requests.map((row) => row.id)}
       columns={columns}
       onRowClick={(index) => onOpen(requests[index].id)}

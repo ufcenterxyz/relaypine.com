@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   Dropdown,
@@ -20,17 +20,19 @@ import {
   Power,
   RefreshCw,
 } from "lucide-react";
-import { t, p, im, lc, ds, ma } from "@/i18n";
+import { t, p, im, lc, ds, ma, gw } from "@/i18n";
 
 import { api, dollars, errorMessage, knownTime } from "@/lib/api";
 import { count, dateShort, moneyExact, percent } from "@/lib/format";
 import { isPriced } from "@/lib/images";
+import { imageRateFields, needsPricing, requiredRates, routesImages } from "@/lib/model-rates";
 import {
   longContextFormKeys,
   longContextRates,
   maxLongContextThreshold,
 } from "@/lib/long-context";
 import { isBackup } from "@/lib/backups";
+import { upstreamRoutes } from "@/lib/upstream-routes";
 import { resourceStatus } from "@/lib/status";
 import {
   deepSeekModelID,
@@ -75,16 +77,12 @@ import {
   VendorCell,
   deepSeekFormKeys,
   deepSeekModelKeys,
-  imageRateFields,
   imageRateLabels,
   longRateLabels,
   modelProviders,
-  needsPricing,
   rateDecimals,
   rateFields,
   rateLabels,
-  requiredRates,
-  routesImages,
   standardRows,
 } from "./models-shared";
 
@@ -108,7 +106,7 @@ const rateLabel = (key: string) =>
   unitLabel(shortLabels()[key] ?? rateLabels()[rateFields.indexOf(key)] ?? key);
 const imageRateLabel = (key: string) =>
   unitLabel(
-    shortLabels()[key] ?? imageRateLabels()[imageRateFields.indexOf(key)] ?? key,
+    shortLabels()[key] ?? imageRateLabels()[imageRateFields.findIndex((field) => field === key)] ?? key,
   );
 const longRateLabel = (key: string) =>
   unitLabel(
@@ -163,7 +161,7 @@ const rateProblem = (value: string, values: FormValues, key: string) => {
   if (values.billing_mode === "usage_only")
     return amount === 0 ? undefined : ma.usageOnlyZero;
   if (amount > 1_000_000_000) return ma.rateRange;
-  if (values.enabled && requiredRates(values).includes(key) && amount <= 0)
+  if (values.enabled && requiredRates(values).some((field) => field === key) && amount <= 0)
     return t.modelPositiveRate;
   return undefined;
 };
@@ -182,7 +180,7 @@ const longRateProblem = (value: string, values: FormValues, field: string) => {
 // The operator's margin cell: input and output, tinted when a margin is not
 // positive. An image model's output margin is its image output rate.
 function MarginCell({ model }: { model: Model }) {
-  if (model.billing_mode === "usage_only")
+  if (model.billing_mode === "usage_only" || needsPricing(model))
     return <span className="rp-rate-none">{im.notApplicable}</span>;
   const image = model.kind === "image";
   const input = marginOf(model.input_rate, model.cost_input_rate);
@@ -242,7 +240,7 @@ function AdminCard({ model, actions }: { model: Model; actions: CatalogActions }
           <Truncated text={model.upstream_model} className="rp-model-upstream-text" />
         </p>
       )}
-      {needsPricing(model) ? (
+      {model.billing_mode !== "usage_only" && !isPriced(model) ? (
         // The four cells would each read "Not charged": one line says what
         // the row actually needs instead.
         <p className="rp-card-none" title={ma.noRateSetHelp}>
@@ -334,6 +332,7 @@ function AdminCatalog({
   const [provider, setProvider] = useState("all");
   const models = state.models;
   const enabledCount = models.filter((model) => model.enabled).length;
+  const { unrouted } = useMemo(() => upstreamRoutes(state), [state]);
   const tabs = [
     { key: "all", label: p.allModels, count: models.length },
     { key: "enabled", label: t.enabled, count: enabledCount },
@@ -342,6 +341,7 @@ function AdminCatalog({
       label: p.needsPricing,
       count: models.filter(needsPricing).length,
     },
+    { key: "no-primary", label: gw.unrouted, count: unrouted.size },
     { key: "disabled", label: p.inactiveModels, count: models.length - enabledCount },
   ];
   const filter = tabs.some((tab) => tab.key === url.filter) ? url.filter : "all";
@@ -354,11 +354,10 @@ function AdminCatalog({
     (model) =>
       (provider === "all" || vendorOf(model.provider) === provider) &&
       (filter === "all" ||
-        (filter === "enabled"
-          ? model.enabled
-          : filter === "disabled"
-            ? !model.enabled
-            : needsPricing(model))) &&
+        (filter === "enabled" && model.enabled) ||
+        (filter === "disabled" && !model.enabled) ||
+        (filter === "no-primary" && unrouted.has(model.id)) ||
+        (filter === "needs-pricing" && needsPricing(model))) &&
       `${model.id} ${model.name} ${model.upstream_model} ${vendorLabel(model.provider)}`
         .toLowerCase()
         .includes(query),
@@ -421,6 +420,9 @@ function AdminCatalog({
           </Select>
         </ListToolbar>
       </div>
+      {filter === "no-primary" && unrouted.size > 0 && (
+        <p className="mb-4 text-sm leading-6 text-default-600">{gw.unroutedHelp}</p>
+      )}
       <DataTable
         caption={t.models}
         dense
@@ -1095,7 +1097,7 @@ function ModelsAdminPage() {
       open(model, { message: ma.usageOnlyEnabled, focusRates: true });
       return;
     }
-    if (!isPriced(model)) {
+    if (needsPricing(model)) {
       open(model, { message: t.modelPositiveRates, focusRates: true });
       return;
     }

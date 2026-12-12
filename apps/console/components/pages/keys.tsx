@@ -29,7 +29,7 @@ import {
   type Column,
 } from "../shared";
 import { Integration, modelCount, sdkBaseURL, sdkLabel } from "../marketing";
-import { KeyForm } from "../forms/key-form";
+import { KeyForm, type KeyFormValues } from "../forms/key-form";
 
 // The snapshot returns at most this many keys.
 const keyCap = 500;
@@ -340,15 +340,11 @@ function RevokeDialog({
 
 export function Keys() {
   const { state, refresh } = useConsole();
-  const [adding, setAdding] = useState(false);
   const [docs, setDocs] = useState(false);
   const [revoke, setRevoke] = useState<AccessKey | null>(null);
-  const [created, setCreated] = useState<{
-    name: string;
-    secret: string;
-    models: string[];
-    rpm: number;
-  } | null>(null);
+  const [keyDialog, setKeyDialog] = useState<
+    "create" | (KeyFormValues & { secret: string }) | null
+  >(null);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"all" | "active" | "revoked">("all");
   const baseURL = state.app_url.replace(/\/$/, "");
@@ -470,7 +466,7 @@ export function Keys() {
               <Button
                 color="primary"
                 startContent={<Plus size={16} />}
-                onPress={() => setAdding(true)}
+                onPress={() => setKeyDialog("create")}
               >
                 {t.createKey}
               </Button>
@@ -596,7 +592,7 @@ export function Keys() {
                 <Button
                   color="primary"
                   startContent={<Plus size={16} />}
-                  onPress={() => setAdding(true)}
+                  onPress={() => setKeyDialog("create")}
                 >
                   {t.createKey}
                 </Button>
@@ -621,33 +617,35 @@ export function Keys() {
           )
         }
       />
-      {adding && (
+      {keyDialog === "create" && (
         <KeyForm
           models={state.models}
-          onClose={() => setAdding(false)}
+          onClose={() => setKeyDialog(null)}
           onSubmit={async (values) => {
             const result = await api<{ key?: AccessKey; secret: string }>(
               "/api/keys",
               values,
             );
-            setCreated({
+            // Replace the form with the one-time secret before refreshing.
+            // The two dialogs must never compete for focus on a slow network.
+            setKeyDialog({
               name: result.key?.name ?? values.name,
               secret: result.secret,
               models: result.key?.models ?? values.models,
               rpm: result.key?.rpm ?? values.rpm,
             });
-            await refresh();
+            void refresh();
           }}
         />
       )}
-      {created && (
+      {keyDialog && keyDialog !== "create" && (
         <SecretDialog
-          name={created.name}
-          secret={created.secret}
-          models={created.models}
-          rpm={created.rpm}
+          name={keyDialog.name}
+          secret={keyDialog.secret}
+          models={keyDialog.models}
+          rpm={keyDialog.rpm}
           baseURL={baseURL}
-          onClose={() => setCreated(null)}
+          onClose={() => setKeyDialog(null)}
         />
       )}
       {revoke && (

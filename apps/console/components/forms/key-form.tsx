@@ -12,7 +12,7 @@ import { BusyButton, Dialog, ErrorBox, InfoLine, SearchInput } from "../shared";
 const modelLimit = 100;
 const rpmMin = 1;
 const rpmMax = 10000;
-const nameLimit = 100;
+const nameByteLimit = 100;
 
 export interface KeyFormValues {
   name: string;
@@ -93,7 +93,8 @@ export function KeyForm({
     const next: Record<string, string> = {};
     const trimmed = name.trim();
     if (!trimmed) next.name = t.required;
-    else if (trimmed.length > nameLimit) next.name = k.nameTooLong;
+    else if (new TextEncoder().encode(trimmed).length > nameByteLimit)
+      next.name = k.nameTooLong;
     const limit = Number(rpm);
     if (
       !rpm.trim() ||
@@ -110,8 +111,8 @@ export function KeyForm({
     setBusy(true);
     setError("");
     try {
+      // On success the parent switches directly to the secret dialog.
       await onSubmit({ name: trimmed, rpm: limit, models: chosen });
-      if (mounted.current) onClose();
     } catch (e) {
       if (mounted.current) setError(errorMessage(e));
       else addToast({ title: errorMessage(e), color: "danger" });

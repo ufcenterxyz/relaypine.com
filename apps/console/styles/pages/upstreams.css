@@ -36,6 +36,26 @@
 }
 
 /* --- Toolbar ------------------------------------------------------------ */
+.rp-upstream-source {
+  margin-top: 4px;
+  color: var(--rp-muted);
+  font-size: 12px;
+}
+.rp-upstream-toolbar .rp-source-filter {
+  width: 178px;
+  flex-shrink: 0;
+}
+.rp-upstream-toolbar .rp-source-filter [data-slot="trigger"] {
+  border-width: 1px;
+  min-height: 34px;
+  height: 34px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .rp-upstream-toolbar .rp-source-filter { width: 100%; }
+  .rp-upstream-toolbar .rp-source-filter [data-slot="trigger"] { height: 44px; }
+}
 .rp-upstream-search {
   flex: 0 1 260px;
   min-width: 180px;
@@ -648,6 +668,7 @@ button.rp-upstream-health:hover .rp-upstream-health-detail {
 
 /* --- Impact list of a disable confirmation ------------------------------ */
 .rp-upstream-impact {
+  overflow-wrap: anywhere;
   margin: 0;
   padding: 0 0 0 18px;
   color: var(--rp-ink);

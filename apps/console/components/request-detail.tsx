@@ -43,15 +43,23 @@ import { servedByDeepSeek, vendorLabel } from "@/lib/vendors";
 import { CopyButton, Empty, ErrorBox, Status } from "./shared";
 import { VendorMark } from "./vendor-mark";
 
+// A reservation has no customer charge until settlement. The operator's
+// upstream cost_status is independent of the customer's wallet.
+export const chargePending = (request: RequestLog) =>
+  request.billing_mode !== "usage_only" &&
+  (request.status === "in_progress" || request.status === "pending_usage");
+
 // Keep four decimals in the list and all six for even smaller charges.
-export const requestCharge = (request: RequestLog) =>
-  request.billing_mode === "usage_only"
-    ? t.noRelayCharge
-    : moneyExact(request.charge_micros);
+export function requestCharge(request: RequestLog, short = false) {
+  if (request.billing_mode === "usage_only") return t.noRelayCharge;
+  if (chargePending(request)) return t.costPending;
+  const amount = request.charge_micros;
+  return short
+    ? padMoney(amount, amount > 0 && amount < 100 ? 6 : 4)
+    : moneyExact(amount);
+}
 export const requestChargeShort = (request: RequestLog) =>
-  request.billing_mode === "usage_only"
-    ? t.noRelayCharge
-    : padMoney(request.charge_micros, request.charge_micros > 0 && request.charge_micros < 100 ? 6 : 4);
+  requestCharge(request, true);
 // A Flex request's tier: Flex, unless OpenAI ran it at the standard tier and
 // it was priced at the standard rates.
 export const requestTier = (request: RequestLog) =>
@@ -307,19 +315,20 @@ function MissingBodies({
   }
 }
 
-// Why a request failed: its code, and the message the client was given.
+// The gateway can record a usage error even after a successful HTTP reply.
 function RequestError({
   code,
   message,
-  recorded,
+  response,
 }: {
   code?: string;
   message?: string;
-  recorded: boolean;
+  response?: CapturedResponse;
 }) {
+  const returned = (response?.status ?? 0) >= 400;
   return (
     <div className="rp-request-error">
-      <p className="rp-request-label">{d.returnedError}</p>
+      <p className="rp-request-label">{returned ? d.returnedError : u.recordedError}</p>
       {code && (
         <p className="rp-request-error-code">
           <span>{t.errorCode}</span>
@@ -330,7 +339,7 @@ function RequestError({
       {message === u.genericRefusal && (
         <p className="rp-request-note">{u.genericRefusalNote}</p>
       )}
-      {recorded && !message && (
+      {returned && response?.body && !message && (
         <p className="rp-request-note">{u.failedNoMessage}</p>
       )}
     </div>
@@ -392,7 +401,7 @@ function OverviewPanel({
         <RequestError
           code={request.error_code}
           message={error}
-          recorded={!!payload?.response.body}
+          response={payload?.response}
         />
       )}
       <div className="rp-request-endpoint">
@@ -455,8 +464,8 @@ function OverviewPanel({
           <h3 className="rp-request-label">{d.usageFacts}</h3>
           <Facts
             rows={[
-              [t.cachedTokens, tokens(usage.cached_tokens)],
-              [t.cacheWriteTokens, tokens(usage.cache_write_tokens)],
+              [u.cacheReads, tokens(usage.cached_tokens)],
+              [u.cacheWrites, tokens(usage.cache_write_tokens)],
               ...(usage.reasoning_tokens ? ([[ds.reasoningTokens, tokens(usage.reasoning_tokens)]] as [string, ReactNode][]) : []),
               ...(usage.images_removed ? ([[ds.imagesRemoved, count(usage.images_removed)]] as [string, ReactNode][]) : []),
               ...(usage.tools_removed ? ([[ds.toolsRemoved, count(usage.tools_removed)]] as [string, ReactNode][]) : []),
@@ -667,7 +676,7 @@ function ResponsePanel({
         <RequestError
           code={request.error_code}
           message={output?.error}
-          recorded={!!got.body}
+          response={got}
         />
       )}
       <section className="rp-request-section">
