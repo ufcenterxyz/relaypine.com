@@ -109,8 +109,12 @@ func (s *Store) Snapshot(ctx context.Context, user domain.User) (domain.Snapshot
 		if result.Credentials, err = s.ListCredentials(ctx); err != nil {
 			return result, err
 		}
+		result.UpstreamAccounts, err = s.listUpstreamAccounts(ctx, result.Credentials, result.Endpoints)
 		for i := range result.Credentials {
 			result.Credentials[i].Secret = ""
+		}
+		if err != nil {
+			return result, err
 		}
 		if result.Proxies, err = s.ListProxies(ctx); err != nil {
 			return result, err

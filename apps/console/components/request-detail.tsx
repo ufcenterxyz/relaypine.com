@@ -448,7 +448,7 @@ function OverviewPanel({
                     [
                       t.credential,
                       credential ? (
-                        <Link href="/app/upstreams">{credential.name}</Link>
+                        <Link href="/app/upstreams?tab=keys">{credential.name}</Link>
                       ) : request.credential_id ? (
                         <span>{u.credentialRemoved} ({request.credential_id})</span>
                       ) : undefined,

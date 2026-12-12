@@ -78,6 +78,14 @@ func (s *Server) discoverCredential(w http.ResponseWriter, r *http.Request, user
 		}
 		return
 	}
+	if result.Status == "verified" && result.Identity.AccountID != "" {
+		credential.WorkspaceID = result.WorkspaceID
+		result.AccountProof, err = s.Store.SealAccountProof(credential, endpoint, result.Identity)
+		if err != nil {
+			s.report(w, err)
+			return
+		}
+	}
 	write(w, 200, result)
 }
 

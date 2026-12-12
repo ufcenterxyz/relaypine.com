@@ -65,7 +65,9 @@ type Store struct {
 	deepSeekRephased atomic.Int64
 }
 
-func Open(ctx context.Context, dsn, masterKey string, config Config) (*Store, error) {
+// OpenMaintenance connects to an existing gateway without running schema
+// initialization, seeding configuration or recovering pending requests.
+func OpenMaintenance(ctx context.Context, dsn, masterKey string, config Config, readOnly bool) (*Store, error) {
 	adminEmail := NormalizeEmail(config.SuperAdminEmail)
 	if !ValidEmail(adminEmail) {
 		return nil, errors.New("SUPERADMIN_EMAIL must be a valid email address")
@@ -97,6 +99,9 @@ func Open(ctx context.Context, dsn, masterKey string, config Config) (*Store, er
 	}
 	cfg.Params["charset"] = "utf8mb4"
 	cfg.Params["time_zone"] = "'+00:00'"
+	if readOnly {
+		cfg.Params["transaction_read_only"] = "1"
+	}
 	db, err := sql.Open("mysql", cfg.FormatDSN())
 	if err != nil {
 		return nil, err
@@ -109,6 +114,15 @@ func Open(ctx context.Context, dsn, masterKey string, config Config) (*Store, er
 		db.Close()
 		return nil, fmt.Errorf("connect MySQL: %w", err)
 	}
+	return s, nil
+}
+
+func Open(ctx context.Context, dsn, masterKey string, config Config) (*Store, error) {
+	s, err := OpenMaintenance(ctx, dsn, masterKey, config, false)
+	if err != nil {
+		return nil, err
+	}
+	db := s.DB
 	// MySQL DDL is auto-committed. IF NOT EXISTS permits a safe restart after any
 	// interrupted creation, and an advisory lock serializes multiple instances.
 	conn, err := db.Conn(ctx)

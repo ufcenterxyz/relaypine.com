@@ -37,6 +37,7 @@ import type {
   Proxy,
   ReportedLimit,
   RequestLog,
+  UpstreamAccount,
   UpstreamBalance,
   UpstreamPlan,
 } from "@/lib/types";
@@ -45,6 +46,7 @@ import { BackupForm } from "../backup-form";
 import { UpstreamBalanceCell } from "../deepseek";
 import { CredentialForm } from "../credential-form";
 import { CredentialUsage } from "../credential-usage";
+import { UpstreamAccounts } from "../upstream-accounts";
 import { UpstreamPlans } from "../upstream-plans";
 import {
   BusyButton,
@@ -244,6 +246,7 @@ function credentialHealth({
 // The filters of this page, which also live in the address bar: the admin
 // Overview links to ?filter=budget-used and ?filter=disabled-hosts.
 const urlDefaults = { filter: "all", q: "", source: "all", plan: "" };
+const upstreamFilterDefaults = { ...urlDefaults, tab: "" };
 const filterKeys = ["all", "attention", "budget-used", "disabled-hosts"] as const;
 type FilterKey = (typeof filterKeys)[number];
 const filterLabels = (): Record<FilterKey, string> => ({
@@ -692,7 +695,12 @@ function showSaved() {
 export function Upstreams() {
   const { state, refresh } = useConsole();
   const router = useRouter();
-  const tab = useSearchParams().get("tab");
+  const search = useSearchParams();
+  // Preserve bookmarks from the former combined keys and hosts page.
+  const legacyTab = search.get("filter") === "disabled-hosts" ? "hosts"
+    : Object.keys(urlDefaults).some((key) => search.has(key)) ? "keys" : "accounts";
+  const tab = search.get("tab") ?? legacyTab;
+  const accounts = state.upstream_accounts ?? [];
   const plans = state.upstream_plans ?? [];
   async function savePlan(input: UpstreamPlan) {
     try {
@@ -706,48 +714,53 @@ export function Upstreams() {
       throw e;
     }
   }
-  if (tab !== "plans" && tab !== "usage") return <UpstreamKeys plans={plans} onSavePlan={savePlan} />;
-  const backupIDs = new Set((state.endpoints ?? []).filter(isBackup).map((item) => item.id));
+  if (tab === "keys" || tab === "hosts") {
+    return <UpstreamKeys key={tab} hostsOnly={tab === "hosts"} plans={plans} />;
+  }
   return (
     <>
       <PageHeader title={t.upstreamsTitle} description={t.upstreamsDescription} />
-      <UpstreamNav tab={tab} />
+      <UpstreamNav tab={tab === "usage" ? "usage" : "accounts"} />
       {tab === "usage" ? (
-        <CredentialUsage credentials={state.credentials ?? []} endpoints={state.endpoints ?? []} />
-      ) : (
+        <CredentialUsage credentials={state.credentials ?? []} endpoints={state.endpoints ?? []} accounts={accounts} />
+      ) : tab === "plans" ? (
         <UpstreamPlans
           plans={plans}
-          credentials={(state.credentials ?? []).filter((key) => !backupIDs.has(key.endpoint_id))}
-          onSelect={(id) => router.push(`/app/upstreams?source=plan_credits&plan=${encodeURIComponent(id)}`)}
+          accounts={accounts}
+          credentials={state.credentials ?? []}
+          onSelect={(id) => router.push(`/app/upstreams?tab=keys&source=plan_credits&plan=${encodeURIComponent(id)}`)}
           onSave={async (plan) => { await savePlan(plan); }}
         />
-      )}
+      ) : <UpstreamAccounts />}
     </>
   );
 }
 
-function UpstreamNav({ tab = "keys" }: { tab?: "keys" | "usage" | "plans" }) {
+function UpstreamNav({ tab }: { tab: "accounts" | "keys" | "usage" | "hosts" }) {
+  const tabs = { accounts: up.accountsTab, keys: up.credentialsTab, usage: up.usageTab, hosts: t.hosts };
   return (
     <nav className="rp-upstream-nav" aria-label={t.upstreams}>
-      <Link href="/app/upstreams" aria-current={tab === "keys" ? "page" : undefined}>
-        {up.credentialsTab}
-      </Link>
-      <Link href="/app/upstreams?tab=usage" aria-current={tab === "usage" ? "page" : undefined}>
-        {up.usageTab}
-      </Link>
-      <Link href="/app/upstreams?tab=plans" aria-current={tab === "plans" ? "page" : undefined}>
-        {up.subscriptionsTab}
-      </Link>
+      {Object.entries(tabs).map(([id, label]) => (
+        <Link key={id} href={id === "accounts" ? "/app/upstreams" : "/app/upstreams?tab=" + id}
+          aria-current={tab === id ? "page" : undefined}>
+          {label}
+        </Link>
+      ))}
     </nav>
   );
 }
 
-function UpstreamKeys({ plans, onSavePlan }: {
-  plans: UpstreamPlan[];
-  onSavePlan: (plan: UpstreamPlan) => Promise<UpstreamPlan>;
-}) {
+function UpstreamKeys({ plans, hostsOnly }: { plans: UpstreamPlan[]; hostsOnly: boolean }) {
   const { state, refresh } = useConsole();
-  const [filters, setFilters] = useUrlState(urlDefaults);
+  const [filters, updateFilters] = useUrlState(upstreamFilterDefaults);
+  const setFilters = (next: Partial<typeof urlDefaults>) =>
+    updateFilters({ ...next, tab: hostsOnly ? "hosts" : "keys" });
+  const ownerByKey = useMemo(() => {
+    const owners = new Map<string, UpstreamAccount>();
+    for (const account of state.upstream_accounts ?? [])
+      for (const key of account.members) owners.set(key.credential_id, account);
+    return owners;
+  }, [state.upstream_accounts]);
   const [form, setForm] = useState<FormConfig | null>(null);
   const [credentialDialog, setCredentialDialog] = useState<{
     credential?: Credential;
@@ -786,7 +799,7 @@ function UpstreamKeys({ plans, onSavePlan }: {
     [],
   );
   // Read balances whenever a backup is added, removed or reconfigured.
-  const backupSignature = backups
+  const backupSignature = hostsOnly ? "" : backups
     .map((route) => `${route.vendor}:${route.credential?.masked_key}:${route.credential?.proxy_id}:${route.endpoint.management_key}`)
     .join("|");
   useEffect(() => {
@@ -828,7 +841,7 @@ function UpstreamKeys({ plans, onSavePlan }: {
     [],
   );
   // Read them whenever a DeepSeek key is added, removed, rotated or rerouted.
-  const upstreamSignature = deepSeekCredentials
+  const upstreamSignature = hostsOnly ? "" : deepSeekCredentials
     .map((credential) => `${credential.id}:${credential.endpoint_id}:${credential.masked_key}:${credential.proxy_id}`)
     .join("|");
   useEffect(() => {
@@ -879,7 +892,8 @@ function UpstreamKeys({ plans, onSavePlan }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.requests, state.credentials, state.endpoints, state.proxies, routes]);
 
-  const filter = (filterKeys as readonly string[]).includes(filters.filter)
+  const activeFilters = filterKeys.filter((key) => hostsOnly ? key !== "budget-used" : key !== "disabled-hosts");
+  const filter = (activeFilters as readonly string[]).includes(filters.filter)
     ? (filters.filter as FilterKey)
     : "all";
   const query = filters.q.trim().toLowerCase();
@@ -887,11 +901,13 @@ function UpstreamKeys({ plans, onSavePlan }: {
     (row: CredentialRow) =>
       !query ||
       row.credential.name.toLowerCase().includes(query) ||
+      (ownerByKey.get(row.credential.id)?.name ?? "").toLowerCase().includes(query) ||
+      row.credential.id.toLowerCase().includes(query) ||
       (row.host?.name ?? "").toLowerCase().includes(query) ||
       row.credential.quota_group.toLowerCase().includes(query) ||
       (row.proxy?.name ?? "").toLowerCase().includes(query) ||
       row.credential.masked_key.toLowerCase().includes(query),
-    [query],
+    [query, ownerByKey],
   );
   const matchesFilter = useCallback(
     (row: CredentialRow) => {
@@ -905,23 +921,47 @@ function UpstreamKeys({ plans, onSavePlan }: {
   const labels = sourceLabels();
   const plansById = new Map(plans.map((plan) => [plan.id, plan]));
   const boundPlan = plansById.get(filters.plan);
-  const source = filters.plan ? "plan_credits" : Object.hasOwn(labels, filters.source) ? filters.source : "all";
-  const inSource = source === "all" ? rows : rows.filter(({ credential }) =>
-    (credential.billing_source ?? "unclassified") === source &&
-    (!filters.plan || (credential.plan_id || "unlinked") === filters.plan),
-  );
+  const source = hostsOnly ? "all" : filters.plan ? "plan_credits"
+    : Object.hasOwn(labels, filters.source) ? filters.source : "all";
+  // Linked keys inherit every funding method of the account. Older unlinked
+  // records retain their existing labels until an account is assigned.
+  function funding(key: Credential) {
+    const account = ownerByKey.get(key.id);
+    const ids = account ? account.plan_ids : key.plan_id ? [key.plan_id] : [];
+    const metered = account ? account.metered : key.billing_source === "metered";
+    const credits = ids.length > 0 || (!account && key.billing_source === "plan_credits");
+    return { account, ids, metered, credits };
+  }
+  function matchesSource(key: Credential) {
+    if (source === "all") return true;
+    const { metered, credits, ids } = funding(key);
+    if (source === "metered") return metered;
+    if (source === "unclassified") return !credits && !metered;
+    return credits && (!filters.plan || (filters.plan === "unlinked" ? !ids.length : ids.includes(filters.plan)));
+  }
+  const inSource = rows.filter(({ credential }) => matchesSource(credential));
   function fundingLabel(credential: Credential) {
-    const label = labels[credential.billing_source ?? "unclassified"];
-    const plan = credential.plan_id && plansById.get(credential.plan_id);
-    if (!plan) return label;
+    const { account, ids, metered, credits } = funding(credential);
+    const methods = [metered && labels.metered, credits && !ids.length && labels.plan_credits]
+      .filter(Boolean).join(" + ");
     return (
       <>
-        {label} · <button type="button" className="rp-funding-link"
-          onClick={() => setFilters({ ...urlDefaults, source: "plan_credits", plan: plan.id })}>
-          {plan.name}
-        </button>
-        {plan.archived && <span> · {up.plansUi.archived}</span>}
-        {planStatus(plan) !== "normal" && <span className="text-warning-700"> · {up.needsReview}</span>}
+        <Link className="rp-funding-link" href={"/app/upstreams?tab=accounts&key=" + encodeURIComponent(credential.id)}>
+          {account?.name ?? up.accountsUi.unassigned}
+        </Link>
+        {methods ? " · " + methods : !ids.length ? " · " + labels.unclassified : null}
+        {ids.map((id) => {
+          const plan = plansById.get(id);
+          return (
+            <span key={id}> · <button type="button" className="rp-funding-link"
+              onClick={() => setFilters({ ...urlDefaults, source: "plan_credits", plan: id })}>
+              {plan?.name ?? up.planUnavailable}
+            </button>
+            {plan?.archived && <span> · {up.plansUi.archived}</span>}
+            {plan && planStatus(plan) !== "normal" && <span className="text-warning-700"> · {up.needsReview}</span>}
+            </span>
+          );
+        })}
       </>
     );
   }
@@ -944,10 +984,9 @@ function UpstreamKeys({ plans, onSavePlan }: {
     if (filter === "disabled-hosts") return !endpoint.enabled;
     return true;
   };
-  const selectedHosts = new Set(inSource.map((row) => row.host?.id));
-  const searchedHosts = endpoints.filter(
-    (host) => (source === "all" || selectedHosts.has(host.id)) && hostMatchesQuery(host),
-  );
+  const searchedHosts = endpoints.filter(hostMatchesQuery);
+  const visibleBackups = backups.filter((route) => source === "all" ||
+    (route.credential && matchesSource(route.credential)));
   const visibleHosts = searchedHosts.filter(hostMatchesFilter);
   const attention = rows.filter((row) => row.health.needsAttention).length;
   const enabledHosts = endpoints.filter((endpoint) => endpoint.enabled).length;
@@ -1325,39 +1364,27 @@ function UpstreamKeys({ plans, onSavePlan }: {
         title={t.upstreamsTitle}
         description={t.upstreamsDescription}
         action={
-          <div className="rp-management-actions rp-upstream-header-actions">
-            <Button variant="bordered" startContent={<Plus size={15} />} onPress={() => hostForm()}>
-              {t.addHost}
-            </Button>
-            <Button color="primary" startContent={<Plus size={15} />} onPress={() => credentialForm()}>
-              {t.addCredential}
-            </Button>
-          </div>
+          <Button color="primary" startContent={<Plus size={15} />}
+            onPress={() => hostsOnly ? hostForm() : credentialForm()}>
+            {hostsOnly ? t.addHost : t.addCredential}
+          </Button>
         }
       />
-      <UpstreamNav />
-      {/* One line of counts, each linking to its section. */}
+      <UpstreamNav tab={hostsOnly ? "hosts" : "keys"} />
       <p className="rp-upstream-summary">
-        <a href="#rp-upstream-credentials">
-          {plural(up.credentialCountOne, up.credentialCount, credentials.length)}
+        <a href={hostsOnly ? "#rp-upstream-hosts" : "#rp-upstream-credentials"}>
+          {hostsOnly ? plural(up.hostCountOne, up.hostCount, endpoints.length)
+            : plural(up.credentialCountOne, up.credentialCount, credentials.length)}
         </a>
         <span>
           {up.enabledOf
-            .replace("{enabled}", count(enabledCredentials))
-            .replace("{total}", count(credentials.length))}
+            .replace("{enabled}", count(hostsOnly ? enabledHosts : enabledCredentials))
+            .replace("{total}", count(hostsOnly ? endpoints.length : credentials.length))}
         </span>
-        <a href="#rp-upstream-hosts">
-          {plural(up.hostCountOne, up.hostCount, endpoints.length)}
-        </a>
-        <span>
-          {up.enabledOf
-            .replace("{enabled}", count(enabledHosts))
-            .replace("{total}", count(endpoints.length))}
-        </span>
-        <a href="#rp-upstream-backups">
-          {plural(up.backupCountOne, up.backupCount, backups.length)}
-        </a>
-        {attention > 0 && (
+        {!hostsOnly && (source === "all" || visibleBackups.length > 0) && <a href="#rp-upstream-backups">
+          {plural(up.backupCountOne, up.backupCount, visibleBackups.length)}
+        </a>}
+        {!hostsOnly && attention > 0 && (
           <button
             type="button"
             className="rp-upstream-summary-attention"
@@ -1370,7 +1397,7 @@ function UpstreamKeys({ plans, onSavePlan }: {
           </button>
         )}
       </p>
-      {needsModels && (
+      {!hostsOnly && needsModels && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-[3px] border border-default-200 p-5">
           <div>
             <h2 className="text-sm font-medium">{up.modelsNextStepTitle}</h2>
@@ -1385,40 +1412,25 @@ function UpstreamKeys({ plans, onSavePlan }: {
       )}
       <div className="rp-upstream-toolbar">
       <ListToolbar
-        summary={
-          <>
-            <span>
-              {up.showingCredentials
-                .replace("{shown}", count(visibleRows.length))
-                .replace("{total}", count(rows.length))}
-            </span>
-            <span>
-              {up.showingHosts
-                .replace("{shown}", count(visibleHosts.length))
-                .replace("{total}", count(endpoints.length))}
-            </span>
-          </>
-        }
+        summary={<span>
+          {hostsOnly ? up.showingHosts.replace("{shown}", count(visibleHosts.length)).replace("{total}", count(endpoints.length))
+            : up.showingCredentials.replace("{shown}", count(visibleRows.length)).replace("{total}", count(rows.length))}
+        </span>}
       >
         <FilterTabs
           label={up.filterLabel}
           value={filter}
           onChange={(key) => setFilters({ filter: key })}
-          options={filterKeys.map((key) => ({
+          options={activeFilters.map((key) => ({
             key,
             label: filterLabels()[key],
-            // Every tab counts credentials, except the one that names hosts.
-            count:
-              key === "all"
-                ? searched.length
-                : key === "attention"
-                  ? searched.filter((row) => row.health.needsAttention).length
-                  : key === "budget-used"
-                    ? searched.filter((row) => budgetUsedUp(row.credential)).length
-                    : searchedHosts.filter((endpoint) => !endpoint.enabled).length,
+            count: hostsOnly
+              ? searchedHosts.filter((host) => key === "all" || !host.enabled ||
+                (key === "attention" && rows.some((row) => row.host?.id === host.id && row.health.needsAttention))).length
+              : searched.filter((row) => key === "all" || (key === "attention" ? row.health.needsAttention : budgetUsedUp(row.credential))).length,
           }))}
         />
-        <Select
+        {!hostsOnly && <Select
           aria-label={up.billingSource}
           className="rp-source-filter"
           size="sm"
@@ -1430,23 +1442,23 @@ function UpstreamKeys({ plans, onSavePlan }: {
           {Object.entries({ all: up.allSources, ...labels }).map(([key, label]) => (
             <SelectItem key={key}>{label}</SelectItem>
           ))}
-        </Select>
+        </Select>}
         <SearchInput
           value={filters.q}
           onChange={(value) => setFilters({ q: value })}
           label={up.searchLabel}
-          placeholder={up.searchPlaceholder}
+          placeholder={hostsOnly ? up.searchHosts : up.searchPlaceholder}
           className="rp-upstream-search"
         />
       </ListToolbar>
-      {filters.plan ? (
+      {!hostsOnly && filters.plan ? (
         <div className="rp-funding-filter">
           <span>{up.boundFilter} · {filters.plan === "unlinked" ? up.noPlanBinding : boundPlan?.name ?? up.planUnavailable}</span>
           <button type="button" className="rp-funding-link" onClick={() => setFilters({ plan: "", source: "plan_credits" })}>
             {up.clearPlanFilter}
           </button>
         </div>
-      ) : source === "plan_credits" && inSource.some(({ credential }) => !credential.plan_id) ? (
+      ) : source === "plan_credits" && inSource.some(({ credential }) => !funding(credential).ids.length) ? (
         <div className="rp-funding-filter">
           <button type="button" className="rp-funding-link" onClick={() => setFilters({ plan: "unlinked" })}>
             {up.selectUnbound}
@@ -1455,7 +1467,7 @@ function UpstreamKeys({ plans, onSavePlan }: {
       ) : null}
       </div>
 
-      <section id="rp-upstream-credentials" className="rp-upstream-section">
+      {!hostsOnly && <section id="rp-upstream-credentials" className="rp-upstream-section">
         <div className="rp-management-section-heading rp-upstream-section-heading">
           <h2>
             {t.credentials}
@@ -1613,9 +1625,9 @@ function UpstreamKeys({ plans, onSavePlan }: {
           }
         />
         </div>
-      </section>
+      </section>}
 
-      <section id="rp-upstream-hosts" className="rp-upstream-section">
+      {hostsOnly && <section id="rp-upstream-hosts" className="rp-upstream-section">
         <div className="rp-management-section-heading rp-upstream-section-heading">
           <h2>
             {t.hosts}
@@ -1766,13 +1778,13 @@ function UpstreamKeys({ plans, onSavePlan }: {
           }
         />
         </div>
-      </section>
+      </section>}
 
-      <section id="rp-upstream-backups" className="rp-upstream-section">
+      {!hostsOnly && (source === "all" || visibleBackups.length > 0) && <section id="rp-upstream-backups" className="rp-upstream-section">
         <div className="rp-management-section-heading rp-upstream-section-heading">
           <h2>
             {b.section}
-            <span>{count(backups.length)}</span>
+            <span>{count(visibleBackups.length)}</span>
           </h2>
           <div className="rp-upstream-heading-tools">
             {backups.length > 0 && (
@@ -1808,20 +1820,22 @@ function UpstreamKeys({ plans, onSavePlan }: {
               t.status,
               { key: "actions", label: t.actions, className: "rp-upstream-actions-cell" },
             ]}
-            rows={backups.map((route, index) => [
-              <span key="vendor" className="font-medium">{route.name}</span>,
+            rows={visibleBackups.map((route) => [
+              <div key="vendor" className="font-medium">{route.name}
+                {route.credential && <p className="rp-upstream-source">{fundingLabel(route.credential)}</p>}
+              </div>,
               <code key="secret" className="text-xs">
                 {route.credential?.masked_key || t.emptyValue}
               </code>,
               <BackupBalanceCell key="balance" balance={balances[route.vendor]} loading={balancesLoading && !balances[route.vendor]} />,
-              <span key="order" className="tabular-nums">{index + 1}</span>,
+              <span key="order" className="tabular-nums">{backups.indexOf(route) + 1}</span>,
               count(route.credential?.rpm ?? 0),
               proxies.find((p) => p.id === route.credential?.proxy_id)?.name || t.direct,
               <Status key="enabled" {...resourceStatus(!!route.credential?.enabled && route.endpoint.enabled)} />,
               <div key="actions">{backupActions(route)}</div>,
             ])}
             mobileCard={(_row, index) => {
-              const route = backups[index];
+              const route = visibleBackups[index];
               return (
                 <div className="rp-upstream-card">
                   <div className="rp-upstream-card-head">
@@ -1830,6 +1844,7 @@ function UpstreamKeys({ plans, onSavePlan }: {
                   </div>
                   <p className="rp-upstream-card-meta">
                     <code>{route.credential?.masked_key || t.emptyValue}</code>
+                    {route.credential && <> · {fundingLabel(route.credential)}</>}
                   </p>
                   <div className="rp-upstream-card-foot">
                     <Status
@@ -1859,9 +1874,9 @@ function UpstreamKeys({ plans, onSavePlan }: {
             </Button>
           </div>
         )}
-      </section>
+      </section>}
 
-      <div className="rp-console-inline-note">
+      {!hostsOnly && (source === "all" || visibleBackups.length > 0) && <div className="rp-console-inline-note">
         <LifeBuoy size={19} strokeWidth={1.6} />
         <div>
           <h2>{b.noteTitle}</h2>
@@ -1869,7 +1884,7 @@ function UpstreamKeys({ plans, onSavePlan }: {
             {b.scopeNote} {b.spendNote}
           </p>
         </div>
-      </div>
+      </div>}
       {backupDialog && (
         <BackupForm
           backup={backupDialog.backup}
@@ -1887,9 +1902,7 @@ function UpstreamKeys({ plans, onSavePlan }: {
       {credentialDialog && (
         <CredentialForm
           credential={credentialDialog.credential}
-          plans={plans}
-          initialPlanId={boundPlan?.archived ? undefined : boundPlan?.id}
-          onSavePlan={onSavePlan}
+          account={credentialDialog.credential && ownerByKey.get(credentialDialog.credential.id)}
           credentials={credentials}
           endpoints={endpoints}
           proxies={proxies}

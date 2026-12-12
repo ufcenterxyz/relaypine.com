@@ -387,8 +387,9 @@ type Snapshot struct {
 	Proxies     []Proxy         `json:"proxies,omitempty"`
 	Customers   []Tenant        `json:"customers,omitempty"`
 	Routing     RouteConfig     `json:"routing"`
-	// Only admin snapshots load plans. An empty list means none are registered.
-	UpstreamPlans []UpstreamPlan `json:"upstream_plans,omitzero"`
+	// Only admin snapshots load plans and accounts. An empty list means none are registered.
+	UpstreamPlans    []UpstreamPlan    `json:"upstream_plans,omitzero"`
+	UpstreamAccounts []UpstreamAccount `json:"upstream_accounts,omitzero"`
 	// ReportedLimits holds, per credential ID, the rate limits official
 	// upstreams stated in their latest responses. Operators only.
 	ReportedLimits map[string][]ReportedLimit `json:"reported_limits,omitempty"`

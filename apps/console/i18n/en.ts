@@ -146,7 +146,7 @@ export const en = {
   entryType: "Type",
   reference: "Reference",
   upstreamsDescription:
-    "Manage API hosts, keys and rate limit groups. Track subscriptions and quota packs.",
+    "Manage plans and billing by provider account. Review key health and gateway usage.",
   hosts: "API hosts",
   credentials: "Credentials",
   addHost: "Add API host",

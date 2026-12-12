@@ -177,7 +177,7 @@ function UsedBy({ proxy, credentials }: { proxy: Proxy; credentials: Credential[
           ))}
         </ul>
         <p className="rp-proxies-usedby-note">
-          {px.usedByNote} <Link href="/app/upstreams">{px.usedByLink}</Link>
+          {px.usedByNote} <Link href="/app/upstreams?tab=keys">{px.usedByLink}</Link>
         </p>
       </PopoverContent>
     </Popover>
@@ -664,7 +664,7 @@ export function Proxies() {
                   >
                     {t.addProxy}
                   </Button>
-                  <Link className="rp-proxies-empty-link" href="/app/upstreams">
+                  <Link className="rp-proxies-empty-link" href="/app/upstreams?tab=keys">
                     {px.assignInUpstreams}
                   </Link>
                 </div>

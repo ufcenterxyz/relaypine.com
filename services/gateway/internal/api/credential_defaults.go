@@ -27,6 +27,7 @@ func rejectSessionInput(w http.ResponseWriter, secret string) bool {
 // Creation may omit advanced settings; updates retain the full-object contract.
 type credentialInput struct {
 	domain.Credential
+	AccountProof     string `json:"account_proof"`
 	SecretValue      string `json:"secret"`
 	RPMValue         *int   `json:"rpm"`
 	TPMValue         *int   `json:"tpm"`

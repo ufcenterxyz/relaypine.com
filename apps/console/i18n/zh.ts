@@ -139,7 +139,7 @@ export const zh: Copy = {
   billingDescription: "查看余额、请求预留与用量账本。",
   entryType: "类型",
   reference: "关联编号",
-  upstreamsDescription: "管理 API 地址、密钥与限流组，跟踪订阅和额度包的使用情况。",
+  upstreamsDescription: "按供应商账户管理套餐和付费方式，查看密钥状态与网关用量。",
   hosts: "API 地址",
   credentials: "上游密钥",
   addHost: "添加 API 地址",

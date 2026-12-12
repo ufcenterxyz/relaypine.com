@@ -46,21 +46,12 @@ body:has(.rp-dialog[role="dialog"]) .rp-upstream-saved {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.rp-plan-binding {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 8px;
-}
-.rp-plan-binding > button {
-  margin-top: 6px;
-  min-height: 44px;
-  color: var(--rp-accent);
-}
 @media (max-width: 480px) {
-  .rp-upstream-nav { gap: 16px; font-size: 13px; }
-  .rp-plan-binding { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .rp-plan-binding > button { justify-self: start; margin: 0; }
+  .rp-upstream-nav { gap: 6px; justify-content: space-between; font-size: 13px; }
+  .rp-upstream-nav a { text-align: center; }
+}
+@media (max-width: 350px) {
+  .rp-upstream-nav { font-size: 12px; gap: 4px; }
 }
 
 /* --- Summary line ------------------------------------------------------- */
@@ -127,8 +118,7 @@ body:has(.rp-dialog[role="dialog"]) .rp-upstream-saved {
   flex-wrap: wrap;
   gap: 2px 14px;
 }
-/* Four tabs do not fit a phone: the strip scrolls inside the toolbar, and a
-   tab never breaks its own label. */
+/* Keep filter labels readable at narrow widths. */
 .rp-upstream-toolbar .rp-filter-tabs {
   max-width: 100%;
   overflow-x: auto;
@@ -147,9 +137,11 @@ body:has(.rp-dialog[role="dialog"]) .rp-upstream-saved {
   .rp-console-shell .rp-upstream-toolbar .rp-filter-tabs {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 0.6fr 1.25fr 1.15fr;
   }
   .rp-console-shell .rp-upstream-toolbar .rp-filter-tabs > button {
+    white-space: normal;
+    line-height: 1.25;
     padding-inline: 2px;
     justify-content: center;
   }

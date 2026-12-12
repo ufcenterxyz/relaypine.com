@@ -13,6 +13,7 @@
 @import "./pages/usage.css";
 @import "./pages/billing.css";
 @import "./pages/upstreams.css";
+@import "./pages/upstream-accounts.css";
 @import "./pages/upstream-plans.css";
 @import "./pages/credential-usage.css";
 @import "./pages/proxies.css";

@@ -258,7 +258,7 @@ function issuesFor(
     issues.push({
       title: plural(o.budgetOne, o.budgetMany, exhausted.length),
       detail: exhausted.length === 1 ? exhausted[0].name : o.reviewCredentials,
-      href: "/app/upstreams?filter=budget-used",
+      href: "/app/upstreams?tab=keys&filter=budget-used",
     });
   if (plansToReview.size)
     issues.push({
@@ -270,7 +270,7 @@ function issuesFor(
     issues.push({
       title: plural(o.hostOne, o.hostMany, disabledHosts),
       detail: o.reviewHosts,
-      href: "/app/upstreams?filter=disabled-hosts",
+      href: "/app/upstreams?tab=hosts&filter=disabled-hosts",
     });
   if (unpriced)
     issues.push({
@@ -389,7 +389,7 @@ function UpstreamTraffic({ state }: { state: Snapshot }) {
           {gw.traffic}
           <InfoTip label={gw.traffic}>{gw.trafficHelp}</InfoTip>
         </h2>
-        <Link href="/app/upstreams">
+        <Link href="/app/upstreams?tab=keys">
           {t.seeAll}
           <ArrowRight size={14} aria-hidden />
         </Link>
@@ -522,13 +522,13 @@ export function GatewayOverview() {
             title: c.hostStep,
             detail: c.hostStepBody,
             done: enabledHosts.size > 0,
-            href: "/app/upstreams",
+            href: "/app/upstreams?tab=hosts",
           },
           {
             title: c.credentialStep,
             detail: c.credentialStepBody,
             done: primary.length > 0,
-            href: "/app/upstreams",
+            href: "/app/upstreams?tab=keys",
           },
           {
             title: enabledModels ? gw.modelStep : c.modelStep,
@@ -570,7 +570,7 @@ export function GatewayOverview() {
           />
           <Metric
             icon={KeyRound}
-            href="/app/upstreams"
+            href="/app/upstreams?tab=keys"
             label={gw.available}
             value={
               <span title={gw.availableHelp}>
@@ -612,7 +612,7 @@ export function GatewayOverview() {
       </div>
       {!!requests.length && <UpstreamTraffic state={state} />}
       <div className="rp-gw-resources">
-        <Link href="/app/upstreams">
+        <Link href="/app/upstreams?tab=hosts">
           {c.hostCount}
           <b>
             {count(enabledHosts.size)} / {count(hosts.length)}

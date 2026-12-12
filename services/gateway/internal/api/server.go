@@ -123,6 +123,18 @@ func (s *Server) report(w http.ResponseWriter, err error) {
 		fail(w, 409, "endpoint_origin_locked", "This API host has saved keys. To change the scheme, hostname or port, add a new host and enter its keys there.")
 	case errors.Is(err, store.ErrInvalidUpstreamPlan):
 		fail(w, 400, "invalid_upstream_plan", "Check the plan name, kind, date, unit and amounts.")
+	case errors.Is(err, store.ErrAccountProof):
+		fail(w, 400, "invalid_account_proof", "Verify this key again to confirm the upstream account.")
+	case errors.Is(err, store.ErrInvalidUpstreamAccount):
+		fail(w, 400, "invalid_upstream_account", "Check the account name, vendor, kind and funding details.")
+	case errors.Is(err, store.ErrInvalidAccountPlan):
+		fail(w, 400, "invalid_account_plan", "Choose existing plans and include each plan only once.")
+	case errors.Is(err, store.ErrAccountVendorMismatch):
+		fail(w, 409, "account_vendor_mismatch", "Choose an account for the same provider or custom host.")
+	case errors.Is(err, store.ErrAccountOrganizationConflict):
+		fail(w, 409, "account_organization_conflict", "The key belongs to another verified organization.")
+	case errors.Is(err, store.ErrAccountPlanConflict):
+		fail(w, 409, "account_plan_conflict", "This plan belongs to another account.")
 	case errors.Is(err, store.ErrInvalidPlanID):
 		fail(w, 400, "invalid_plan_id", "Choose an existing plan for a plan_credits API key or clear the plan.")
 	case errors.Is(err, store.ErrBillingSource):
@@ -327,6 +339,42 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, user domain.User,
 		}
 		value.Official = value.OfficialVendor()
 		write(w, 200, value)
+	case "/api/admin/upstream-accounts":
+		var input struct {
+			ID      string   `json:"id"`
+			Name    string   `json:"name"`
+			Vendor  string   `json:"vendor"`
+			Kind    string   `json:"kind"`
+			Metered *bool    `json:"metered"`
+			PlanIDs []string `json:"plan_ids"`
+		}
+		if read(r, &input) != nil || input.Metered == nil || input.PlanIDs == nil {
+			s.report(w, store.ErrInvalidUpstreamAccount)
+			return
+		}
+		value, err := s.Store.SaveUpstreamAccount(ctx, domain.UpstreamAccount{
+			ID: input.ID, Name: input.Name, Vendor: input.Vendor, Kind: input.Kind,
+			Metered: *input.Metered, PlanIDs: input.PlanIDs,
+		})
+		if err != nil {
+			s.report(w, err)
+			return
+		}
+		write(w, 200, value)
+	case "/api/admin/upstream-accounts/link":
+		var input struct {
+			CredentialID string  `json:"credential_id"`
+			AccountID    *string `json:"account_id"`
+		}
+		if read(r, &input) != nil || input.AccountID == nil {
+			s.report(w, store.ErrInvalidUpstreamAccount)
+			return
+		}
+		if err := s.Store.LinkUpstreamAccount(ctx, input.CredentialID, *input.AccountID); err != nil {
+			s.report(w, err)
+			return
+		}
+		write(w, 200, map[string]bool{"ok": true})
 	case "/api/admin/upstream-plans":
 		plan, err := readUpstreamPlan(r)
 		if err != nil {
@@ -376,7 +424,7 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, user domain.User,
 			s.report(w, store.ErrInvalidWorkspaceID)
 			return
 		}
-		value, e := s.Store.SaveCredential(ctx, v)
+		value, e := s.Store.SaveVerifiedCredential(ctx, v, input.AccountProof)
 		if s.Redis != nil && value.ID != "" {
 			// A new key, proxy or endpoint changes what its balance shows.
 			_ = s.Redis.Del(context.Background(), deepSeekBalanceKey(value.ID)).Err()

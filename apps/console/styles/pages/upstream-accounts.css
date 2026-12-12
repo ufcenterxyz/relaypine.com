@@ -1,0 +1,177 @@
+.rp-accounts,
+.rp-account-fields {
+  min-width: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.rp-accounts-heading,
+.rp-account-actions,
+.rp-account-info > span,
+.rp-account-member,
+.rp-account-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rp-accounts-heading {
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.rp-accounts-heading h2,
+.rp-accounts-heading h3 {
+  font-weight: 600;
+  margin-right: auto;
+}
+.rp-accounts-heading h2 {
+  font-size: 16px;
+}
+.rp-accounts-heading h2 span {
+  margin-left: 5px;
+}
+.rp-accounts > .rp-accounts-heading:not(:first-child) {
+  margin-block: 30px 14px;
+}
+.rp-accounts-help,
+.rp-accounts-heading h2 span,
+.rp-accounts small,
+.rp-account-assignment :is(p, small) {
+  color: var(--rp-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  font-weight: 400;
+}
+.rp-accounts > .rp-accounts-help {
+  margin-block: 8px 18px;
+}
+.rp-account-link {
+  width: fit-content;
+  min-height: 36px;
+  color: var(--rp-accent);
+  font-weight: 500;
+  gap: 5px;
+}
+.rp-account-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rp-account-info,
+.rp-account-billing,
+.rp-account-members,
+.rp-account-host,
+.rp-account-plan,
+.rp-account-key {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 260px;
+  gap: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rp-account-info > span {
+  color: var(--rp-muted);
+  font-size: 12px;
+  gap: 5px;
+}
+.rp-account-info strong,
+.rp-account-plan > strong,
+.rp-account-key strong {
+  color: var(--rp-ink);
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 550;
+}
+.rp-account-member {
+  width: 100%;
+  justify-content: space-between;
+}
+.rp-account-member > button {
+  flex-shrink: 0;
+}
+.rp-account-member + .rp-account-member,
+.rp-account-plan + .rp-account-plan {
+  border-top: 1px solid var(--rp-line);
+  padding-top: 8px;
+  margin-top: 5px;
+  width: 100%;
+}
+.rp-account-key code {
+  font-size: 11px;
+}
+.rp-account-billing {
+  gap: 6px;
+  padding-block: 5px;
+}
+.rp-account-plan .rp-plan-amount {
+  font-size: 12px;
+}
+.rp-account-fields,
+.rp-account-plan-options,
+.rp-account-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 15px;
+}
+.rp-account-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.rp-account-plan-options {
+  border-top: 1px solid var(--rp-line);
+  padding-top: 10px;
+  gap: 10px;
+}
+.rp-account-plan-options .rp-accounts-help {
+  margin-top: -6px;
+}
+.rp-account-assignment,
+.rp-account-confirm {
+  display: grid;
+  gap: 5px;
+}
+.rp-account-confirm {
+  background: var(--rp-wash);
+  padding: 12px 14px;
+}
+.rp-account-confirm svg {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline: 4px;
+  color: var(--rp-muted);
+}
+@media (max-width: 719.98px) {
+  .rp-accounts-heading { gap: 4px 12px; }
+  .rp-account-link,
+  .rp-accounts-heading > button {
+    min-height: 44px;
+  }
+  .rp-accounts .rp-data-card-row {
+    grid-template-columns: minmax(0, 28%) minmax(0, 1fr);
+    gap: 10px;
+  }
+  .rp-accounts .rp-data-card-value {
+    text-align: left;
+  }
+  .rp-account-members,
+  .rp-account-billing,
+  .rp-account-info,
+  .rp-account-key {
+    max-width: 100%;
+  }
+  .rp-account-billing {
+    padding: 0;
+  }
+}
+@media (max-width: 489.98px) {
+  .rp-account-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rp-accounts-heading h2 {
+    flex-basis: 100%;
+  }
+  .rp-accounts-heading > button {
+    margin-left: auto;
+  }
+}

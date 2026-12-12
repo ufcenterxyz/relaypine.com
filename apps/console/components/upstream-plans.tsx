@@ -7,7 +7,7 @@ import { t, up } from "@/i18n";
 import { errorMessage } from "@/lib/api";
 import { count, moneyExact } from "@/lib/format";
 import { planDateStatus, planStatus } from "@/lib/plan-status";
-import type { Credential, UpstreamPlan } from "@/lib/types";
+import type { Credential, UpstreamAccount, UpstreamPlan } from "@/lib/types";
 import { BusyButton, DataTable, DateText, Dialog, Empty, ErrorBox, IconButton, Status, Truncated } from "./shared";
 
 type SavePlan = (plan: UpstreamPlan) => Promise<void>;
@@ -56,18 +56,24 @@ function PlanDate({ plan }: { plan: UpstreamPlan }) {
 }
 
 export function UpstreamPlans({
-  plans, credentials, onSelect, onSave,
+  plans, accounts, credentials, onSelect, onSave,
 }: {
   plans: UpstreamPlan[];
   credentials: Credential[];
+  accounts: UpstreamAccount[];
   onSelect: (id: string) => void;
   onSave: SavePlan;
 }) {
   const copy = up.plansUi;
   const [editing, setEditing] = useState<{ plan?: UpstreamPlan } | null>(null);
   const linked = new Map<string, number>();
-  for (const key of credentials)
-    if (key.plan_id) linked.set(key.plan_id, (linked.get(key.plan_id) ?? 0) + 1);
+  const byKey = new Map<string, string[]>();
+  for (const account of accounts)
+    for (const member of account.members) byKey.set(member.credential_id, account.plan_ids);
+  for (const key of credentials) {
+    const ids = byKey.get(key.id) ?? (key.plan_id ? [key.plan_id] : []);
+    for (const id of ids) linked.set(id, (linked.get(id) ?? 0) + 1);
+  }
   const rows = plans.map((plan) => ({ plan, status: planStatus(plan), keys: linked.get(plan.id) ?? 0 }))
     .sort((a, b) => Number(!!a.plan.archived) - Number(!!b.plan.archived) ||
       priority[a.status] - priority[b.status] ||

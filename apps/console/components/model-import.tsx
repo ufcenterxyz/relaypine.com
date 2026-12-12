@@ -536,7 +536,7 @@ export function ModelImport({
                 <p className="text-sm leading-6 text-default-500">
                   {t.modelImportNoCredentials}
                 </p>
-                <Button as={Link} href="/app/upstreams" variant="flat">
+                <Button as={Link} href="/app/upstreams?tab=keys" variant="flat">
                   {t.upstreams}
                 </Button>
               </div>
@@ -645,7 +645,7 @@ export function ModelImport({
                     ) : result?.status !== "workspace_required" ? (
                       <Button
                         as={Link}
-                        href="/app/upstreams"
+                        href="/app/upstreams?tab=keys"
                         variant="bordered"
                       >
                         {t.modelImportConfigureWorkspace}

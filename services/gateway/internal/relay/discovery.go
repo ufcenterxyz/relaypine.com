@@ -48,14 +48,16 @@ type DiscoveryDefaults struct {
 	Enabled        bool   `json:"enabled"`
 }
 type DiscoveryResult struct {
-	Status         string                `json:"status"`
-	Models         []DiscoveredModel     `json:"models"`
-	Workspaces     []DiscoveredWorkspace `json:"workspaces"`
-	WorkspaceID    string                `json:"workspace_id"`
-	OrganizationID string                `json:"organization_id"`
-	Defaults       DiscoveryDefaults     `json:"defaults"`
-	LimitsSource   string                `json:"limits_source"`
-	Warnings       []string              `json:"warnings"`
+	Identity       domain.UpstreamIdentity `json:"-"`
+	AccountProof   string                  `json:"account_proof,omitempty"`
+	Status         string                  `json:"status"`
+	Models         []DiscoveredModel       `json:"models"`
+	Workspaces     []DiscoveredWorkspace   `json:"workspaces"`
+	WorkspaceID    string                  `json:"workspace_id"`
+	OrganizationID string                  `json:"organization_id"`
+	Defaults       DiscoveryDefaults       `json:"defaults"`
+	LimitsSource   string                  `json:"limits_source"`
+	Warnings       []string                `json:"warnings"`
 	// Balance is the account balance of a DeepSeek key, when it was read.
 	Balance   *UpstreamBalance `json:"balance,omitempty"`
 	CheckedAt string           `json:"checked_at"`
@@ -199,6 +201,7 @@ func discoverCredential(ctx context.Context, endpoint domain.Endpoint, credentia
 	if result.LimitsSource == "default" {
 		result.Warnings = append(result.Warnings, "Some inference rate limits could not be read. Missing values use local defaults.")
 	}
+	result.Identity = upstreamIdentity(endpoint, headers)
 	setDiscoveryGroup(&result)
 	return result, nil
 }

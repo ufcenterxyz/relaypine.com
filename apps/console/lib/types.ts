@@ -75,6 +75,16 @@ export interface BackupCheck {
   checked_at: string;
 }
 export type BillingSource = "metered" | "plan_credits" | "unclassified";
+export interface UpstreamAccount {
+  id: string;
+  name: string;
+  vendor: string;
+  kind: "unknown" | "personal" | "organization";
+  metered: boolean;
+  discovered: boolean;
+  plan_ids: string[];
+  members: { credential_id: string; project_ref?: string }[];
+}
 export interface UpstreamPlan {
   id: string;
   name: string;
@@ -356,6 +366,7 @@ export interface Snapshot {
   endpoints?: Endpoint[];
   credentials?: Credential[];
   upstream_plans?: UpstreamPlan[];
+  upstream_accounts?: UpstreamAccount[];
   proxies?: Proxy[];
   customers?: Tenant[];
   routing: RouteConfig;
