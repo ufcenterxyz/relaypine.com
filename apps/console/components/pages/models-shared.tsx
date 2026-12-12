@@ -8,7 +8,8 @@ import { t, p, im, lc, fx, ds, mdl, ma } from "@/i18n";
 import { safeReferenceURL } from "@/lib/pricing";
 import { isImageUpstream, isPriced } from "@/lib/images";
 import { count, dateTime, moneyExact, padMoney } from "@/lib/format";
-import { protocolsOf, vendorGlyph, vendorLabel } from "@/lib/vendors";
+import { VendorMark } from "../vendor-mark";
+import { protocolsOf, vendorLabel } from "@/lib/vendors";
 import type { Model } from "@/lib/types";
 import { ScheduleInfo } from "../deepseek";
 import { resourceStatus } from "@/lib/status";
@@ -110,7 +111,7 @@ export const rateDecimals = (rates: number[]) => {
 export function VendorCell({ provider, detail }: { provider: string; detail?: string }) {
   return (
     <span className="rp-management-provider rp-vendor">
-      <i aria-hidden="true" data-provider={provider}>{vendorGlyph(provider)}</i>
+      <VendorMark provider={provider} />
       <span>
         {vendorLabel(provider)}
         {detail && <small>{detail}</small>}

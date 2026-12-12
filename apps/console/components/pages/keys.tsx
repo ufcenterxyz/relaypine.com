@@ -453,17 +453,19 @@ export function Keys() {
   return (
     <ListPage>
       <PageHeader
-        title={t.keys}
+        title={t.keysTitle}
         description={
           isAdmin
             ? k.adminDescription.replace("{project}", state.project.name)
             : t.keysDescription
         }
         action={
-          <div className="rp-keys-header-actions">
-            <Button variant="bordered" onPress={() => setDocs(true)}>
-              {t.integration}
-            </Button>
+          (isAdmin || !noKeys) && <div className="rp-keys-header-actions">
+            {isAdmin && (
+              <Button variant="bordered" onPress={() => setDocs(true)}>
+                {t.integration}
+              </Button>
+            )}
             {!noKeys && (
               <Button
                 color="primary"

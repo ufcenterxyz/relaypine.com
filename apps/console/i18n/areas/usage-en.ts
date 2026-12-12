@@ -1,6 +1,17 @@
 // Copy that belongs to the usage area only. Shared copy lives in ../en.ts.
 export const usageEn = {
   // Toolbar.
+  pageTitle: "Call details",
+  streamTitle: "Request stream",
+  filters: "More filters and open by ID",
+  allRequests: "All requests",
+  prevRequest: "Previous request",
+  nextRequest: "Next request",
+  copyId: "Copy request ID",
+  resize: "Resize request details",
+  placeholder: "Model, key or request ID",
+  inputOutput: "Input / output",
+
   filterStatus: "Filter requests by status",
   search: "Search model, ID, status, error code or key",
   searchAdmin: "Search model, ID, status, error code, workspace or key",

@@ -1,0 +1,35 @@
+import type { gatewayEn } from "./gateway-en";
+
+export const gatewayZh: Record<keyof typeof gatewayEn, string> = {
+  title: "网关监控",
+  allWorkspaces: "全部工作空间",
+  lastRequest: "全部工作空间 · 最近 1 次请求",
+  lastRequests: "全部工作空间 · 最近 {count} 次请求",
+  success: "请求成功率",
+  completed: "{count} 次成功",
+  errors: "请求错误",
+  errorRate: "占请求总数的 {rate}",
+  available: "可用上游密钥",
+  availableHelp:
+    "仅计入已启用、API 地址与指定代理均已启用且本地预算未用完的主通道密钥。实际调用仍受模型和速率限制。",
+  enabled: "{count} 个已启用",
+  inUse: "{count} 个使用中",
+  distribution: "请求分布",
+  median: "成功请求中位耗时",
+  tokens: "已确认 Token",
+  unknown: "未报告用量",
+  chartOrder: "每根柱代表一次请求，从早到晚排列，橙色表示出错。",
+  chartKeys: "使用左右方向键查看各次请求。",
+  review: "需要排查",
+  clear: "当前快照中没有待排查的问题",
+  timeout: "上游响应超时",
+  rateLimit: "请求频率超限",
+  traffic: "上游流量",
+  trafficHelp:
+    "每次请求只统计最后一次尝试的通道。找不到对应通道的请求单独列出。",
+  unknownHost: "未匹配通道",
+  oneRequest: "1 次",
+  requests: "{count} 次",
+  keyCap: "最近 500 个",
+  personal: "你的工作空间",
+};

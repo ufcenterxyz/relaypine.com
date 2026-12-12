@@ -140,13 +140,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  /* The distance from the form column to the edges of the content area,
-     measured in routing.tsx: the column is capped at 1440px and centred, so
-     above the cap a fixed gutter stops short of them. The padding keeps the
-     bar's own content on the form column. Unmeasured, the bar stays on the
-     column. */
-  margin-inline: calc(-1 * var(--rp-routing-bleed, 0px));
-  padding: 12px var(--rp-routing-bleed, 0px);
+  padding-block: 12px;
   border-top: 1px solid var(--rp-line);
   background: var(--rp-surface);
 }

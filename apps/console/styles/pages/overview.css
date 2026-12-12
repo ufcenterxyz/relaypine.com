@@ -1,332 +1,402 @@
-/* Styles that belong to the overview area only. Tokens and shared primitives
-   live in globals.css and components.css. Every rule is scoped to
-   .rp-overview, so nothing here reaches another page. */
-
-/* --- Metric strip -------------------------------------------------------- */
-/* The strip clips its tiles, which cut the focus ring off along the strip's
-   edges. Nothing inside a tile overflows, so the clip is dropped and the ring
-   is drawn inside the tile. */
-.rp-overview .rp-console-metrics {
-  overflow: visible;
+.rp-console-content:has(.rp-pulse-overview) {
+  --rp-content-pad-top: 20px;
 }
-.rp-overview .rp-console-metric:focus-visible {
-  outline-offset: -2px;
-}
-.rp-overview-metric-total {
-  margin-left: 0.1em;
-  font-size: 0.56em;
-  letter-spacing: -0.02em;
-  color: var(--rp-muted);
-  white-space: nowrap;
-}
-
-/* --- Gateway overview (operator) ----------------------------------------- */
-.rp-overview-gateway {
-  margin-bottom: 28px;
-}
-/* Five tiles: one row when there is room for five, then three a row with the
-   last tile filling the row, then two a row on a phone. */
-.rp-overview-gateway .rp-console-metrics {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-@media (max-width: 1163px) {
-  .rp-overview-gateway .rp-console-metrics {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .rp-overview-gateway .rp-console-metric:nth-child(3) {
-    border-right: 0;
-  }
-  .rp-overview-gateway .rp-console-metric:nth-child(-n + 3) {
-    border-bottom: 1px solid var(--rp-line);
-  }
-  .rp-overview-gateway .rp-console-metric:last-child {
-    grid-column: span 2;
-  }
-}
-@media (max-width: 719.98px) {
-  .rp-overview-gateway .rp-console-metrics {
-    grid-template-columns: 1fr 1fr;
-  }
-  .rp-overview-gateway .rp-console-metric:nth-child(3) {
-    border-right: 1px solid var(--rp-line);
-  }
-  .rp-overview-gateway .rp-console-metric:nth-child(-n + 3) {
-    border-bottom: 0;
-  }
-  .rp-overview-gateway .rp-console-metric:nth-child(2n) {
-    border-right: 0;
-  }
-  .rp-overview-gateway .rp-console-metric:nth-child(-n + 4) {
-    border-bottom: 1px solid var(--rp-line);
-  }
-  .rp-overview-gateway .rp-console-metric:last-child {
-    grid-column: 1 / -1;
-  }
-}
-
-.rp-overview-attention {
-  margin-top: 20px;
-  padding: 16px 20px 8px;
-  border: 1px solid var(--rp-line);
-  border-radius: 3px;
-  background: var(--rp-surface);
-}
-.rp-overview-attention h3 {
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-.rp-overview-attention ul {
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.rp-overview-attention li {
+.rp-workspace-band,
+.rp-workspace-band h1,
+.rp-workspace-links,
+.rp-workspace-links a,
+.rp-timeline-header,
+.rp-series-title,
+.rp-series-key,
+.rp-series-key span,
+.rp-connect-step,
+.rp-connect-url > div {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 9px 0;
-  border-top: 1px solid var(--rp-line);
-  font-size: 13px;
-  line-height: 1.6;
-}
-.rp-overview-attention li > svg {
-  flex-shrink: 0;
-  margin-top: 3px;
-  color: var(--rp-warning);
-}
-.rp-overview-attention a {
-  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  margin-left: 8px;
-  color: var(--rp-accent);
-  font-weight: 500;
-  white-space: nowrap;
 }
-
-/* The operator's own workspace sits beside the chart at its own height. */
-.rp-overview-observation-admin {
-  align-items: start;
+.rp-workspace-band {
+  gap: 20px;
+  min-height: 36px;
+  flex-wrap: wrap;
 }
-.rp-overview-own {
+.rp-workspace-band h1 {
+  gap: 12px;
   min-width: 0;
-  padding: 25px 26px;
-  border-block: 1px solid var(--rp-line);
-  background: var(--rp-surface);
+  max-width: 40%;
+  font-size: 15px;
+  font-weight: 540;
 }
-.rp-overview-own h2 {
-  margin-top: 9px;
-  font-size: 19px;
-  font-weight: 450;
-  letter-spacing: -0.035em;
+.rp-workspace-band h1 > svg {
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  flex: none;
+  color: var(--rp-accent);
+  background: var(--rp-accent-soft);
+  border-radius: 6px;
 }
-.rp-overview-own dl {
-  margin-top: 18px;
+.rp-workspace-band h1 i {
+  color: var(--rp-muted);
+  font-weight: 400;
+  opacity: 0.55;
+  font-style: normal;
 }
-.rp-overview-own dl > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 11px 0;
-  border-top: 1px solid var(--rp-line);
+.rp-workspace-band h1 > span:last-child {
+  font-weight: 420;
 }
-.rp-overview-own dt {
+.rp-snapshot-range,
+.rp-workspace-links {
   font-size: 12px;
   color: var(--rp-muted);
 }
-.rp-overview-own dd {
+.rp-snapshot-range {
+  font-family: var(--font-mono);
+}
+.rp-workspace-links {
+  gap: 18px;
+  margin-left: auto;
+}
+.rp-workspace-links a {
+  gap: 7px;
+  min-height: 34px;
+}
+.rp-workspace-links a:hover {
+  color: var(--rp-accent);
+}
+.rp-traffic-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 24px 0 22px;
+  border-bottom: 1px solid var(--rp-line);
+}
+.rp-traffic-metrics > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rp-traffic-metrics > div + div {
+  padding-left: 11%;
+  border-left: 1px solid var(--rp-line);
+}
+.rp-traffic-metrics dt {
+  font-size: 12px;
+  color: var(--rp-muted);
+}
+.rp-traffic-metrics dd {
+  margin-top: 6px;
+  font: 450 clamp(20px, 2.14vw, 34px)/1.2 var(--font-mono);
+  letter-spacing: -0.055em;
+}
+.rp-timeline {
+  padding: 18px 0 20px;
+}
+.rp-timeline-header {
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rp-series-title {
+  gap: 16px;
+}
+.rp-timeline h2,
+.rp-connect h2 {
   font-size: 15px;
-  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.rp-series-key {
+  font-size: 12px;
+  color: var(--rp-muted);
+  gap: 14px;
+}
+.rp-series-key span {
+  gap: 6px;
+}
+.rp-series-key span::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--rp-chart);
+}
+.rp-series-key span:nth-child(2)::before {
+  background: var(--rp-danger);
+}
+.rp-series-key span:nth-child(3)::before {
+  background: var(--rp-warning);
+}
+.rp-plot {
+  --plot-height: clamp(104px, 15dvh, 184px);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 18px;
+  color: var(--rp-muted);
+  font-size: 11px;
+}
+.rp-plot-y,
+.rp-plot-x {
+  display: flex;
+  justify-content: space-between;
+}
+.rp-plot-y {
+  height: var(--plot-height);
+  min-width: 26px;
+  flex-direction: column;
   text-align: right;
 }
-.rp-overview-own-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 14px;
-  font-size: 12px;
-  color: var(--rp-ink);
+.rp-plot-y span {
+  line-height: 0;
 }
-.rp-overview-own-link:hover {
+.rp-plot-x {
+  padding-top: 12px;
+}
+.rp-bars {
+  height: var(--plot-height);
+  position: relative;
+  display: flex;
+  align-items: end;
+  --column-gap: clamp(1px, 0.16vw, 4px);
+  background: linear-gradient(to bottom, var(--rp-line) 1px, transparent 1px) 0
+    0 / 100% 25%;
+  box-shadow: 0 1px var(--rp-line);
+  cursor: crosshair;
+}
+.rp-bar {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: end;
+  min-width: 0;
+}
+.rp-bar > span {
+  background: var(--rp-chart);
+  width: max(1px, calc(100% - var(--column-gap)));
+  max-width: 56px;
+  min-height: 2px;
+  transition: background-color 0.15s;
+}
+.rp-bar i {
+  display: block;
+  background: var(--rp-chart-alt);
+}
+.rp-bar[data-current="true"] > span,
+.rp-bar:hover > span {
+  background: var(--rp-ink);
+  box-shadow:
+    0 2px var(--rp-paper),
+    0 4px var(--rp-accent);
+}
+.rp-bar[data-state="other"] > span {
+  background: var(--rp-warning);
+}
+.rp-bar[data-empty="true"] > span {
+  min-height: 7px;
+  background: transparent;
+  outline: 1px solid var(--rp-muted);
+  outline-offset: -1px;
+}
+.rp-bar[data-state="error"] > span {
+  background: var(--rp-danger);
+  min-height: 7px;
+  outline: none;
+}
+.rp-bar:not([data-state="success"]) i {
+  background: transparent;
+}
+.rp-point-note {
+  position: absolute;
+  z-index: 3;
+  bottom: 70%;
+  width: min(220px, 100%);
+  padding: 10px 12px;
+  background: var(--rp-surface);
+  color: var(--rp-ink);
+  pointer-events: none;
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 6px 24px #0002;
+  border: 1px solid var(--rp-control-line);
+  border-radius: 6px;
+}
+.rp-point-note span {
+  color: var(--rp-muted);
+}
+.rp-pulse-operations > .rp-request-workbench {
+  margin-top: 24px;
+}
+.rp-connect {
+  padding: 24px 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px;
+}
+.rp-connect h2 {
+  margin-bottom: 12px;
+}
+.rp-connect strong {
+  font-size: 14px;
+  font-weight: 550;
+}
+.rp-connect p,
+.rp-connect small {
+  font-size: 13px;
+  color: var(--rp-muted);
+  line-height: 1.6;
+}
+.rp-connect-step {
+  gap: 14px;
+  padding: 16px 0;
+}
+.rp-connect-step + .rp-connect-step,
+.rp-connect-url + .rp-connect-url {
+  border-top: 1px solid var(--rp-line);
+}
+.rp-connect-step > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 5px;
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+  color: var(--rp-accent);
+  background: var(--rp-accent-soft);
+}
+.rp-connect-step > span[data-done="true"] {
+  color: var(--rp-positive);
+  background: var(--rp-positive-soft);
+}
+.rp-connect-step > svg,
+.rp-connect-url button {
+  flex: none;
+  margin-left: auto;
+}
+.rp-connect-step:hover {
   color: var(--rp-accent);
 }
-
-/* --- Request activity ---------------------------------------------------- */
-/* The scope of the chart is part of its title block, so no breakpoint can
-   hide it. */
-.rp-overview-chart-scope {
-  margin-top: 7px;
-  font-size: 12px;
-  line-height: 1.5;
+.rp-connect-url {
+  padding: 10px 0 18px;
+}
+.rp-connect-url > div {
+  gap: 10px;
+}
+.rp-connect-url small {
+  white-space: nowrap;
+}
+.rp-connect-url code {
+  font-size: 13px;
   color: var(--rp-muted);
+  overflow-wrap: anywhere;
 }
-/* The value of the top gridline, printed above the plot. */
-.rp-overview .rp-console-activity-chart {
-  margin-top: 26px;
+@media (min-width: 981px) and (min-height: 680px) {
+  .rp-console-content:has(.rp-pulse-overview[data-ready="true"]) {
+    padding-bottom: 0;
+  }
+  .rp-console-content-inner:has(.rp-pulse-overview[data-ready="true"]) {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .rp-pulse-overview[data-ready="true"] {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .rp-pulse-overview[data-ready="true"] > .rp-request-workbench {
+    flex: 1;
+    min-height: 240px;
+  }
 }
-.rp-overview-chart-peak {
-  position: absolute;
-  top: -18px;
-  right: 0;
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 11px;
-  line-height: 1;
-  color: var(--rp-muted);
-  white-space: nowrap;
-}
-/* A column stacks its marks: a bar for the tokens, and a hollow mark when the
-   usage was never reported. An error colours the bar and never replaces the
-   hollow mark, so a request that is both is drawn as both. */
-.rp-overview .rp-console-chart-column {
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: stretch;
-  gap: 2px;
-}
-/* A bar is as tall as its tokens: a request with none draws none. An error
-   must be seen at a glance, so that bar is never shorter than 6px. */
-.rp-overview .rp-console-chart-column > span {
-  flex-shrink: 0;
-  min-height: 0;
-}
-.rp-overview .rp-console-chart-column.is-unknown > span {
-  height: 6px;
-}
-.rp-overview .rp-console-chart-column.has-error > span,
-.rp-overview .rp-console-chart-column.is-unknown.has-error > span {
-  min-height: 6px;
-  background: var(--rp-danger);
-  border: 0;
-}
-.rp-overview .rp-console-chart-column.is-other > span {
-  background: var(--rp-muted);
-}
-.rp-overview-chart-unknown {
-  display: block;
-  flex: 0 0 7px;
-  border: 1px solid var(--rp-muted);
-  border-radius: 2px;
-}
-.rp-overview .rp-console-chart-axis time {
-  white-space: nowrap;
-}
-.rp-overview .rp-console-activity-footer i.is-error {
-  background: var(--rp-danger);
-}
-.rp-overview .rp-console-activity-footer i.is-other {
-  background: var(--rp-muted);
-}
-
-/* --- SDK base URLs ------------------------------------------------------- */
-/* The model count stays with its number: the SDK name wraps, the count does
-   not. */
-.rp-overview .rp-console-endpoint span {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-.rp-overview .rp-console-endpoint small {
-  flex-shrink: 0;
-  margin-left: 0;
-  white-space: nowrap;
-}
-/* Without a chart beside it the panel lists the endpoints side by side. */
-.rp-overview-endpoints-wide .rp-console-endpoint-list {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 26px;
-}
-
-/* --- Recent requests ----------------------------------------------------- */
-/* The table fits beside the sidebar and on a tablet without scrolling
-   sideways: where seven columns do not fit, the workspace moves under the
-   model and the gutters narrow. */
-.rp-overview-model-workspace {
-  display: none;
-}
-/* The model id is cut short at a width the columns can spare, with the whole
-   id in the tooltip, so a long id never pushes the Details column out of the
-   table. The workspace printed under it at the narrow widths is cut the same
-   way. */
-.rp-overview-model-name {
-  max-width: 26ch;
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 12px;
-}
-@media (max-width: 1163px) {
-  .rp-overview .rp-overview-col-workspace {
+@media (max-width: 1100px) {
+  .rp-snapshot-range {
     display: none;
   }
-  .rp-overview-model-name {
-    max-width: 18ch;
-  }
-  .rp-overview-model-workspace {
-    display: block;
-    max-width: 18ch;
-    margin-top: 3px;
-    font-size: 12px;
-    color: var(--rp-muted);
-  }
-  .rp-overview .rp-data-table .route-table th,
-  .rp-overview .rp-data-table .route-table td {
-    padding-inline: 12px;
-  }
-  .rp-overview .rp-data-table .route-table th:first-child,
-  .rp-overview .rp-data-table .route-table td:first-child {
-    padding-left: 16px;
-  }
-  .rp-overview .rp-data-table .route-table th:last-child,
-  .rp-overview .rp-data-table .route-table td:last-child {
-    padding-right: 16px;
+  .rp-traffic-metrics > div + div {
+    padding-left: 7%;
   }
 }
-@media (max-width: 767px) and (min-width: 720px) {
-  .rp-overview .rp-data-table .route-table th,
-  .rp-overview .rp-data-table .route-table td {
-    padding-inline: 10px;
+@media (max-width: 760px) {
+  .rp-console-content:has(.rp-pulse-overview) {
+    --rp-content-pad-top: 10px;
   }
-}
-/* Below 720px the table is a card list: the model, its workspace, its status,
-   one line of time, tokens and charge, and the row's own action. */
-.rp-overview-request-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.rp-overview-request-card-body {
-  display: grid;
-  flex: 1;
-  justify-items: start;
-  gap: 8px;
-  min-width: 0;
-}
-.rp-overview-request-card-model {
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.rp-overview-request-card-workspace {
-  font-size: 12px;
-  color: var(--rp-muted);
-  overflow-wrap: anywhere;
-}
-.rp-overview-request-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 14px;
-  font-size: 12px;
-  color: var(--rp-muted);
-}
-
-@media (max-width: 719.98px) {
-  .rp-overview-endpoints-wide .rp-console-endpoint-list {
-    grid-template-columns: 1fr;
+  .rp-workspace-band {
+    gap: 6px;
+    justify-content: space-between;
   }
-  .rp-overview-own,
-  .rp-overview .rp-console-developer-panel {
-    padding: 22px 20px;
+  .rp-workspace-band h1 {
+    gap: 7px;
+    max-width: 100%;
+    font-size: 14px;
+    flex: 1;
+  }
+  .rp-workspace-band:has(.rp-filter-tabs) h1 > span:last-child,
+  .rp-workspace-band:has(.rp-filter-tabs) h1 i {
+    display: none;
+  }
+  .rp-workspace-links {
+    display: none;
+  }
+  .rp-workspace-band .rp-filter-tabs,
+  .rp-timeline-header .rp-filter-tabs {
+    padding: 0;
+  }
+  .rp-workspace-band .rp-filter-tabs > button,
+  .rp-timeline-header .rp-filter-tabs > button {
+    padding: 0 7px;
+    min-width: 44px;
+    white-space: nowrap;
+  }
+  .rp-traffic-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 18px;
+    padding: 16px 0 22px;
+  }
+  .rp-traffic-metrics > div:first-child {
+    display: none;
+  }
+  .rp-traffic-metrics > div + div {
+    padding: 0;
+    border: 0;
+  }
+  .rp-traffic-metrics > div:nth-child(odd) {
+    padding-left: 14px;
+    border-left: 1px solid var(--rp-line);
+  }
+  .rp-traffic-metrics dd {
+    font-size: clamp(19px, 5.6vw, 26px);
+  }
+  .rp-series-title {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .rp-series-key {
+    font-size: 11px;
+    gap: 8px;
+  }
+  .rp-series-key span {
+    gap: 4px;
+  }
+  .rp-timeline {
+    padding: 12px 0 16px;
+  }
+  .rp-plot {
+    --plot-height: 130px;
+    font-size: 10px;
+    gap: 8px;
+  }
+  .rp-bars {
+    --column-gap: 1px;
+  }
+  .rp-plot-x time:nth-child(even):not(:last-child) {
+    display: none;
+  }
+  .rp-connect {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    padding: 18px 0;
   }
 }

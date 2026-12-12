@@ -422,7 +422,7 @@ export function Models() {
   ];
   return (
     <ListPage>
-      <PageHeader title={t.models} description={mdl.description} />
+      <PageHeader title={t.modelsTitle} description={mdl.description} />
       {state.keys.length === 0 && <NoKeysBanner />}
       {/* The area's toolbar rules key on this class: the tab labels stay on
           one line, the band re-orders below 1100px and tightens on a phone. */}

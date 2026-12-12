@@ -736,7 +736,10 @@ export function usePager<T>(items: T[], initialSize = 20, resetKey?: string) {
   return {
     page: current,
     pageSize,
-    setPageSize: (next: number) => { changeSize(next); setState({page:1,key:resetKey}); },
+    setPageSize: (next: number) => {
+      changeSize(next);
+      setState({ page: 1, key: resetKey });
+    },
     total,
     items: items.slice(first ? first - 1 : 0, last),
     setPage: (page: number) => setState({ page, key: resetKey }),
@@ -773,9 +776,20 @@ export function PagerFooter({
           .replace("{to}", count(last))
           .replace("{total}", count(total))}
       </span>
-      {onPageSize && <div className="rp-pager-sizes" role="group" aria-label={sh.pageSize}>
-        {[20, 50, 100].map(size=><button type="button" key={size} aria-pressed={pageSize===size} onClick={()=>onPageSize(size)}>{size}</button>)}
-      </div>}
+      {onPageSize && (
+        <div className="rp-pager-sizes" role="group" aria-label={sh.pageSize}>
+          {[20, 50, 100].map((size) => (
+            <button
+              type="button"
+              key={size}
+              aria-pressed={pageSize === size}
+              onClick={() => onPageSize(size)}
+            >
+              {size}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="rp-pager-actions">
         <button
           type="button"
@@ -1060,13 +1074,16 @@ export function DataTable({
               </div>
             ))}
           </div>
-          {pageSize ? (
+          {initialSize && pageSize && total > initialSize ? (
             <PagerFooter
               page={current}
               pageSize={pageSize}
               total={total}
               onPage={setPage}
-              onPageSize={(size) => { setChosenSize(size); setPage(1); }}
+              onPageSize={(size) => {
+                setChosenSize(size);
+                setPage(1);
+              }}
             />
           ) : null}
           {footer ? <div className="rp-data-table-footer">{footer}</div> : null}

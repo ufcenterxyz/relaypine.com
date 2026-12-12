@@ -12,7 +12,8 @@ import {
   Route,
   KeyRound,
   ReceiptText,
-  Braces,
+  Code2,
+  Terminal,
   Check,
 } from "lucide-react";
 import { t, m, w, ds, l } from "@/i18n";
@@ -24,12 +25,25 @@ import { isDeepSeekModel, protocolsOf } from "@/lib/vendors";
 import { useLocale } from "@/app/providers";
 import { RoutingDemo } from "./routing-demo";
 import { AuthModal } from "./auth-modal";
-import { Brand, CodeBlock, Dialog, LanguageToggle, ThemeToggle } from "./shared";
+import {
+  Brand,
+  CodeBlock,
+  Dialog,
+  LanguageToggle,
+  ThemeToggle,
+} from "./shared";
 
 // The quickstart for one SDK at a deployment's base URLs: the hosted service
 // on the landing page, and the workspace's own app URL once signed in.
-export function sdkCode(provider: string, model = "MODEL_ID", appURL = "https://relaypine.com") {
-  const baseURL = sdkBaseURL(appURL.replace(/\/$/, ""), provider === "openai" ? "openai" : "anthropic");
+export function sdkCode(
+  provider: string,
+  model = "MODEL_ID",
+  appURL = "https://relaypine.com",
+) {
+  const baseURL = sdkBaseURL(
+    appURL,
+    provider === "openai" ? "openai" : "anthropic",
+  );
   return provider === "openai"
     ? `import OpenAI from "openai";\n\nconst client = new OpenAI({\n  apiKey: process.env.RELAYPINE_API_KEY,\n  baseURL: "${baseURL}",\n});\n\nconst response = await client.responses.create({\n  model: "${model}",\n  input: "Hello from RelayPine",\n});`
     : `import Anthropic from "@anthropic-ai/sdk";\n\nconst client = new Anthropic({\n  apiKey: process.env.RELAYPINE_API_KEY,\n  baseURL: "${baseURL}",\n});\n\nconst response = await client.messages.create({\n  model: "${model}",\n  max_tokens: 1024,\n  messages: [{ role: "user", content: "Hello" }],\n});`;
@@ -45,7 +59,7 @@ export function sdkLabel(provider: SdkProvider) {
 }
 
 export function sdkBaseURL(appURL: string, provider: SdkProvider) {
-  return `${appURL}/${provider === "openai" ? "openai/v1" : "anthropic"}`;
+  return `${appURL.replace(/\/$/, "")}/${provider === "openai" ? "openai/v1" : "anthropic"}`;
 }
 
 // Each SDK base URL serves the enabled models of its protocol. A DeepSeek
@@ -54,29 +68,47 @@ export function sdkModels(models: Model[]): Record<SdkProvider, Model[]> {
   const enabled = models.filter((model) => model.enabled);
   return {
     openai: enabled.filter((model) => protocolsOf(model).includes("openai")),
-    anthropic: enabled.filter((model) => protocolsOf(model).includes("anthropic")),
+    anthropic: enabled.filter((model) =>
+      protocolsOf(model).includes("anthropic"),
+    ),
   };
 }
 
 // Claude Code and Codex settings for a workspace's DeepSeek models. The
 // context limits keep agent sessions within the 2 MiB request limit.
 export function deepSeekAgentSnippets(appURL: string, models: Model[]) {
-  const deepseek = models.filter((model) => model.enabled && isDeepSeekModel(model) && model.kind !== "image");
+  const deepseek = models.filter(
+    (model) =>
+      model.enabled && isDeepSeekModel(model) && model.kind !== "image",
+  );
   if (!deepseek.length) return null;
   const ids = deepseek.map((model) => model.id);
-  const readsImages = (id: string) => !!deepseek.find((model) => model.id === id)?.input_modalities?.includes("image");
+  const readsImages = (id: string) =>
+    !!deepseek
+      .find((model) => model.id === id)
+      ?.input_modalities?.includes("image");
   // A model that reads text only receives images as "[Unsupported Image]".
-  const textOnly = (id: string) => (readsImages(id) ? "" : ds.textOnly.replace("{model}", id));
+  const textOnly = (id: string) =>
+    readsImages(id) ? "" : ds.textOnly.replace("{model}", id);
   // Claude Code sends pasted screenshots to whichever model it runs and
   // cannot tell which models read text only, so every model it is given, the
   // small one for background tasks included, is one that accepts images:
   // deepseek-flash where it is published. deepseek-v4-pro, which reads text
   // only, is an opt-in main model.
-  const claude = ids.includes("deepseek-flash") ? "deepseek-flash" : (ids.find(readsImages) ?? ids[0]);
-  const optIn = ids.includes("deepseek-v4-pro") && claude !== "deepseek-v4-pro" ? "deepseek-v4-pro" : "";
+  const claude = ids.includes("deepseek-flash")
+    ? "deepseek-flash"
+    : (ids.find(readsImages) ?? ids[0]);
+  const optIn =
+    ids.includes("deepseek-v4-pro") && claude !== "deepseek-v4-pro"
+      ? "deepseek-v4-pro"
+      : "";
   // Codex runs deepseek-v4-pro where it is published, with a note when that
   // model reads text only.
-  const codex = ids.includes("deepseek-v4-pro") ? "deepseek-v4-pro" : ids.includes("deepseek-flash") ? "deepseek-flash" : ids[0];
+  const codex = ids.includes("deepseek-v4-pro")
+    ? "deepseek-v4-pro"
+    : ids.includes("deepseek-flash")
+      ? "deepseek-flash"
+      : ids[0];
   const base = appURL.replace(/\/$/, "");
   return {
     claudeCode: [
@@ -96,7 +128,9 @@ export function deepSeekAgentSnippets(appURL: string, models: Model[]) {
           ]
         : []),
     ].join("\n"),
-    claudeCodeNote: readsImages(claude) ? ds.claudeCodeImages.replace("{model}", claude) : textOnly(claude),
+    claudeCodeNote: readsImages(claude)
+      ? ds.claudeCodeImages.replace("{model}", claude)
+      : textOnly(claude),
     claudeCodeSettings: `{\n  "permissions": {\n    "deny": ["WebSearch"]\n  }\n}`,
     codex: [
       `model = "${codex}"`,
@@ -170,48 +204,145 @@ export function Integration({
       }}
       footer={footer}
     >
-          <Tabs
-            role="group"
-            aria-label={t.provider}
-            selectedKey={provider}
-            onSelectionChange={(key) => setProvider(key as SdkProvider)}
-            variant="underlined"
-            color="primary"
-          >
-            {order.map((item) => (
-              <Tab key={item} title={item === "openai" ? t.openai : t.anthropic} />
-            ))}
-          </Tabs>
-          {listed && (
-            <p className="text-sm text-default-500">
-              {listed.length
-                ? t.integrationModels.replace(
-                    "{models}",
-                    modelCount(listed.length),
-                  )
-                : t.integrationNoModels}
+      <Tabs
+        role="group"
+        aria-label={t.provider}
+        selectedKey={provider}
+        onSelectionChange={(key) => setProvider(key as SdkProvider)}
+        variant="underlined"
+        color="primary"
+      >
+        {order.map((item) => (
+          <Tab key={item} title={item === "openai" ? t.openai : t.anthropic} />
+        ))}
+      </Tabs>
+      {listed && (
+        <p className="text-sm text-default-500">
+          {listed.length
+            ? t.integrationModels.replace("{models}", modelCount(listed.length))
+            : t.integrationNoModels}
+        </p>
+      )}
+      <CodeBlock
+        label={m.codeFile}
+        code={sdkCode(provider, example, appURL)}
+        tone="ink"
+      />
+      {agents && (
+        <section
+          className="rp-integration-agents"
+          aria-labelledby="deepseek-agents-title"
+        >
+          <h3 id="deepseek-agents-title">{ds.agentsTitle}</h3>
+          <p className="text-sm leading-6 text-default-500">{ds.servedBy}</p>
+          <p className="text-sm leading-6 text-default-500">
+            {ds.agentBodyLimit}
+          </p>
+          <CodeBlock label={ds.claudeCodeTitle} code={agents.claudeCode} />
+          {agents.claudeCodeNote && (
+            <p className="text-sm leading-6 text-default-500">
+              {agents.claudeCodeNote}
             </p>
           )}
-          <CodeBlock
-            label={m.codeFile}
-            code={sdkCode(provider, example, appURL)}
-            tone="ink"
-          />
-          {agents && (
-            <section className="rp-integration-agents" aria-labelledby="deepseek-agents-title">
-              <h3 id="deepseek-agents-title">{ds.agentsTitle}</h3>
-              <p className="text-sm leading-6 text-default-500">{ds.servedBy}</p>
-              <p className="text-sm leading-6 text-default-500">{ds.agentBodyLimit}</p>
-              <CodeBlock label={ds.claudeCodeTitle} code={agents.claudeCode} />
-              {agents.claudeCodeNote && <p className="text-sm leading-6 text-default-500">{agents.claudeCodeNote}</p>}
-              <p className="text-sm leading-6 text-default-500">{ds.claudeCodeWebSearch}</p>
-              <CodeBlock label="settings.json" code={agents.claudeCodeSettings} />
-              <CodeBlock label={ds.codexTitle} code={agents.codex} />
-              <p className="text-sm leading-6 text-default-500">{ds.codexWebSearch}</p>
-              {agents.codexNote && <p className="text-sm leading-6 text-default-500">{agents.codexNote}</p>}
-            </section>
+          <p className="text-sm leading-6 text-default-500">
+            {ds.claudeCodeWebSearch}
+          </p>
+          <CodeBlock label="settings.json" code={agents.claudeCodeSettings} />
+          <CodeBlock label={ds.codexTitle} code={agents.codex} />
+          <p className="text-sm leading-6 text-default-500">
+            {ds.codexWebSearch}
+          </p>
+          {agents.codexNote && (
+            <p className="text-sm leading-6 text-default-500">
+              {agents.codexNote}
+            </p>
           )}
+        </section>
+      )}
     </Dialog>
+  );
+}
+
+function SignalWaves() {
+  return (
+    <svg
+      className="rp-signal-waves"
+      aria-hidden="true"
+      viewBox="0 0 1450 600"
+      preserveAspectRatio="none"
+      fill="none"
+    >
+      <defs>
+        <linearGradient id="rp-wave-fade">
+          <stop stopColor="var(--rp-chart)" stopOpacity=".68" />
+          <stop offset=".95" stopColor="var(--rp-chart)" stopOpacity="0" />
+        </linearGradient>
+        <g
+          id="rp-wave"
+          stroke="url(#rp-wave-fade)"
+          strokeWidth="1.2"
+          strokeDasharray="1 4"
+          strokeLinecap="round"
+        >
+          {Array.from({ length: 32 }, (_, i) => (
+            <path
+              key={i}
+              d={`M-20 ${92 + 9 * i} C180 ${56 + 6 * i} 220 ${470 - 8 * i} 520 ${350 + 7 * i}`}
+            />
+          ))}
+        </g>
+      </defs>
+      <use href="#rp-wave" />
+      <use href="#rp-wave" transform="translate(1450 0) scale(-1 1)" />
+    </svg>
+  );
+}
+
+function SdkExample({ appURL }: { appURL: string }) {
+  const [provider, setProvider] = useState<SdkProvider>("openai");
+  // The same model ID works with either SDK. This is an illustration only,
+  // never a paid request or a claim that this deployment serves the model.
+  const model = "deepseek-flash";
+  const endpoint =
+    provider === "openai" ? "/openai/v1/responses" : "/anthropic/v1/messages";
+  return (
+    <div className="rp-sdk-example">
+      <div className="rp-sdk-select" role="group" aria-label={t.provider}>
+        {sdkProviders.map((item) => (
+          <Button
+            variant="light"
+            key={item}
+            aria-pressed={provider === item}
+            onPress={() => setProvider(item)}
+          >
+            {item === "openai" ? t.openai : t.anthropic}
+          </Button>
+        ))}
+      </div>
+      <div className="rp-sdk-panes">
+        <CodeBlock label={l.copyCode} code={sdkCode(provider, model, appURL)} />
+        <div className="rp-sdk-result">
+          <p>
+            <Terminal size={15} aria-hidden="true" />
+            {l.requestExample}
+          </p>
+          <samp>
+            <b>POST</b> {endpoint}
+          </samp>
+          <samp>
+            <span>model</span> {model}
+          </samp>
+          <samp>
+            <span>format</span> application/json
+          </samp>
+          <p className="rp-sdk-success">
+            <Check size={15} aria-hidden="true" />
+            200 OK
+          </p>
+          <samp>Hello! How can I help?</samp>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -223,9 +354,16 @@ export function Marketing() {
   // A root of the product: it has to re-render when the locale changes, or
   // nothing below it would read the new dictionary. See LocaleProvider.
   useLocale();
-  const [auth, setAuth] = useState(false);
+  const [auth, setAuth] = useState<"/app" | "/app/models" | null>(null);
+  function closeAuth() {
+    setAuth(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("auth") === "login") {
+      url.searchParams.delete("auth");
+      window.history.replaceState(null, "", url);
+    }
+  }
   const [docs, setDocs] = useState(false);
-  const [provider, setProvider] = useState("openai");
   const [session, setSession] = useState<Session>("unknown");
   // The server has no way to know this deployment's URL, so the first paint
   // names the hosted service and the effect replaces it. That keeps the first
@@ -248,7 +386,12 @@ export function Marketing() {
         if (!cancelled) setSession("out");
       },
     );
-    void api<AuthConfig>("/api/auth/config", undefined, "GET", controller.signal).then(
+    void api<AuthConfig>(
+      "/api/auth/config",
+      undefined,
+      "GET",
+      controller.signal,
+    ).then(
       (config) => {
         if (!cancelled) setAppURL(config.app_url || window.location.origin);
       },
@@ -273,7 +416,7 @@ export function Marketing() {
       router.replace("/app");
       return;
     }
-    const timer = setTimeout(() => setAuth(true), 0);
+    const timer = setTimeout(() => setAuth("/app"), 0);
     return () => clearTimeout(timer);
   }, [session, router]);
 
@@ -307,8 +450,14 @@ export function Marketing() {
         <div className="rp-wrap rp-header-inner">
           <Brand />
           <nav aria-label={l.mainNav} className="rp-marketing-nav">
-            <a href="#gateway">{m.productNav}</a>
-            <a href="#quickstart">{m.integrationNav}</a>
+            {signedIn ? (
+              <Link href="/app/models">{t.models}</Link>
+            ) : (
+              <Button variant="light" onPress={() => setAuth("/app/models")}>
+                {t.models}
+              </Button>
+            )}
+            <a href="#quickstart">{l.integrationGuide}</a>
             <a
               href={GITHUB_REPOSITORY_URL}
               target="_blank"
@@ -317,6 +466,7 @@ export function Marketing() {
             >
               <Github size={15} aria-hidden="true" />
               <span>{m.sourceNav}</span>
+              <ArrowUpRight size={13} aria-hidden="true" />
             </a>
           </nav>
           <div className="rp-header-actions">
@@ -325,13 +475,13 @@ export function Marketing() {
             {signedIn ? (
               <Link href="/app" className="rp-header-signin">
                 {t.console}
-                <ArrowRight size={15} aria-hidden="true" />
+                <ArrowUpRight size={15} aria-hidden="true" />
               </Link>
             ) : (
               <Button
-                onPress={() => setAuth(true)}
+                onPress={() => setAuth("/app")}
                 className="rp-header-signin"
-                endContent={<ArrowRight size={15} />}
+                endContent={<ArrowUpRight size={15} />}
               >
                 {w.signIn}
               </Button>
@@ -341,82 +491,63 @@ export function Marketing() {
       </header>
       <main id="main">
         <section className="rp-hero" aria-labelledby="hero-title">
-          <div className="rp-wrap">
-            <div className="rp-hero-overline">
-              <p className="rp-eyebrow">
-                <span className="rp-signal-square" />
-                {m.eyebrow}
-              </p>
-            </div>
+          <SignalWaves />
+          <div className="rp-wrap rp-hero-inner">
             <div className="rp-hero-intro">
               <h1 id="hero-title">
-                {/* Keyed by position: a key made of the text would remount
-                    every line on a language switch and replay the entrance. */}
-                {l.heroTitle.split("\n").map((line, index) => (
-                  <span key={index}>{line}</span>
-                ))}
+                {l.heroTitle}
+                <em>{l.heroAccent}</em>
               </h1>
-              <div className="rp-hero-aside">
-                <p className="rp-hero-description">{m.description}</p>
-                <div className="rp-hero-actions">
-                  {signedIn ? (
-                    <Button
-                      as={Link}
-                      href="/app"
-                      color="primary"
-                      size="lg"
-                      endContent={<ArrowRight size={18} />}
-                    >
-                      {t.console}
-                    </Button>
-                  ) : (
-                    <Button
-                      color="primary"
-                      size="lg"
-                      onPress={() => setAuth(true)}
-                      endContent={<ArrowRight size={18} />}
-                    >
-                      {w.getStarted}
-                    </Button>
-                  )}
-                  <a href="#quickstart">
-                    {l.seeQuickstart}
-                    <ArrowRight size={16} />
-                  </a>
-                  {/* The header has no room for the navigation on a phone. */}
-                  <a href="#gateway" className="rp-hero-phone-nav">
-                    {m.productNav}
-                    <ArrowRight size={16} />
-                  </a>
-                </div>
-                <p className="rp-hero-note">
-                  <Github size={13} aria-hidden="true" />
-                  {m.heroNote}
-                </p>
+              <p>{m.description}</p>
+              <div className="rp-hero-actions">
+                {signedIn ? (
+                  <Button
+                    as={Link}
+                    href="/app"
+                    color="primary"
+                    endContent={<ArrowRight size={17} />}
+                  >
+                    {t.console}
+                  </Button>
+                ) : (
+                  <Button
+                    color="primary"
+                    onPress={() => setAuth("/app")}
+                    endContent={<ArrowRight size={17} />}
+                  >
+                    {t.console}
+                  </Button>
+                )}
+                <Button
+                  variant="bordered"
+                  onPress={() => setDocs(true)}
+                  startContent={<Code2 size={17} />}
+                >
+                  {l.seeQuickstart}
+                </Button>
               </div>
             </div>
-          </div>
-          {/* The band is a section of its own, so its two rules reach the
-              viewport edges like every other section rule on the page. */}
-          <div className="rp-hero-band">
-            <div className="rp-providers rp-wrap">
-              <p className="rp-eyebrow">{m.supported}</p>
-              <div className="rp-provider">
-                <span className="rp-provider-name">{t.openai}</span>
-                <span className="rp-provider-detail">{m.openaiDetail}</span>
-              </div>
-              <div className="rp-provider">
-                <span className="rp-provider-name">{t.anthropic}</span>
-                <span className="rp-provider-detail">{m.anthropicDetail}</span>
-              </div>
-              <div className="rp-provider">
-                <span className="rp-provider-name">{ds.vendor}</span>
-                <span className="rp-provider-detail">{m.deepseekDetail}</span>
-              </div>
-            </div>
+            <SdkExample appURL={appURL} />
           </div>
         </section>
 
+        <div className="rp-hero-band">
+          <div className="rp-providers rp-wrap">
+            <p className="rp-eyebrow">{m.supported}</p>
+            <div className="rp-provider">
+              <span className="rp-provider-name">{t.openai}</span>
+              <span className="rp-provider-detail">{m.openaiDetail}</span>
+            </div>
+            <div className="rp-provider">
+              <span className="rp-provider-name">{t.anthropic}</span>
+              <span className="rp-provider-detail">{m.anthropicDetail}</span>
+            </div>
+            <div className="rp-provider">
+              <span className="rp-provider-name">{ds.vendor}</span>
+              <span className="rp-provider-detail">{m.deepseekDetail}</span>
+            </div>
+          </div>
+        </div>
         <section
           className="rp-wrap rp-workbench-section"
           id="gateway"
@@ -438,55 +569,29 @@ export function Marketing() {
             <p className="rp-eyebrow">{m.nativeLabel}</p>
             <h2 id="native-title">{m.nativeTitle}</h2>
             <p className="rp-body-copy">{m.nativeDescription}</p>
-            <ol className="rp-connection-steps">
-              {[
-                [m.stepOne, m.stepOneDetail],
-                [m.stepTwo, m.stepTwoDetail],
-                [m.stepThree, m.stepThreeDetail],
-              ].map(([title, description], index) => (
-                <li key={title}>
-                  <span className="rp-step-number">0{index + 1}</span>
-                  <div>
-                    <h3>{title}</h3>
-                    <p>{description}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
-          <div className="rp-sdk-panel">
-            <div className="rp-sdk-heading">
-              <Braces size={18} />
-              <span>{m.integrationNav}</span>
-              <span className="rp-sdk-language">TypeScript</span>
-            </div>
-            <Tabs
-              role="group"
-              aria-label={t.provider}
-              selectedKey={provider}
-              onSelectionChange={(key) => setProvider(String(key))}
-              variant="underlined"
-              color="primary"
-              classNames={{
-                base: "rp-sdk-tabs",
-                tabList: "gap-6 p-0",
-                tab: "h-12 px-0",
-                cursor: "w-full",
-              }}
+            <Button
+              variant="bordered"
+              onPress={() => setDocs(true)}
+              startContent={<Code2 size={17} />}
             >
-              <Tab key="openai" title={t.openai} />
-              <Tab key="anthropic" title={t.anthropic} />
-            </Tabs>
-            <CodeBlock
-              label={m.codeFile}
-              code={sdkCode(provider, "MODEL_ID", appURL)}
-              tone="ink"
-            />
-            <p className="rp-code-hint">
-              <Check size={14} aria-hidden="true" />
-              {t.integrationBody}
-            </p>
+              {l.seeQuickstart}
+            </Button>
           </div>
+          <ol className="rp-connection-steps">
+            {[
+              [m.stepOne, m.stepOneDetail],
+              [m.stepTwo, m.stepTwoDetail],
+              [m.stepThree, m.stepThreeDetail],
+            ].map(([title, description], index) => (
+              <li key={title}>
+                <span className="rp-step-number">0{index + 1}</span>
+                <div>
+                  <h3>{title}</h3>
+                  <p>{description}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
         </section>
 
         <section
@@ -565,7 +670,7 @@ export function Marketing() {
               <Button
                 size="lg"
                 color="primary"
-                onPress={() => setAuth(true)}
+                onPress={() => setAuth("/app")}
                 endContent={<ArrowRight size={18} />}
               >
                 {w.getStarted}
@@ -594,6 +699,7 @@ export function Marketing() {
               © {year} {t.copyright}
             </p>
             <div>
+              <a href="#gateway">{m.productNav}</a>
               <button type="button" onClick={() => setDocs(true)}>
                 {t.integration}
               </button>
@@ -612,14 +718,9 @@ export function Marketing() {
         </div>
       </footer>
       {auth && !signedIn && (
-        <AuthModal onClose={() => setAuth(false)} />
+        <AuthModal onClose={closeAuth} destination={auth} />
       )}
-      {docs && (
-        <Integration
-          onClose={() => setDocs(false)}
-          appURL={appURL}
-        />
-      )}
+      {docs && <Integration onClose={() => setDocs(false)} appURL={appURL} />}
     </div>
   );
 }

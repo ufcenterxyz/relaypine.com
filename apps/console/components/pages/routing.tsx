@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button,
   Input,
@@ -117,26 +117,6 @@ export function Routing() {
     if (!dirty) setError("");
   }
 
-  // The bar bleeds to the edges of the content area. The form column is capped
-  // at 1440px and centred inside it, so the distance to the edge is not a
-  // constant: above the cap a fixed gutter stops short of it. CSS cannot see
-  // the scroller's width from here, so the distance is measured.
-  useLayoutEffect(() => {
-    const element = form.current;
-    const scroller = element?.closest<HTMLElement>(".rp-console-content");
-    if (!element || !scroller) return;
-    const measure = () =>
-      element.style.setProperty(
-        "--rp-routing-bleed",
-        `${element.getBoundingClientRect().left - scroller.getBoundingClientRect().left}px`,
-      );
-    measure();
-    const observer =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    observer?.observe(scroller);
-    return () => observer?.disconnect();
-  }, []);
-
   // The bar that arrives with the first edit must not cover the field being
   // edited: bring the whole field, with the message under it, above the bar.
   useEffect(() => {
@@ -207,7 +187,7 @@ export function Routing() {
 
   return (
     <>
-      <PageHeader title={t.routing} description={rt.pageDescription} />
+      <PageHeader title={t.routingTitle} description={rt.pageDescription} />
       <form
         ref={form}
         noValidate

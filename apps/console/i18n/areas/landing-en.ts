@@ -1,14 +1,13 @@
 // Copy that belongs to the landing area only. Shared copy lives in ../en.ts.
-// The landing page is English until Phase 2 ships the LocaleProvider and the
-// Chinese twin of this file, so the strings the area reworded live here rather
-// than in the shared dictionaries other surfaces read.
 export const landingEn = {
   skipToContent: "Skip to content",
   mainNav: "Main navigation",
-  seeQuickstart: "See the quickstart",
-  // One line per span: each fits the headline column at every width, so no
-  // span wraps and leaves an orphan word on a line of its own.
-  heroTitle: "API gateway for\nOpenAI, Claude\nand DeepSeek.",
+  seeQuickstart: "Quickstart",
+  integrationGuide: "Integration guide",
+  heroTitle: "An AI gateway for ",
+  heroAccent: "native SDKs",
+  requestExample: "Example request",
+  copyCode: "Copy code",
   // The closing call to action, for a visitor who already has a session: the
   // line under the heading must not tell them to sign in again.
   startDescriptionSignedIn:

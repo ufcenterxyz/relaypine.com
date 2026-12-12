@@ -28,7 +28,9 @@ function RoutingScene({
   const visible = useInView(root, { once: true, amount: 0.25 });
   const reducedMotion = useReducedMotion();
   const [phase, setPhase] = useState(0);
-  const stage = reducedMotion ? 4 : phase;
+  // The media query is unknown on the server. Wait for the intersection
+  // observer before jumping to the final state so hydration starts at phase 0.
+  const stage = visible && reducedMotion ? 4 : phase;
   // Fixed teaching data. The demo never calls an upstream or reads account data.
   const candidates = [
     { id: "01", rpm: 72, budget: 240, proxy: rd.proxyA },
@@ -198,7 +200,11 @@ function RoutingScene({
           <p role="status" aria-live="polite">
             {/* The key is named from stage 3, so the line under it has to say
                 what is happening at stage 3 rather than repeat the wait. */}
-            {complete ? result : chosen ? l.decisionSelected : rd.decisionPending}
+            {complete
+              ? result
+              : chosen
+                ? l.decisionSelected
+                : rd.decisionPending}
           </p>
         </div>
         <div className="rp-route-egress">
@@ -283,15 +289,16 @@ export function RoutingDemo() {
         limited={limited}
       />
       <div className="rp-route-demo-actions">
-        <label className="rp-route-saturation">
-          <input
-            type="checkbox"
-            checked={limited}
-            onChange={(event) => setLimited(event.target.checked)}
-          />
+        <button
+          type="button"
+          className="rp-route-saturation"
+          role="switch"
+          aria-checked={limited}
+          onClick={() => setLimited((value) => !value)}
+        >
           <span className="rp-route-toggle" aria-hidden="true" />
           <span>{rd.limit}</span>
-        </label>
+        </button>
         <span className="rp-route-limit-help">{rd.limitHelp}</span>
       </div>
       <p className="rp-route-demo-note">{rd.note}</p>

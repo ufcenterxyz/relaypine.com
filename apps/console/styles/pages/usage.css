@@ -1,261 +1,232 @@
-/* Styles that belong to the usage area only: the request table, its toolbar
-   and filter chips, and the phone card list. Tokens and shared primitives
-   live in globals.css and components.css. */
-
-/* --- Table ---------------------------------------------------------------
-   A request row is 44px with one line and about 57px with the request ID
-   under its model. The shared table's 15px gutters are narrowed here. */
-.rp-data-table .route-table .rp-usage-col { padding: 12px 16px; }
-.rp-data-table .route-table .rp-usage-col-time {
-  padding-left: 20px;
-  font-size: 12px;
-  color: var(--rp-muted);
-  font-variant-numeric: tabular-nums;
+/* A request list is one scroll region, including the narrow card layout. */
+@media (min-height: 560px) {
+  .rp-console-content:has(.rp-usage-page) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .rp-console-content-inner:has(.rp-usage-page),
+  .rp-usage-page {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    width: 100%;
+    min-height: 0;
+  }
+  .rp-usage-page > .rp-request-workbench { flex: 1 1 0; min-height: 0; }
 }
-.rp-data-table .route-table .rp-usage-col-details { padding-right: 12px; }
-
-.rp-usage-model {
+.rp-usage-heading {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  min-width: 0;
-  line-height: 1.3;
-}
-.rp-usage-model-name {
-  max-width: 150px;
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--rp-ink);
-}
-/* The request ID is cut with an ellipsis; its tooltip has all of it. */
-.rp-usage-id {
-  max-width: 15ch;
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 11px;
-  color: var(--rp-muted);
-}
-.rp-usage-hint { font-size: 11px; color: var(--rp-muted); }
-/* The workspace under the model, where a narrow table has no room for its
-   own column. */
-.rp-usage-model-workspace { display: none; font-size: 11px; color: var(--rp-muted); }
-/* A key or workspace name is cut with an ellipsis; its tooltip has all of it. */
-.rp-usage-name { max-width: 120px; font-size: 12px; color: var(--rp-ink); }
-.rp-usage-name-workspace { max-width: 110px; }
-.rp-usage-name.is-id,
-.rp-usage-card-facts dd.is-id {
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 11px;
-  color: var(--rp-muted);
-}
-.rp-usage-status {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  max-width: 152px;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-bottom: 18px;
 }
-.rp-usage-error-code {
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 11px;
-  color: var(--rp-muted);
+.rp-usage-heading h1 { font-size: 24px; font-weight: 600; letter-spacing: -.025em; }
+.rp-usage-heading > span { color: var(--rp-muted); font-size: 12px; }
+.rp-usage-heading .rp-usage-search {
+  flex: 0 1 320px;
+  margin-left: auto;
+  min-height: 36px;
+  height: 36px;
+  border-radius: 5px;
+  background: transparent;
 }
-.rp-usage-charge {
-  font-family: var(--font-geist-mono), monospace;
+.rp-usage-toolbar .rp-list-toolbar-filters { flex: 1; min-width: 0; gap: 8px; }
+.rp-usage-toolbar .rp-usage-select { width: 150px; max-width: 100%; }
+.rp-usage-toolbar .rp-usage-select-trigger,
+.rp-usage-toolbar .rp-usage-open {
+  height: 34px;
+  min-height: 34px;
+  padding-inline: 12px;
+  border: 1px solid var(--rp-line);
+  border-radius: 5px;
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  background: transparent;
 }
-
-/* --- Toolbar and filter chips --------------------------------------------
-   The filter tabs, the selects and Open by ID come first; the search box
-   takes the rest of their row, or a row of its own, and the count closes the
-   first row. */
-.rp-usage-toolbar { margin-bottom: 20px; }
-.rp-usage-toolbar .rp-list-toolbar { margin-bottom: 0; }
-.rp-usage-toolbar .rp-list-toolbar-filters { flex: 1 1 0; min-width: 0; }
-.rp-usage-select { width: 160px; max-width: 100%; }
-.rp-usage-search { flex: 1 1 360px; max-width: 460px; }
-/* An operator's toolbar also holds a second select. From 1400px the search
-   asks for less, so the count closes the first row instead of a row of its
-   own; the box still takes what the row has left. */
-@media (min-width: 1400px) {
-  .rp-usage-toolbar.is-operator .rp-usage-search { flex-basis: 220px; }
-}
-/* The count closes the first row, whatever else is on it. */
-.rp-usage-summary { order: 5; margin-left: auto; }
-.rp-usage-select-trigger { height: 40px; min-height: 40px; padding: 0 12px; }
-/* Open by ID is as tall as the controls beside it. */
-.rp-usage-open { height: 40px; min-height: 40px; }
+.rp-usage-toolbar .rp-usage-open { margin-left: auto; }
 .rp-usage-chips {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-top: 10px;
+  margin: -4px 0 12px;
+  overflow-x: auto;
 }
-.rp-usage-chip {
+.rp-usage-chip, .rp-usage-chip-clear {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  max-width: 100%;
+  gap: 6px;
+  flex: none;
+  max-width: 220px;
   min-height: 28px;
-  padding: 0 10px;
-  overflow: hidden;
-  border: 1px solid var(--rp-control-line);
-  border-radius: 999px;
-  background: var(--rp-surface);
-  color: var(--rp-ink);
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--rp-wash);
   font-size: 12px;
   white-space: nowrap;
-  text-overflow: ellipsis;
-  cursor: pointer;
 }
-.rp-usage-chip-label { flex: none; color: var(--rp-muted); }
-/* A value longer than the chip is cut with an ellipsis, so that the cut
-   reads as a cut; its tooltip has all of it. */
-.rp-usage-chip-value {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.rp-usage-chip > svg { flex-shrink: 0; color: var(--rp-muted); }
-.rp-usage-chip-clear {
-  min-height: 28px;
-  padding: 0 6px;
-  border: 0;
-  background: none;
-  color: var(--rp-accent);
-  font-size: 12px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.rp-usage-scope { display: block; }
-/* The pager and the scope line give the rows more of the height. */
-.rp-list-page:has(> .rp-usage-toolbar) .rp-pager,
-.rp-list-page:has(> .rp-usage-toolbar) .rp-data-table-footer { padding-block: 8px; }
-
-/* The column set follows the width, so that the table never scrolls sideways.
-   What a narrower table leaves out is in the detail dialog and in the phone
-   card: the key below 1440px on an administrator's table, then latency and
-   the key, and on an administrator's table the workspace moves under the
-   model. */
-@media (max-width: 1439.98px) {
-  .rp-data-table .route-table .rp-usage-col { padding-inline: 10px; }
-  .rp-data-table .route-table .rp-usage-col-time { padding-left: 16px; }
-  .rp-data-table .route-table .rp-usage-col-details { padding-right: 10px; }
-  .rp-data-table:has(.rp-usage-col-workspace) .route-table .rp-usage-col-key { display: none; }
-}
-@media (max-width: 1279.98px) {
-  .rp-data-table .route-table .rp-usage-col-latency,
-  .rp-data-table .route-table .rp-usage-col-key,
-  .rp-data-table .route-table .rp-usage-col-workspace { display: none; }
-  .rp-usage-model-workspace { display: block; }
-}
-/* Between the phone and 1280px the count is in the footer line under the
-   rows; the toolbar keeps it for screen readers only. A customer's toolbar
-   has room for it only at full width. */
-@media (min-width: 720px) and (max-width: 1279.98px) {
-  .rp-usage-summary {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
-@media (min-width: 1280px) and (max-width: 1439.98px) {
-  .rp-usage-toolbar:not(.is-operator) .rp-usage-summary {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
-
-/* --- Phone card list ----------------------------------------------------- */
-.rp-usage-card { display: grid; gap: 9px; }
-.rp-usage-card-head {
+.rp-usage-chip-label { color: var(--rp-muted); }
+.rp-usage-chip-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rp-usage-chip > svg { flex: none; }
+.rp-usage-chip-clear { background: transparent; color: var(--rp-accent); }
+.rp-request-workbench {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
+  min-width: 0;
+  --rp-request-gap: 24px;
 }
-.rp-usage-card-title {
+.rp-request-workbench.is-compact { border-top: 1px solid var(--rp-line); }
+.rp-request-stream-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 58px;
+  font-size: 14px;
+}
+.rp-request-stream-head h2 { font-weight: 600; }
+.rp-request-stream-head a { display: flex; align-items: center; gap: 6px; color: var(--rp-accent); font-size: 13px; }
+.rp-request-stream-head a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.rp-request-list {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  cursor: pointer;
+  min-height: 0;
+  flex: 1;
+  container: request-list / inline-size;
 }
-.rp-usage-card .rp-usage-status { max-width: none; }
-.rp-usage-card .rp-usage-model-name { max-width: none; }
-.rp-usage-card-meta {
+.rp-request-table {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 10px;
-  margin: 0;
-  font-size: 12px;
-  color: var(--rp-muted);
-  font-variant-numeric: tabular-nums;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
 }
-.rp-usage-card-facts {
-  display: grid;
+.rp-request-table .rp-data-table-scroll,
+.rp-request-table .rp-table-scroll { flex: 1 1 auto; min-height: 0; }
+.rp-request-table .route-table { table-layout: fixed; }
+.rp-request-table .route-table .rp-usage-col {
+  height: 42px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 400;
+  border-color: var(--rp-line);
+}
+.rp-request-table .route-table tbody .rp-usage-col {
+  --rp-cell-pad-y: 0;
+  font-family: var(--font-geist-mono), monospace;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.rp-request-table .route-table thead .rp-usage-col { color: var(--rp-muted); }
+.rp-request-table .route-table .rp-usage-col-time { width: 108px; color: var(--rp-muted); }
+.rp-request-table .route-table .rp-usage-col-key,
+.rp-request-table .route-table .rp-usage-col-workspace { width: 132px; color: var(--rp-muted); }
+.rp-request-table .rp-usage-col-status { width: 102px; }
+.rp-request-table .rp-usage-col-tokens { width: 102px; }
+.rp-request-table .rp-usage-col-latency { width: 108px; }
+.rp-request-table .rp-usage-col-charge { width: 106px; }
+.rp-request-table .route-table .rp-usage-col-details { width: 32px; padding-inline: 0; }
+.rp-usage-details { display: grid; place-items: center; width: 100%; height: 32px; color: var(--rp-muted); }
+.rp-usage-model { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rp-usage-hint { display: block; font: 11px var(--font-geist-sans), sans-serif; color: var(--rp-muted); }
+.rp-request-table .route-table tbody tr.rp-usage-selected,
+.rp-request-table .rp-usage-card[aria-current] { background: var(--rp-accent-soft); }
+.rp-request-table .route-table .rp-usage-selected > :first-child,
+.rp-request-table .rp-usage-card[aria-current] { box-shadow: inset 2px 0 var(--rp-accent); }
+.rp-request-table .route-table tbody tr:last-child > * { border-bottom: 0; }
+.rp-request-status { display: inline-flex; max-width: 100%; vertical-align: middle; }
+.rp-request-status .rp-status[data-tone] {
+  max-width: 100%;
+  height: auto;
+  border: none;
+  padding: 0;
   gap: 4px;
-  margin: 0;
-  padding-top: 9px;
-  border-top: 1px solid var(--rp-line);
-  font-size: 12px;
+  font: 12px/1.35 var(--font-geist-sans), sans-serif;
+  background: transparent;
+  white-space: normal;
 }
-.rp-usage-card-facts > div {
-  display: grid;
-  grid-template-columns: minmax(0, 76px) minmax(0, 1fr);
-  gap: 10px;
+.rp-request-status .rp-status [data-slot="content"] { padding: 0; }
+.rp-request-status .rp-status-indicator { flex: none; margin: 0; }
+.rp-request-side { flex: none; min-height: 0; min-width: 0; }
+.rp-request-divider { touch-action: none; position: relative; flex: 0 0 calc(2 * var(--rp-request-gap)); }
+.rp-request-divider::before {
+  position: absolute;
+  content: "";
+  inset: 0 auto 0 50%;
+  width: 1px;
+  background: var(--rp-line);
+  transition: background 160ms;
 }
-.rp-usage-card-facts dt { color: var(--rp-muted); }
-.rp-usage-card-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.rp-request-divider:is(:hover, :focus-visible)::before { background: var(--rp-accent); }
+.rp-request-divider:focus-visible { outline: none; }
 
-/* Below 720px the table is a card list. A list page keeps its header and
-   toolbar in place and lets only its rows scroll, which on a phone would
-   leave room for one card: the page scrolls as a whole instead. */
-@media (min-height: 560px) and (max-width: 719.98px) {
-  .rp-console-content:has(.rp-usage-toolbar) { overflow: auto; }
-  .rp-console-content:has(.rp-usage-toolbar) > .rp-console-content-inner {
-    display: block;
-    flex: none;
-  }
-  .rp-console-content:has(.rp-usage-toolbar) .rp-list-page,
-  .rp-console-content:has(.rp-usage-toolbar) .rp-list-page > .rp-data-table {
-    display: block;
-  }
+@container request-list (max-width: 1000px) {
+  .rp-request-table:has(.rp-usage-col-workspace) .rp-usage-col-key { display: none; }
 }
-
-/* Touch targets, and one control per row. */
-@media (max-width: 767px) {
-  .rp-usage-toolbar .rp-filter-tabs { gap: 12px; }
-  .rp-usage-toolbar .rp-filter-tabs > button,
-  .rp-usage-toolbar .rp-list-toolbar-filters > button { min-height: 44px; }
-  .rp-usage-toolbar .rp-filter-tabs > button { white-space: nowrap; }
-  .rp-usage-search { flex-basis: 100%; max-width: none; min-height: 44px; }
-  /* The box is 44px tall, so its input and its clear button are too: the
-     whole box is the target, not only the line of text inside it. */
-  .rp-usage-search input { min-height: 44px; }
-  .rp-usage-search > button { width: 44px; height: 44px; }
-  /* Two selects share a row; one takes it all. */
-  .rp-usage-select { flex: 1 1 140px; width: auto; }
-  .rp-usage-select-trigger { height: 44px; min-height: 44px; }
-  .rp-usage-summary { flex-basis: 100%; margin-left: 0; }
-  .rp-usage-chip, .rp-usage-chip-clear { min-height: 44px; }
-  .rp-usage-card-title { min-height: 44px; justify-content: center; }
-  .rp-list-page:has(> .rp-usage-toolbar) .rp-pager-button { min-height: 44px; }
+@container request-list (max-width: 853px) {
+  .rp-request-table .rp-usage-col-key, .rp-request-table .rp-usage-col-workspace { display: none; }
+}
+@container request-list (max-width: 715px) {
+  .rp-request-table .rp-usage-col-latency { display: none; }
+  .rp-request-table .route-table .rp-usage-col-time { width: 90px; }
+}
+@container request-list (max-width: 620px) {
+  .rp-request-table .rp-usage-col-tokens { display: none; }
+}
+@media (max-width: 719.98px) {
+  .rp-request-table .rp-data-table-cards {
+    min-height: 0;
+    overflow: auto;
+    grid-auto-rows: max-content;
+    scrollbar-width: thin;
+  }
+  .rp-request-table .rp-data-table-cards .rp-data-card { padding: 0; grid-template-columns: minmax(0, 1fr); }
+  .rp-usage-card {
+    min-height: 66px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 10px 6px;
+    font: 12px/1.5 var(--font-geist-mono), monospace;
+    text-align: left;
+  }
+  .rp-usage-card > :nth-child(even) { justify-self: end; }
+  .rp-usage-card-meta { display: flex; gap: 12px; color: var(--rp-muted); flex-wrap: wrap; }
+  .rp-usage-card .rp-usage-model > span { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (max-width: 760px) {
+  .rp-usage-heading { gap: 8px; margin-bottom: 10px; }
+  .rp-usage-heading h1 { font-size: 20px; }
+  .rp-usage-heading > span { margin-left: auto; }
+  .rp-usage-heading .rp-usage-search { flex: 1 1 100%; height: 44px; }
+  .rp-usage-heading .rp-usage-search input { font-size: 16px; }
+  .rp-usage-toolbar .rp-usage-select-trigger,
+  .rp-usage-toolbar .rp-usage-open,
+  .rp-usage-chip, .rp-usage-chip-clear, .rp-request-stream-head a { min-height: 44px; }
+  .rp-usage-page .rp-usage-toolbar .rp-list-toolbar { margin-bottom: 10px; }
+  .rp-usage-toolbar .rp-usage-open { padding: 0 10px; }
+  .rp-usage-toolbar .rp-filter-tabs > button { min-width: 44px; }
+}
+.rp-request-workbench.is-compact[data-docked="false"] .rp-request-side {
+  height: 434px;
+}
+.rp-usage-options { display: none; }
+@media (max-width: 760px) {
+  .rp-usage-toolbar .rp-filter-tabs { order: 0; max-width: calc(100% - 52px); }
+  .rp-usage-toolbar .rp-usage-options {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-left: auto;
+    color: var(--rp-muted);
+    border-radius: 4px;
+  }
+  .rp-usage-toolbar .rp-usage-options[aria-expanded="true"] { background: var(--rp-accent-soft); color: var(--rp-accent); }
+  .rp-usage-toolbar[data-options="false"]:has(.rp-usage-options) :is(.rp-usage-select, .rp-usage-open) { display: none; }
+  .rp-usage-toolbar .rp-usage-select { flex: 1 1 30%; max-width: none; }
+  .rp-usage-toolbar .rp-filter-tabs > button { padding-inline: 6px; }
+  .rp-usage-toolbar .rp-filter-tabs > button > span { display: none; }
 }

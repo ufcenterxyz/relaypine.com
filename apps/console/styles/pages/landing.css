@@ -1,152 +1,299 @@
-/* Styles that belong to the landing area only. Tokens and shared primitives
-   live in globals.css and components.css. */
-
-/* --- Header ------------------------------------------------------------- */
-/* The language switch is Phase 2's (plan 3.9 and section 7): the landing page
-   has no locale state of its own, so nothing here styles a toggle. */
-
-/* --- Hero --------------------------------------------------------------- */
-/* The header has no room for the navigation on a phone; the routing section
-   is linked from the hero's own action row there instead. The selector
-   matches the one that lays the row out, so this wins at every width. */
-.rp-hero-actions > a.rp-hero-phone-nav {
-  display: none;
+.rp-hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: calc(100svh - var(--site-head));
 }
-
-/* --- Source band -------------------------------------------------------- */
-/* The band keeps its edge in both themes: light on paper, a step up from the
-   page in the dark. */
-.rp-marketing {
-  --rp-source-bg: #101722;
+.rp-signal-waves {
+  position: absolute;
+  top: 1%;
+  left: 0;
+  width: 100%;
+  height: 74%;
+  pointer-events: none;
+  z-index: -1;
 }
-.dark .rp-marketing {
-  --rp-source-bg: #172131;
-}
-.rp-source-section {
-  border-block: 1px solid var(--rp-line);
-}
-
-/* --- Final call to action ----------------------------------------------- */
-.rp-final-cta-action {
+.rp-hero-inner {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 12px;
-  flex-shrink: 0;
-}
-.rp-final-note {
-  max-width: 340px;
-  font-size: 11px;
-  line-height: 1.6;
-  color: var(--rp-muted);
-  text-align: right;
-}
-
-/* --- Sign-in dialog ----------------------------------------------------- */
-.rp-auth-recipient-label {
-  font-size: 11px;
-  color: var(--rp-muted);
-}
-/* Smaller mono type, and the only break the browser may take is the one after
-   the @, so a long address never splits inside its domain. */
-.rp-auth-address {
-  max-width: 100%;
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: break-word;
-}
-.rp-auth-change {
-  min-height: 44px;
-  margin-inline-start: -8px;
-  padding-inline: 8px;
-  font-size: 12px;
-  color: var(--rp-muted);
-}
-/* The cooldown is a wait, not work: the control keeps its control border and
-   its label, and says how long is left. Only the text colour tells the two
-   states apart, so the border never drops below the 3:1 of --rp-control-line. */
-.rp-auth-resend {
-  border-color: var(--rp-control-line);
-  font-size: 12px;
-}
-.rp-auth-resend[data-cooling="true"] {
-  color: var(--rp-muted);
-}
-/* A failed submit moves focus to the box that explains it. It is not a tab
-   stop, so the ring shows whenever focus lands there. */
-.rp-auth-error:focus {
-  outline: 2px solid var(--rp-accent);
-  outline-offset: 2px;
-}
-/* The OTP cells are controls: their border has to reach 3:1 like every other
-   control border. */
-.rp-auth-modal [data-slot="segment2"] {
-  border-color: var(--rp-control-line);
-}
-/* HeroUI's close button is a plain <button aria-label="Close"> with no
-   data-slot, a direct child of the dialog element (the two visually hidden
-   dismiss buttons sit in spans). Both landing dialogs give it a 44px target;
-   the glyph is centred in the larger box. */
-.rp-auth-modal > button[aria-label],
-.rp-landing-dialog > button[aria-label] {
-  display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  top: 2px;
-  inset-inline-end: 2px;
+  padding-block: clamp(32px, 5vh, 72px);
+  gap: clamp(30px, 5vh, 58px);
 }
-
-@media (max-width: 900px) {
-  .rp-final-cta-action {
-    align-items: flex-start;
+.rp-hero-intro {
+  text-align: center;
+}
+.rp-hero h1 {
+  font-size: clamp(44px, 4.7vw, 78px);
+  line-height: 1.16;
+  letter-spacing: -0.057em;
+  font-weight: 560;
+  text-wrap: balance;
+}
+.rp-hero h1 em {
+  font-style: normal;
+  color: var(--rp-accent);
+  white-space: nowrap;
+}
+.rp-hero-intro p {
+  margin: 16px auto 24px;
+  line-height: 1.75;
+  font-size: clamp(15px, 1.18vw, 18px);
+  color: var(--rp-muted);
+  text-wrap: pretty;
+}
+.rp-hero-actions {
+  justify-content: center;
+  gap: 12px;
+}
+.rp-sdk-example {
+  --sample-tools: 46px;
+  position: relative;
+  width: min(100%, 892px);
+  background: var(--rp-surface);
+  border: 1px solid var(--rp-line);
+  border-radius: 9px;
+  overflow: hidden;
+  font: 13px/1.8 var(--site-mono);
+}
+.dark .rp-sdk-example {
+  border-color: #2c3f56;
+}
+.rp-sdk-select {
+  display: flex;
+  gap: 26px;
+  padding-inline: 24px 150px;
+  border-bottom: 1px solid var(--rp-line);
+  background: var(--rp-wash);
+}
+.rp-sdk-select > button {
+  border-radius: 0;
+  min-width: 0;
+  padding: 0;
+  height: var(--sample-tools);
+  font: 500 13px/1.5 var(--site-mono);
+  color: var(--rp-muted);
+}
+.rp-sdk-select > button:is(:hover, [aria-pressed="true"]) {
+  color: var(--rp-accent);
+}
+.rp-sdk-select > button[aria-pressed="true"] {
+  box-shadow: inset 0 -2px var(--rp-accent);
+}
+.rp-sdk-panes {
+  display: grid;
+  grid-template-columns: 59% 41%;
+}
+.rp-sdk-example .rp-code {
+  background: none;
+  border: none;
+  min-width: 0;
+}
+.dark .rp-sdk-example .rp-code {
+  --code-string: #89dec1;
+  --code-keyword: #8dbaff;
+  --code-muted: #91a6c0;
+  --code-fg: #c2d9ef;
+}
+.rp-sdk-example .rp-code-toolbar {
+  position: absolute;
+  top: 0;
+  right: 24px;
+  height: var(--sample-tools);
+  border: none;
+  flex-direction: row-reverse;
+  padding: 0;
+  gap: 8px;
+  font: 500 13px/1.5 var(--site-mono);
+  color: var(--rp-muted);
+}
+.rp-sdk-example .rp-code-toolbar:hover {
+  color: var(--rp-accent);
+}
+.rp-sdk-example .rp-code-file {
+  color: inherit;
+  padding-inline-start: 24px;
+}
+.rp-sdk-example .rp-code-file span {
+  display: none;
+}
+.rp-sdk-example .rp-code-toolbar button {
+  position: absolute;
+  inset: 0;
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  color: inherit;
+}
+.rp-sdk-example .rp-code-body {
+  padding: 22px 12px;
+  min-height: calc(12 * 1.8em + 44px);
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rp-sdk-example .rp-code-body code {
+  font: inherit;
+}
+.rp-sdk-example .rp-code-line {
+  min-height: 1.8em;
+}
+.rp-sdk-example .rp-line-number {
+  width: 2.3em;
+  margin-right: 1.45em;
+}
+.rp-sdk-example .rp-syntax-variable {
+  color: var(--rp-warning);
+}
+.rp-sdk-result {
+  padding: 22px clamp(16px, 2.2vw, 32px);
+  border-left: 1px solid var(--rp-line);
+  background: var(--rp-paper);
+}
+.dark .rp-sdk-result {
+  background: #0a121d;
+  color: #cedbed;
+}
+.rp-sdk-result p {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--rp-muted);
+  margin-bottom: 16px;
+}
+.rp-sdk-result .rp-sdk-success {
+  color: var(--rp-positive);
+  margin: 24px 0 12px;
+  border-top: 1px solid var(--rp-line);
+  padding-top: 20px;
+}
+.rp-sdk-result samp {
+  display: block;
+  font: inherit;
+  line-height: 2.2;
+  overflow-wrap: anywhere;
+}
+.rp-sdk-result b {
+  font-weight: 500;
+  color: var(--rp-accent);
+}
+.rp-sdk-result span {
+  color: var(--rp-muted);
+  display: inline-block;
+  min-width: 6em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes rp-hero-enter {
+    from {
+      opacity: 0.4;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
   }
-  .rp-final-note {
-    text-align: left;
+  .rp-hero-intro {
+    animation: rp-hero-enter 0.32s ease-out;
   }
 }
-@media (max-width: 640px) {
-  .rp-header-inner {
-    gap: 6px;
-  }
-  .rp-hero-actions > a.rp-hero-phone-nav {
-    display: inline-flex;
-    align-items: center;
-    gap: 12px;
+@media (max-width: 1050px) {
+  .rp-sdk-example {
     font-size: 12px;
-    min-height: 44px;
-  }
-  .rp-final-cta-action {
-    margin-top: 24px;
-  }
-  .rp-final-cta-action > button,
-  .rp-final-cta-action > a {
-    width: 100%;
   }
 }
-/* Below 380px the header cannot hold the brand name and the sign-in control
-   side by side; the mark alone still identifies the page. */
-@media (max-width: 380px) {
-  .rp-header-inner .rp-brand > span:not(.rp-brand-mark) {
+@media (max-width: 900px) {
+  .rp-hero-inner {
+    padding-block: 24px;
+    gap: 24px;
+  }
+  .rp-hero h1 {
+    font-size: 5.6vw;
+  }
+  .rp-sdk-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rp-sdk-example .rp-code-body {
+    padding: 20px 5%;
+  }
+  .rp-sdk-result {
     display: none;
   }
 }
-/* A tablet is wider than a phone and still a touch device: the conversion
-   controls and the simulator's controls are 44px targets on any coarse
-   pointer, not only below 640px. */
-@media (pointer: coarse) {
-  .rp-header-signin,
-  .rp-header-actions > button,
-  .rp-route-segmented > button,
-  .rp-route-replay,
-  .rp-route-saturation,
-  .rp-footer-bottom > div > button,
-  .rp-footer-bottom > div > a {
-    min-height: 44px;
+@media (max-width: 700px) {
+  .rp-signal-waves {
+    display: none;
   }
-  .rp-header-actions > button {
+  .rp-hero-inner {
+    padding-block: 28px;
+    gap: 28px;
+  }
+  .rp-hero-intro {
+    width: 100%;
+    text-align: left;
+  }
+  .rp-hero h1 {
+    font-size: clamp(34px, 10.2vw, 52px);
+  }
+  .rp-hero-intro p {
+    margin: 18px 0 24px;
+  }
+  .rp-hero-actions {
+    gap: 8px;
+  }
+  .rp-hero-actions > * {
+    min-height: 46px;
+    flex: 1;
+    padding-inline: 6px;
+    gap: 6px;
+  }
+  .rp-sdk-select {
+    padding-inline: 12px 60px;
+    gap: 18px;
+  }
+  .rp-sdk-select > button {
+    font-size: 12px;
     min-width: 44px;
+  }
+  .rp-sdk-example .rp-code-toolbar {
+    right: 0;
+    width: 44px;
+  }
+  .rp-sdk-example .rp-code-toolbar button {
+    justify-content: center;
+  }
+  .rp-sdk-example .rp-code-file,
+  .rp-sdk-example .rp-line-number {
+    display: none;
+  }
+  .rp-sdk-example .rp-code-body {
+    font-size: 11.5px;
+    padding: 18px 12px;
+    min-height: calc(12 * 1.8em + 36px);
+  }
+}
+@media (min-width: 901px) and (max-height: 830px) {
+  .rp-marketing {
+    --site-head: 70px;
+  }
+  .rp-hero-inner {
+    padding-block: 18px 25px;
+    gap: 28px;
+  }
+}
+@media (min-width: 901px) and (max-height: 730px) {
+  .rp-sdk-example {
+    font-size: 12px;
+    --sample-tools: 44px;
+  }
+  .rp-hero-intro p {
+    margin: 12px auto 20px;
+  }
+  .rp-hero h1 {
+    font-size: clamp(42px, 4.5vw, 59px);
   }
 }

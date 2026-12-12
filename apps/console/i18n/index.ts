@@ -1,3 +1,5 @@
+import { gatewayEn } from "./areas/gateway-en";
+import { gatewayZh } from "./areas/gateway-zh";
 import { en } from "./en";
 import { zh } from "./zh";
 import { consoleEn } from "./console-en";
@@ -79,6 +81,7 @@ const english = {
   lc: longContextEn,
   fx: flexEn,
   o: overviewEn,
+  gw: gatewayEn,
   k: keysEn,
   mdl: modelsEn,
   ma: modelsAdminEn,
@@ -114,6 +117,7 @@ const chinese: Record<Namespace, object> = {
   lc: longContextZh,
   fx: flexZh,
   o: overviewZh,
+  gw: gatewayZh,
   k: keysZh,
   mdl: modelsZh,
   ma: modelsAdminZh,
@@ -185,6 +189,7 @@ export const lc = live("lc");
 export const fx = live("fx");
 /** Overview area. */
 export const o = live("o");
+export const gw = live("gw");
 /** API keys area. */
 export const k = live("k");
 /** Models & rates area, customer surface. */

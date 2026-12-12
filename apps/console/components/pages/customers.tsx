@@ -246,7 +246,7 @@ export function Customers() {
 
   return (
     <ListPage>
-      <PageHeader title={t.customers} description={t.customersDescription} />
+      <PageHeader title={t.customersTitle} description={t.customersDescription} />
       <ListToolbar
         summary={
           <span className="rp-customers-summary">

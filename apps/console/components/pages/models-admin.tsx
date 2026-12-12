@@ -1117,7 +1117,7 @@ function ModelsAdminPage() {
   return (
     <ListPage>
       <PageHeader
-        title={t.models}
+        title={t.modelsAdminTitle}
         description={ma.description}
         action={
           <div className="rp-models-actions">

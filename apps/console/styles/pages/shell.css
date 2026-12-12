@@ -364,6 +364,23 @@
   .rp-console-shell .rp-pager {
     padding: 6px 0;
   }
+  .rp-console-shell .rp-pager .rp-pager-actions {
+    gap: 0;
+  }
+  .rp-console-shell .rp-pager .rp-pager-button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+    gap: 0;
+  }
+  .rp-console-shell .rp-pager .rp-pager-range {
+    font-size: 11px;
+    flex: 1;
+    line-height: 1.4;
+    text-wrap: balance;
+  }
   .rp-pager-sizes {
     padding: 0;
   }
@@ -389,9 +406,6 @@
   .rp-pulse-bar .rp-brand {
     font-size: 16px;
     gap: 4px;
-  }
-  .rp-pulse-tools .rp-pulse-guide {
-    display: none;
   }
   .rp-pulse-admin {
     margin-right: 0;

@@ -266,7 +266,7 @@ export function Billing() {
   return (
     <ListPage>
       <div className="rp-billing-page">
-        <PageHeader title={t.billing} description={t.billingDescription} />
+        <PageHeader title={t.billingTitle} description={t.billingDescription} />
         <div className="rp-billing-balance">
           <MetricStrip>
             <Metric

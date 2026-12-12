@@ -126,20 +126,6 @@
 }
 .rp-management-source-link:hover { color: var(--rp-accent); text-decoration: underline; text-underline-offset: 3px; }
 .rp-management-provider { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; white-space: nowrap; }
-.rp-management-provider i {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 0;
-  font-size: 11px;
-  font-style: normal;
-  font-weight: 600;
-  background: transparent;
-}
-.rp-management-provider i[data-provider="anthropic"] { font-family: Georgia, serif; font-size: 15px; background: transparent; }
-.rp-management-provider i[data-provider="deepseek"] { font-family: var(--font-geist-mono), monospace; font-size: 12px; background: transparent; }
 .rp-management-provider small { display: block; margin-top: 2px; font-size: 11px; color: var(--rp-muted); }
 /* On a wide screen the Models table fits once its APIs line may wrap; on a
    phone the table scrolls and the line stays whole. */

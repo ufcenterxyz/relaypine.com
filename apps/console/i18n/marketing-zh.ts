@@ -2,7 +2,7 @@ import type { marketing } from "./marketing-en";
 export const marketingZh: Record<keyof typeof marketing, string> = {
   eyebrow: "开源 API 基础设施",
   description:
-    "在多个 API Key 之间路由请求，集中管理模型权限、用量和计费，保留现有 OpenAI 与 Anthropic SDK；DeepSeek 模型同样通过它们接入。",
+    "换上 RelayPine 密钥和 API 地址，就能调用 OpenAI、Claude 与 DeepSeek。",
   heroNote: "MIT 许可 · 支持自行部署",
   productNav: "请求路由",
   integrationNav: "快速接入",

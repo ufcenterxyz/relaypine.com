@@ -8,7 +8,6 @@ export const vendorLabels = (): Record<OfficialVendor, string> => ({
   anthropic: t.anthropic,
   deepseek: ds.vendor,
 });
-const vendorGlyphs: Record<OfficialVendor, string> = { openai: "O", anthropic: "A", deepseek: "D" };
 
 const isVendor = (value: string): value is OfficialVendor => value === "openai" || value === "anthropic" || value === "deepseek";
 const isProtocol = (value: string): value is ApiProtocol => value === "openai" || value === "anthropic";
@@ -17,7 +16,6 @@ const isProtocol = (value: string): value is ApiProtocol => value === "openai" |
 // console did before DeepSeek.
 export const vendorOf = (provider: string): OfficialVendor => (isVendor(provider) ? provider : "openai");
 export const vendorLabel = (provider: string) => vendorLabels()[vendorOf(provider)];
-export const vendorGlyph = (provider: string) => vendorGlyphs[vendorOf(provider)];
 
 // DeepSeek's official API: one key reaches both formats at fixed addresses,
 // with Bearer authentication on both.

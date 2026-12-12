@@ -508,7 +508,7 @@ export function Proxies() {
   return (
     <ListPage>
       <PageHeader
-        title={t.proxies}
+        title={t.proxiesTitle}
         description={t.proxiesDescription}
         action={
           <Button

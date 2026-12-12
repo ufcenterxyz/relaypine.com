@@ -59,8 +59,17 @@
 /* On a phone the counts would push the last tab out of view; the section
    headings and the toolbar summary still carry them. */
 @media (max-width: 640px) {
-  .rp-upstream-toolbar .rp-filter-tabs {
-    gap: 14px;
+  .rp-upstream-toolbar .rp-search-input {
+    flex-basis: 100%;
+  }
+  .rp-console-shell .rp-upstream-toolbar .rp-filter-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rp-console-shell .rp-upstream-toolbar .rp-filter-tabs > button {
+    padding-inline: 2px;
+    justify-content: center;
   }
   .rp-upstream-toolbar .rp-filter-tabs > button > span {
     display: none;
@@ -89,6 +98,16 @@
   padding: 10px 0;
   border-bottom: 1px solid var(--rp-line);
   background: var(--rp-paper);
+}
+.rp-upstream-help {
+  display: grid;
+  gap: 10px;
+  max-height: min(60dvh, 370px);
+  overflow-y: auto;
+}
+.rp-upstream-help dt {
+  color: var(--rp-ink);
+  font-weight: 600;
 }
 .rp-upstream-heading-tools {
   display: flex;
@@ -119,7 +138,7 @@
   }
   .rp-upstream-table > .rp-data-table > .rp-data-table-cards {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
     gap: 12px;
     padding: 12px;
   }
@@ -147,7 +166,7 @@
   }
   .rp-upstream-table-balance > .rp-data-table > .rp-data-table-cards {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
     gap: 12px;
     padding: 12px;
   }
@@ -751,6 +770,14 @@ button.rp-upstream-health:hover .rp-upstream-health-detail {
   }
 }
 @media (max-width: 640px) {
+  .rp-upstream-section-heading {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .rp-upstream-limit-line {
+    font-size: 13px;
+    line-height: 1.6;
+  }
   .rp-upstream-summary {
     margin-top: -8px;
   }

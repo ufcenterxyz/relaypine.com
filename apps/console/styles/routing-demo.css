@@ -1,14 +1,14 @@
 .rp-route-demo {
-  --route-surface: #101722;
-  --route-raised: #172131;
-  --route-line: #2c394c;
-  --route-muted: #9ba8bd;
-  --route-accent: #8daeff;
-  --route-ink: #e8edf5;
+  --route-surface: var(--rp-surface);
+  --route-raised: var(--rp-wash);
+  --route-line: var(--rp-line);
+  --route-muted: var(--rp-muted);
+  --route-accent: var(--rp-accent);
+  --route-ink: var(--rp-ink);
   background: var(--route-surface);
   color: var(--route-ink);
-  border: 0;
-  border-radius: 3px;
+  border: 1px solid var(--route-line);
+  border-radius: 9px;
   overflow: hidden;
   text-align: left;
   width: 100%;
@@ -40,7 +40,7 @@
 }
 .rp-route-simulation {
   font-family: var(--font-geist-mono), monospace;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.025em;
   color: var(--route-muted);
   padding: 0;
@@ -59,7 +59,7 @@
 }
 .rp-route-control-group > span {
   color: var(--route-muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 .rp-route-segmented {
   display: flex;
@@ -68,7 +68,7 @@
 }
 .rp-route-segmented > button {
   color: var(--route-muted);
-  font-size: 11px;
+  font-size: 12px;
   padding: 9px 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
@@ -78,30 +78,29 @@
     background 160ms;
 }
 .rp-route-segmented > button:hover {
-  color: #fff;
+  color: var(--rp-ink);
 }
 .rp-route-segmented > button[aria-pressed="true"] {
   background: transparent;
   border-bottom-color: var(--route-accent);
   color: var(--route-ink);
 }
-.rp-route-demo button:focus-visible,
-.rp-route-saturation input:focus-visible + .rp-route-toggle {
-  outline: 2px solid var(--route-accent);
+.rp-route-demo button:focus-visible {
+  outline: 1px solid var(--route-accent);
   outline-offset: 2px;
 }
 .rp-route-replay {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 10px;
+  font-size: 12px;
   margin-left: auto;
   min-height: 35px;
-  color: #b6c2d5;
+  color: var(--rp-ink);
   padding-inline: 4px;
 }
 .rp-route-replay:hover {
-  color: #fff;
+  color: var(--rp-accent);
 }
 .rp-route-scene {
   display: grid;
@@ -110,7 +109,6 @@
 .rp-route-canvas {
   padding: 30px 34px 27px;
   min-width: 0;
-
 }
 .rp-route-topology {
   display: grid;
@@ -128,7 +126,7 @@
 }
 .rp-route-micro {
   font-family: var(--font-geist-mono), monospace;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--route-muted);
   line-height: 1.5;
   letter-spacing: 0.045em;
@@ -148,7 +146,7 @@
   display: block;
   font-family: var(--font-geist-mono), monospace;
   color: var(--route-muted);
-  font-size: 10px;
+  font-size: 12px;
   margin-top: 7px;
 }
 .rp-route-entry {
@@ -171,7 +169,7 @@
   position: absolute;
   right: 36px;
   top: -6px;
-  color: #8695ad;
+  color: var(--rp-muted);
 }
 .rp-route-entry.is-active > span {
   animation: route-inlet 600ms ease-in-out both;
@@ -189,26 +187,26 @@
   justify-content: center;
   flex-direction: column;
   gap: 8px;
-  border-radius: 2px;
-  color: #d1ddf0;
+  border-radius: 5px;
+  color: var(--rp-ink);
   transition:
     color 200ms,
     border-color 200ms;
 }
 .rp-route-gateway.is-active {
   color: var(--route-accent);
-  background: #1c2c47;
+  background: var(--rp-accent-soft);
 }
 .rp-route-gateway > span {
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: -0.025em;
 }
 .rp-route-checks {
   justify-self: end;
   display: grid;
   gap: 9px;
-  font-size: 11px;
-  color: #8190a7;
+  font-size: 12px;
+  color: var(--rp-muted);
   padding-left: 10px;
 }
 .rp-route-checks > span {
@@ -254,7 +252,7 @@
   fill: var(--route-accent);
 }
 .rp-route-trace {
-  stroke: #b1c8ff;
+  stroke: var(--rp-accent);
   stroke-width: 2px;
   stroke-linecap: round;
   stroke-dasharray: 0.2 1;
@@ -270,7 +268,7 @@
 .rp-route-key {
   background: var(--route-raised);
   border: 0;
-  border-radius: 2px;
+  border-radius: 5px;
   overflow: hidden;
   padding: 14px 16px 0;
   transition:
@@ -278,14 +276,14 @@
     background 220ms;
 }
 .rp-route-key.is-selected {
-  background: #1c2c47;
+  background: var(--rp-accent-soft);
 }
 .rp-route-key-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-family: var(--font-geist-mono), monospace;
-  font-size: 10px;
+  font-size: 12px;
 }
 .rp-route-key-state {
   display: grid;
@@ -297,11 +295,11 @@
 .rp-route-key-state > span {
   width: 4px;
   height: 4px;
-  background: #8492a8;
+  background: var(--rp-muted);
   border-radius: 50%;
 }
 .is-limited .rp-route-key-state > span {
-  background: #b6c2d5;
+  background: var(--rp-ink);
 }
 .rp-route-load {
   display: flex;
@@ -319,33 +317,33 @@
   font-variant-numeric: tabular-nums;
 }
 .rp-route-load small {
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0;
   color: var(--route-muted);
   margin-left: 4px;
 }
 .rp-route-load > span {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--route-muted);
   padding-bottom: 2px;
   white-space: nowrap;
 }
 .rp-route-meter {
   height: 3px;
-  background: #2e3a4d;
+  background: var(--rp-line);
   margin-top: 13px;
 }
 .rp-route-meter > span {
   display: block;
   height: 100%;
-  background: #647895;
+  background: var(--rp-control-line);
   transition: width 250ms;
 }
 .is-selected .rp-route-meter > span {
   background: var(--route-accent);
 }
 .is-limited .rp-route-meter > span {
-  background: #aab7cc;
+  background: var(--rp-muted);
 }
 .rp-route-budget {
   display: flex;
@@ -355,7 +353,7 @@
   margin-top: 14px;
 }
 .rp-route-budget > span {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--route-muted);
 }
 .rp-route-budget > strong {
@@ -364,7 +362,7 @@
   font-weight: 400;
 }
 .rp-route-key-status {
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.015em;
   border-top: 1px solid var(--route-line);
   color: var(--route-muted);
@@ -377,7 +375,7 @@
 .rp-route-decision {
   border-left: 1px solid var(--route-line);
   padding: 27px 25px 23px;
-  background: #131c29;
+  background: var(--rp-paper);
 }
 .rp-route-events {
   display: grid;
@@ -388,8 +386,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
-  color: #8798b1;
+  font-size: 12px;
+  color: var(--rp-muted);
 }
 .rp-route-event-mark {
   width: 14px;
@@ -401,7 +399,7 @@
   color: var(--route-accent);
 }
 .rp-route-events > .is-done {
-  color: #c6d3e8;
+  color: var(--rp-ink);
 }
 .rp-route-result {
   border-top: 1px solid var(--route-line);
@@ -423,7 +421,7 @@
   opacity: 0.5;
 }
 .rp-route-result > p {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.6;
   color: var(--route-muted);
   margin-top: 6px;
@@ -436,14 +434,14 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 10px;
+  font-size: 12px;
   margin-top: 7px;
 }
 .rp-route-egress > code {
   display: block;
   margin-top: 4px;
   font-family: var(--font-geist-mono), monospace;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--route-muted);
 }
 .rp-route-demo-actions {
@@ -459,20 +457,14 @@
   min-height: 32px;
   gap: 9px;
   cursor: pointer;
-  font-size: 10px;
-}
-.rp-route-saturation > input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
+  font-size: 12px;
 }
 .rp-route-toggle {
   position: relative;
   display: inline-block;
   width: 28px;
   height: 16px;
-  border: 1px solid #607089;
+  border: 1px solid var(--rp-control-line);
   border-radius: 10px;
   transition: background 180ms;
 }
@@ -484,28 +476,28 @@
   left: 2px;
   top: 2px;
   border-radius: 50%;
-  background: #b6c2d5;
+  background: var(--rp-ink);
   transition:
     transform 180ms,
     background 180ms;
 }
-.rp-route-saturation > input:checked + .rp-route-toggle {
+.rp-route-saturation[aria-checked="true"] .rp-route-toggle {
   background: var(--route-accent);
   border-color: var(--route-accent);
 }
-.rp-route-saturation > input:checked + .rp-route-toggle::after {
+.rp-route-saturation[aria-checked="true"] .rp-route-toggle::after {
   transform: translateX(12px);
-  background: #172131;
+  background: var(--rp-on-accent);
 }
 .rp-route-limit-help {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--route-muted);
 }
 .rp-route-demo-note {
   border-top: 1px solid var(--route-line);
   color: var(--route-muted);
   padding: 12px 28px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.6;
 }
 @keyframes route-inlet {
@@ -568,14 +560,8 @@
     gap: 9px;
   }
   .rp-route-checks {
-    font-size: 11px;
-    gap: 8px;
-  }
-  .rp-route-application {
     font-size: 12px;
-  }
-  .rp-route-inlet code {
-    font-size: 11px;
+    gap: 8px;
   }
 }
 @media (max-width: 900px) {
@@ -620,9 +606,14 @@
     gap: 10px 24px;
   }
 }
+@media (min-width: 641px) and (max-width: 710px) {
+  .rp-route-load {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
 @media (max-width: 640px) {
-  /* No text in the simulator drops below 11px, and every control is a 44px
-     target: the phone is a first-class width, not a shrunk desktop. */
+  /* Keep the controls touch-sized while the key pool stays in three columns. */
   .rp-route-heading {
     padding: 17px;
   }
@@ -631,9 +622,6 @@
   }
   .rp-route-heading > div {
     gap: 9px;
-  }
-  .rp-route-simulation {
-    font-size: 11px;
   }
   .rp-route-controls {
     padding: 13px 17px;
@@ -645,9 +633,6 @@
     gap: 6px;
     flex-direction: column;
     align-items: flex-start;
-  }
-  .rp-route-control-group > span {
-    font-size: 11px;
   }
   .rp-route-segmented {
     gap: 10px;
@@ -676,7 +661,7 @@
     padding: 5px 5px 5px 0;
   }
   .rp-route-inlet .rp-route-micro {
-    font-size: 11px;
+    font-size: 12px;
     margin-bottom: 5px;
   }
   .rp-route-application {
@@ -687,7 +672,7 @@
     width: 13px;
   }
   .rp-route-inlet code {
-    font-size: 11px;
+    font-size: 12px;
     margin-top: 4px;
     white-space: nowrap;
   }
@@ -699,9 +684,6 @@
   .rp-route-gateway > svg {
     width: 22px;
   }
-  .rp-route-gateway > span {
-    font-size: 11px;
-  }
   .rp-route-entry {
     left: 20%;
     width: 30%;
@@ -712,7 +694,7 @@
   }
   .rp-route-checks {
     gap: 7px;
-    font-size: 11px;
+    font-size: 12px;
     padding-left: 5px;
   }
   .rp-route-checks > span {
@@ -732,9 +714,6 @@
   .rp-route-key {
     padding: 11px 9px 0;
   }
-  .rp-route-key-heading {
-    font-size: 11px;
-  }
   .rp-route-key-state {
     width: 15px;
     height: 15px;
@@ -749,11 +728,8 @@
     font-size: 24px;
   }
   .rp-route-load small {
-    font-size: 11px;
+    font-size: 12px;
     margin-left: 2px;
-  }
-  .rp-route-load > span {
-    font-size: 11px;
   }
   .rp-route-meter {
     margin-top: 9px;
@@ -764,14 +740,8 @@
     gap: 4px;
     margin-top: 11px;
   }
-  .rp-route-budget > span {
-    font-size: 11px;
-  }
-  .rp-route-budget > strong {
-    font-size: 12px;
-  }
   .rp-route-key-status {
-    font-size: 11px;
+    font-size: 12px;
     padding: 6px 8px;
     margin: 11px -9px 0;
   }
@@ -779,15 +749,12 @@
     padding: 19px 17px;
     gap: 0 18px;
   }
-  .rp-route-micro {
-    font-size: 11px;
-  }
   .rp-route-events {
     gap: 10px;
     margin-top: 13px;
   }
   .rp-route-events > li {
-    font-size: 11px;
+    font-size: 12px;
     gap: 6px;
   }
   .rp-route-event-mark {
@@ -803,15 +770,12 @@
     width: 17px;
   }
   .rp-route-result > p {
-    font-size: 11px;
+    font-size: 12px;
     min-height: 38px;
   }
   .rp-route-egress > span:nth-child(2) {
-    font-size: 11px;
+    font-size: 12px;
     margin-top: 5px;
-  }
-  .rp-route-egress > code {
-    font-size: 11px;
   }
   .rp-route-demo-actions {
     padding: 8px 17px;
@@ -824,12 +788,49 @@
     min-height: 44px;
   }
   .rp-route-limit-help {
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.5;
   }
   .rp-route-demo-note {
     padding: 11px 17px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 370px) {
+  .rp-route-inlet code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .rp-route-topology {
+    height: 102px;
+    grid-template-columns: 1fr 66px 1fr;
+  }
+  .rp-route-gateway {
+    width: 66px;
+  }
+  .rp-route-load > strong {
+    font-size: 19px;
+  }
+  .rp-route-load small {
     font-size: 11px;
+    margin-left: 0;
+  }
+  .rp-route-key {
+    padding-inline: 6px;
+  }
+  .rp-route-key-status {
+    margin-inline: -6px;
+  }
+  .rp-route-demo-actions {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .rp-route-decision {
+    padding-inline: 12px;
+    gap: 0 12px;
+  }
+  .rp-route-egress > code {
+    overflow-wrap: anywhere;
   }
 }
 @media (prefers-reduced-motion: reduce) {

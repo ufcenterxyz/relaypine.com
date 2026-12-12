@@ -1,103 +1,73 @@
 "use client";
-import type { ReactNode } from "react";
-import { useState } from "react";
-import Link from "next/link";
-import { Button } from "@heroui/react";
-import { Eye, Plus } from "lucide-react";
-import { t, d, u, s } from "@/i18n";
-
-import { count } from "@/lib/format";
+import { memo, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
+import { t, u, s, d } from "@/i18n";
+import { count, dateTime, getFormatLocale } from "@/lib/format";
 import { chipExplainsUsage } from "@/lib/status";
 import type { RequestLog } from "@/lib/types";
+import { totalTokens } from "@/lib/images";
 import { useConsole } from "./console-provider";
+import { DataTable, Empty, Truncated, type Column } from "./shared";
 import {
-  DataTable,
-  DateText,
-  Empty,
-  IconButton,
-  Truncated,
-  type Column,
-} from "./shared";
-import {
-  RequestDetailModal,
   RequestStatus,
   requestChargeShort,
-  requestChargeTitle,
   requestTier,
 } from "./request-detail";
 import { RouteHint } from "./route-trail";
-import { totalTokens as requestTokens } from "@/lib/images";
+import { VendorMark } from "./vendor-mark";
 
-// One column of the request table. The class carries the column's key, so
-// that a page can style or hide a column by its name.
-function column(
-  key: string,
-  label: string,
-  align?: "left" | "right",
-): Column {
+function column(key: string, label: string, align?: "left" | "right"): Column {
   return { key, label, align, className: `rp-usage-col rp-usage-col-${key}` };
 }
 
-// What a request carries beside its model: how it was billed and routed.
-function Hints({ row }: { row: RequestLog }) {  return (
+function Model({ row }: { row: RequestLog }) {
+  return (
+    <span className="rp-usage-model">
+      <VendorMark provider={row.vendor || row.provider} />
+      <Truncated text={row.model} />
+    </span>
+  );
+}
+
+function Hints({ row }: { row: RequestLog }) {
+  const searches = row.usage.web_search_calls;
+  const hints = [
+    row.billing_mode === "usage_only" && t.modelUsageOnly,
+    requestTier(row),
+    searches &&
+      (searches === 1
+        ? d.webSearchOne
+        : d.webSearchCount.replace("{count}", count(searches))),
+  ].filter(Boolean);
+  return (
     <>
-      {row.billing_mode === "usage_only" && (
-        <span className="rp-usage-hint">{t.modelUsageOnly}</span>
-      )}
-      {!!row.usage.web_search_calls && (
-        <span className="rp-usage-hint">
-          {row.usage.web_search_calls === 1
-            ? d.webSearchOne
-            : d.webSearchCount.replace(
-                "{count}",
-                count(row.usage.web_search_calls),
-              )}
-        </span>
-      )}
-      {requestTier(row) && (
-        <span className="rp-usage-hint">{requestTier(row)}</span>
+      {hints.length > 0 && (
+        <span className="rp-usage-hint">{hints.join(" · ")}</span>
       )}
       <RouteHint request={row} />
     </>
   );
 }
 
-// The request list of Usage. A pointer can click the row; the
-// row's own Details button is the keyboard control. With `onOpen` the page
-// owns the open request, so that it can live in the URL.
-export function RequestTable({
+export const RequestTable = memo(function RequestTable({
   requests,
-  short = false,
+  short,
   resetKey,
-  pageSize,
-  footer,
-  empty,
+  selectedId,
   onOpen,
+  empty,
 }: {
   requests: RequestLog[];
-  short?: boolean;
-  // Returns the list to its top, and its pager to page 1, when the filter or
-  // search changes.
-  resetKey?: string;
-  pageSize?: number;
-  // A line under the rows, such as the scope of the list.
-  footer?: ReactNode;
-  // What the table shows when it has no rows; the empty workspace by default.
+  short: boolean;
+  resetKey: string;
+  selectedId?: string;
+  onOpen: (id: string) => void;
   empty?: ReactNode;
-  onOpen?: (request: RequestLog) => void;
 }) {
-  const [detail, setDetail] = useState<RequestLog | null>(null);
   const { state } = useConsole();
   const isOperator = state.surface === "admin" && state.user.operator;
-  const open = (request: RequestLog) =>
-    onOpen ? onOpen(request) : setDetail(request);
-  // A key or workspace that is no longer in the snapshot is shown by its ID.
-  const keyName = (id: string) =>
-    state.keys.find((key) => key.id === id)?.name ?? id;
-  const workspaceName = (id: string) =>
-    state.customers?.find((customer) => customer.id === id)?.name || id;
   const detailsLabel = (row: RequestLog) =>
-    u.detailsFor.replace("{model}", row.model).replace("{id}", row.id.slice(0, 14));
+    u.detailsFor.replace("{model}", row.model).replace("{id}", row.id);
   const columns: Column[] = [
     column("time", u.time),
     column("model", t.model),
@@ -105,191 +75,116 @@ export function RequestTable({
     ...(!short ? [column("key", t.key)] : []),
     column("status", t.status),
     column("tokens", t.tokens, "right"),
-    ...(!short ? [column("latency", t.latency, "right")] : []),
+    column("latency", t.latency, "right"),
     column("charge", t.charge, "right"),
-    column("details", t.details),
+    column("details", ""),
   ];
-  return (
-    <>
-      <DataTable
-        caption={t.requests}
-        dense
-        resetKey={resetKey}
-        rowKeys={requests.map((row) => row.id)}
-        columns={columns}
-        pageSize={pageSize}
-        footer={footer}
-        onRowClick={(index) => open(requests[index])}
-        rows={requests.map((row) => [
-          <DateText key="time" value={row.created_at} />,
-          <div key="model" className="rp-usage-model">
-            <Truncated text={row.model} className="rp-usage-model-name" />
-            <Truncated text={row.id} className="rp-usage-id" />
-            {/* The workspace takes the place of its column on a narrow table. */}
-            {isOperator && !short && (
-              <span className="rp-usage-model-workspace">
-                {workspaceName(row.tenant_id)}
-              </span>
-            )}
-            <Hints row={row} />
-          </div>,
-          ...(!short && isOperator
-            ? [
-                <Truncated
-                  key="workspace"
-                  text={workspaceName(row.tenant_id)}
-                  className="rp-usage-name rp-usage-name-workspace"
-                />,
-              ]
-            : []),
-          ...(!short
-            ? [
-                <Truncated
-                  key="key"
-                  text={keyName(row.access_key_id)}
-                  className={
-                    state.keys.some((key) => key.id === row.access_key_id)
-                      ? "rp-usage-name"
-                      : "rp-usage-name is-id"
-                  }
-                />,
-              ]
-            : []),
-          <div key="status" className="rp-usage-status">
-            <RequestStatus request={row} />
-            {row.error_code && (
-              <code className="rp-usage-error-code">{row.error_code}</code>
-            )}
-          </div>,
-          // The status chip says that usage is unknown whenever it can; the
-          // cell says it only when the chip does not, and otherwise shows
-          // that it has no number.
-          <span
-            key="tokens"
-            title={row.usage.known ? undefined : u.usageNotReported}
-          >
-            {row.usage.known
-              ? count(requestTokens(row.usage))
-              : chipExplainsUsage(row)
-                ? "—"
-                : s.usageUnknown}
-          </span>,
-          ...(!short
-            ? [
-                <span key="latency">{count(row.latency_ms)} ms</span>,
-              ]
-            : []),
-          <span
-            key="charge"
-            className="rp-usage-charge"
-            title={requestChargeTitle(row)}
-          >
-            {requestChargeShort(row)}
-          </span>,
-          <IconButton
-            key="details"
-            label={detailsLabel(row)}
-            onPress={() => open(row)}
-          >
-            <Eye size={16} />
-          </IconButton>,
-        ])}
-        mobileCard={(_row, index) => {
-          const row = requests[index];
-          return (
-            <div className="rp-usage-card">
-              <div className="rp-usage-card-head">
-                <button
-                  type="button"
-                  className="rp-usage-card-title"
-                  onClick={() => open(row)}
-                >
-                  <span className="rp-usage-model-name">{row.model}</span>
-                  <Truncated text={row.id} className="rp-usage-id" />
-                </button>
-                <IconButton
-                  label={detailsLabel(row)}
-                  onPress={() => open(row)}
-                >
-                  <Eye size={16} />
-                </IconButton>
-              </div>
-              <div className="rp-usage-status">
-                <RequestStatus request={row} />
-                {row.error_code && (
-                  <code className="rp-usage-error-code">{row.error_code}</code>
-                )}
-              </div>
-              <p className="rp-usage-card-meta">
-                <DateText value={row.created_at} />
-                <span>
-                  {row.usage.known
-                    ? u.tokensCount.replace(
-                        "{count}",
-                        count(requestTokens(row.usage)),
-                      )
-                    : chipExplainsUsage(row)
-                      ? u.usageNotReported
-                      : s.usageUnknown}
-                </span>
-                <span title={requestChargeTitle(row)}>
-                  {requestChargeShort(row)}
-                </span>
-              </p>
-              {!short && (
-                <dl className="rp-usage-card-facts">
-                  {isOperator && (
-                    <div>
-                      <dt>{t.tenant}</dt>
-                      <dd>{workspaceName(row.tenant_id)}</dd>
-                    </div>
-                  )}
-                  <div>
-                    <dt>{t.key}</dt>
-                    {/* A key that is not in the snapshot is printed as the
-                        id it is, like the table's cell. */}
-                    <dd
-                      className={
-                        state.keys.some((key) => key.id === row.access_key_id)
-                          ? undefined
-                          : "is-id"
-                      }
-                    >
-                      {keyName(row.access_key_id)}
-                    </dd>
-                  </div>
-                </dl>
-              )}
-              <Hints row={row} />
-            </div>
-          );
-        }}
-        empty={
-          empty ?? (
-            <Empty
-              title={t.noRequests}
-              body={t.noRequestsBody}
-              action={
-                <Button
-                  as={Link}
-                  href="/app/keys"
-                  color="primary"
-                  startContent={<Plus size={16} />}
-                >
-                  {t.createKey}
-                </Button>
-              }
-            />
-          )
-        }
-      />
-      {detail && (
-        <RequestDetailModal
-          key={detail.id}
-          request={detail}
-          onClose={() => setDetail(null)}
-        />
-      )}
-    </>
+  const dates = requests.map((row) => new Date(row.created_at));
+  const multiDay = dates.some(
+    (date) => date.toDateString() !== dates[0].toDateString(),
   );
-}
+  const formatter = new Intl.DateTimeFormat(getFormatLocale(), {
+    ...(multiDay && { month: "numeric", day: "numeric" }),
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  const time = (row: RequestLog, index: number) => (
+    <time dateTime={row.created_at} aria-label={dateTime(row.created_at)}>
+      {formatter.format(dates[index])}
+    </time>
+  );
+  return (
+    <DataTable
+      caption={t.requests}
+      className="rp-request-table"
+      resetKey={resetKey}
+      rowKeys={requests.map((row) => row.id)}
+      columns={columns}
+      onRowClick={(index) => onOpen(requests[index].id)}
+      rowClassName={(index) =>
+        requests[index].id === selectedId ? "rp-usage-selected" : undefined
+      }
+      rows={requests.map((row, index) => [
+        <span key="time">{time(row, index)}</span>,
+        <div key="model">
+          <Model row={row} />
+          {!short && <Hints row={row} />}
+        </div>,
+        ...(!short && isOperator
+          ? [
+              <Truncated
+                key="workspace"
+                text={
+                  state.customers?.find((item) => item.id === row.tenant_id)
+                    ?.name || row.tenant_id
+                }
+              />,
+            ]
+          : []),
+        ...(!short
+          ? [
+              <Truncated
+                key="key"
+                text={
+                  state.keys.find((item) => item.id === row.access_key_id)
+                    ?.name || row.access_key_id
+                }
+              />,
+            ]
+          : []),
+        <RequestStatus key="status" request={row} />,
+        <span
+          key="tokens"
+          aria-label={!row.usage.known ? u.usageNotReported : undefined}
+        >
+          {row.usage.known
+            ? count(totalTokens(row.usage))
+            : chipExplainsUsage(row)
+              ? "—"
+              : s.usageUnknown}
+        </span>,
+        <span key="latency">
+          {row.latency_ms > 0 ? count(row.latency_ms) + " ms" : "—"}
+        </span>,
+        <span key="charge">{requestChargeShort(row)}</span>,
+        <button
+          key="open"
+          type="button"
+          className="rp-usage-details"
+          aria-label={detailsLabel(row)}
+          aria-current={row.id === selectedId || undefined}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpen(row.id);
+          }}
+        >
+          <ChevronRight size={14} />
+        </button>,
+      ])}
+      mobileCard={(_, index) => {
+        const row = requests[index];
+        return (
+          <button
+            type="button"
+            className="rp-usage-card"
+            onClick={() => onOpen(row.id)}
+            aria-current={row.id === selectedId || undefined}
+          >
+            <Model row={row} />
+            <RequestStatus request={row} />
+            <span className="rp-usage-card-meta">
+              {time(row, index)}
+              <span>
+                {row.latency_ms > 0 ? count(row.latency_ms) + " ms" : "—"}
+              </span>
+            </span>
+            <span>{requestChargeShort(row)}</span>
+          </button>
+        );
+      }}
+      empty={empty ?? <Empty title={t.noRequests} body={t.noRequestsBody} />}
+    />
+  );
+});

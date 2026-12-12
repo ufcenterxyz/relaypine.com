@@ -124,19 +124,6 @@
   color: var(--rp-warning);
 }
 
-/* One vendor mark: the same family, size and weight for every provider. */
-.rp-management-provider.rp-vendor i,
-.rp-management-provider.rp-vendor i[data-provider] {
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--rp-line);
-  border-radius: 3px;
-  background: var(--rp-paper);
-  color: var(--rp-muted);
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 12px;
-  font-weight: 600;
-}
 /* The APIs a vendor serves may wrap, so one model never widens the column. */
 .rp-management-provider.rp-vendor small {
   white-space: normal;

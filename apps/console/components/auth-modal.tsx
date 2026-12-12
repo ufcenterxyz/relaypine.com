@@ -44,11 +44,13 @@ function requestError(error: unknown) {
 
 export function AuthModal({
   onClose,
+  destination = "/app",
 }: {
   onClose: () => void;
+  destination?: "/app" | "/app/models";
 }) {
   const router = useRouter();
-  const [values, setValues] = useState({ name: "", email: "" });
+  const [emailValue, setEmailValue] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"send" | "resend" | "verify" | null>(null);
@@ -135,7 +137,7 @@ export function AuthModal({
     if (request.current) return;
     if (resend && resendSeconds > 0) return;
     const next: Record<string, string> = {};
-    const email = (resend ? sentEmail : values.email).trim().toLowerCase();
+    const email = (resend ? sentEmail : emailValue).trim().toLowerCase();
     if (!/^\S+@\S+\.\S+$/.test(email)) next.email = t.invalidEmail;
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -155,8 +157,8 @@ export function AuthModal({
       if (result.status !== "code_sent") throw new Error("Unexpected response");
       const time = Date.now();
       setNow(time);
-      setResendAt(time + (result.resend_after || 60) * 1000);
-      setExpiresAt(time + (result.expires_in || 600) * 1000);
+      setResendAt(time + (result.resend_after ?? 60) * 1000);
+      setExpiresAt(time + (result.expires_in ?? 600) * 1000);
       setSentEmail(email);
       setCode("");
       setStep("code");
@@ -205,7 +207,7 @@ export function AuthModal({
       );
       if (!isCurrent(controller)) return;
       if (result.status === "authenticated") {
-        router.push("/app");
+        router.push(destination);
         navigating = true;
         return;
       }
@@ -263,7 +265,13 @@ export function AuthModal({
       title={checking ? w.verifyTitle : w.title}
       eyebrow={
         <span className="rp-auth-identity">
-          {checking ? <span className="rp-brand-mark rp-auth-mark"><Mail size={20} /></span> : <BrandMark className="rp-auth-mark" />}
+          {checking ? (
+            <span className="rp-brand-mark rp-auth-mark">
+              <Mail size={20} />
+            </span>
+          ) : (
+            <BrandMark className="rp-auth-mark" />
+          )}
           <span>RelayPine</span>
         </span>
       }
@@ -282,159 +290,147 @@ export function AuthModal({
       }
     >
       <>
-                {error && (
-                  <div className="rp-auth-error" tabIndex={-1} ref={errorBox}>
-                    <ErrorBox message={error} />
-                  </div>
-                )}
-                {checking ? (
-                  <>
-                    <div className="rp-auth-recipient">
-                      <p className="rp-auth-recipient-label">{w.codeSentTo}</p>
-                      {/* The address is the one thing to check here, so it has
+        {error && (
+          <div className="rp-auth-error" tabIndex={-1} ref={errorBox}>
+            <ErrorBox message={error} />
+          </div>
+        )}
+        {checking ? (
+          <>
+            <div className="rp-auth-recipient">
+              <p className="rp-auth-recipient-label">{w.codeSentTo}</p>
+              {/* The address is the one thing to check here, so it has
                           the row to itself and only wraps at the @. */}
-                      <p className="rp-auth-address">{address}</p>
-                      <Button
-                        className="rp-auth-change"
-                        size="sm"
-                        variant="light"
-                        onPress={changeEmail}
-                      >
-                        {w.changeEmail}
-                      </Button>
-                    </div>
-                    <div>
-                      <InputOtp
-                        ref={(input: HTMLInputElement | null) => {
-                          codeInput.current = input;
-                          // HeroUI 2.8 labels the wrapper, so label its native OTP input too.
-                          input?.setAttribute("aria-label", w.codeLabel);
-                          input?.setAttribute(
-                            "aria-invalid",
-                            String(!!errors.code),
-                          );
-                          input?.setAttribute(
-                            "aria-describedby",
-                            errors.code ? codeErrorId : codeHintId,
-                          );
-                        }}
-                        autoFocus
-                        aria-label={w.codeLabel}
-                        length={6}
-                        variant="bordered"
-                        color="primary"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        allowedKeys="^[0-9]*$"
-                        pasteTransformer={(value) =>
-                          value.replace(/[\s-]/g, "")
-                        }
-                        value={code}
-                        onValueChange={(value) => {
-                          setCode(value);
-                          setErrors({});
-                        }}
-                        isReadOnly={busy === "verify"}
-                        isInvalid={!!errors.code}
-                        classNames={{
-                          base: "w-full items-center",
-                          segmentWrapper: "w-full justify-between gap-1.5",
-                          segment:
-                            "h-12 w-11 border border-default-200 bg-background text-xl font-medium shadow-none data-[active=true]:scale-100 sm:h-14 sm:w-12",
-                          helperWrapper: "w-full px-0",
-                          errorMessage: "text-sm leading-5",
-                        }}
-                      />
-                      {errors.code && (
-                        <p
-                          id={codeErrorId}
-                          role="alert"
-                          className="mt-2 text-sm leading-5 text-danger"
-                        >
-                          {errors.code}
-                        </p>
-                      )}
-                      {!errors.code && (
-                        <p
-                          id={codeHintId}
-                          className="mt-2 text-center text-xs tabular-nums text-default-500"
-                        >
-                          {expirySeconds > 0
-                            ? w.expiresIn.replace("{time}", expiryTime)
-                            : w.expiredCode}
-                        </p>
-                      )}
-                    </div>
-                    {resent && (
-                      <p
-                        role="status"
-                        className="text-xs leading-5 text-default-600"
-                      >
-                        {w.resent}
-                      </p>
-                    )}
-                    <div className="text-center">
-                      <p className="text-xs leading-5 text-default-500">
-                        {w.inboxHelp}
-                      </p>
-                      {/* BusyButton writes aria-disabled from its own busy flag
+              <p className="rp-auth-address">{address}</p>
+              <Button
+                className="rp-auth-change"
+                size="sm"
+                variant="light"
+                onPress={changeEmail}
+              >
+                {w.changeEmail}
+              </Button>
+            </div>
+            <div>
+              <InputOtp
+                ref={(input: HTMLInputElement | null) => {
+                  codeInput.current = input;
+                  // HeroUI 2.8 labels the wrapper, so label its native OTP input too.
+                  input?.setAttribute("aria-label", w.codeLabel);
+                  input?.setAttribute("aria-invalid", String(!!errors.code));
+                  input?.setAttribute(
+                    "aria-describedby",
+                    errors.code ? codeErrorId : codeHintId,
+                  );
+                }}
+                autoFocus
+                aria-label={w.codeLabel}
+                length={6}
+                variant="bordered"
+                color="primary"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                allowedKeys="^[0-9]*$"
+                pasteTransformer={(value) => value.replace(/[\s-]/g, "")}
+                value={code}
+                onValueChange={(value) => {
+                  setCode(value);
+                  setErrors({});
+                }}
+                isReadOnly={busy === "verify"}
+                isInvalid={!!errors.code}
+                classNames={{
+                  base: "w-full items-center",
+                  segmentWrapper: "w-full justify-between gap-1.5",
+                  segment:
+                    "h-12 w-11 border border-default-200 bg-background text-xl font-medium shadow-none data-[active=true]:scale-100 sm:h-14 sm:w-12",
+                  helperWrapper: "w-full px-0",
+                  errorMessage: "text-sm leading-5",
+                }}
+              />
+              {errors.code && (
+                <p
+                  id={codeErrorId}
+                  role="alert"
+                  className="mt-2 text-sm leading-5 text-danger"
+                >
+                  {errors.code}
+                </p>
+              )}
+              {!errors.code && (
+                <p
+                  id={codeHintId}
+                  className="mt-2 text-center text-xs tabular-nums text-default-500"
+                >
+                  {expirySeconds > 0
+                    ? w.expiresIn.replace("{time}", expiryTime)
+                    : w.expiredCode}
+                </p>
+              )}
+            </div>
+            {resent && (
+              <p role="status" className="text-xs leading-5 text-default-600">
+                {w.resent}
+              </p>
+            )}
+            <div className="text-center">
+              <p className="text-xs leading-5 text-default-500">
+                {w.inboxHelp}
+              </p>
+              {/* BusyButton writes aria-disabled from its own busy flag
                           after ...rest, so the cooldown's unavailable state is
                           set on the element here. The control stays a focusable
                           button that says how long is left. */}
-                      <span
-                        className="rp-auth-resend-wrap"
-                        ref={(node) => {
-                          const button = node?.querySelector("button");
-                          if (!button) return;
-                          if (cooling) button.setAttribute("aria-disabled", "true");
-                          else if (!busy) button.removeAttribute("aria-disabled");
-                        }}
-                      >
-                        <BusyButton
-                          variant="bordered"
-                          size="sm"
-                          color="default"
-                          className="rp-auth-resend mt-2 min-h-11 px-4 tabular-nums"
-                          busy={busy === "resend" || busy === "verify"}
-                          data-cooling={cooling || undefined}
-                          onPress={() => {
-                            if (!cooling) void sendCode(true);
-                          }}
-                        >
-                          {cooling
-                            ? l.resendIn.replace("{time}", resendTime)
-                            : w.resend}
-                        </BusyButton>
-                      </span>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <Input
-                      ref={emailInput}
-                      variant="bordered"
-                      labelPlacement="outside"
-                      placeholder="you@company.com"
-                      classNames={fieldClasses}
-                      autoFocus
-                      label={t.email}
-                      type="email"
-                      autoComplete="email"
-                      maxLength={254}
-                      value={values.email}
-                      onValueChange={(email) => setValues({ ...values, email })}
-                      isReadOnly={!!busy}
-                      isInvalid={!!errors.email}
-                      errorMessage={errors.email}
-                    />
-                    <p className="rp-auth-email-note">
-                      {w.loginNote}
-                    </p>
-                    <p className="rp-auth-email-note">
-                      {l.zeroBalance}
-                    </p>
-                  </>
-                )}
+              <span
+                className="rp-auth-resend-wrap"
+                ref={(node) => {
+                  const button = node?.querySelector("button");
+                  if (!button) return;
+                  if (cooling) button.setAttribute("aria-disabled", "true");
+                  else if (!busy) button.removeAttribute("aria-disabled");
+                }}
+              >
+                <BusyButton
+                  variant="bordered"
+                  size="sm"
+                  color="default"
+                  className="rp-auth-resend mt-2 min-h-11 px-4 tabular-nums"
+                  busy={busy === "resend" || busy === "verify"}
+                  data-cooling={cooling || undefined}
+                  onPress={() => {
+                    if (!cooling) void sendCode(true);
+                  }}
+                >
+                  {cooling
+                    ? l.resendIn.replace("{time}", resendTime)
+                    : w.resend}
+                </BusyButton>
+              </span>
+            </div>
+          </>
+        ) : (
+          <>
+            <Input
+              ref={emailInput}
+              variant="bordered"
+              labelPlacement="outside"
+              placeholder="you@example.com"
+              classNames={fieldClasses}
+              autoFocus
+              label={t.email}
+              type="email"
+              autoComplete="email"
+              maxLength={254}
+              value={emailValue}
+              onValueChange={setEmailValue}
+              isReadOnly={!!busy}
+              isInvalid={!!errors.email}
+              errorMessage={errors.email}
+            />
+            <p className="rp-auth-email-note">{w.loginNote}</p>
+            <p className="rp-auth-email-note">{l.zeroBalance}</p>
+          </>
+        )}
       </>
     </Dialog>
   );

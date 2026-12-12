@@ -5,6 +5,7 @@ import { Button, Chip, Skeleton, addToast } from "@heroui/react";
 import { Edit3, LifeBuoy, Plus, Power, RefreshCw } from "lucide-react";
 import { t, b, im, lm, ds, up } from "@/i18n";
 
+import { localBudgetLeft } from "@/lib/credential-budget";
 import { ApiError, api, errorMessage } from "@/lib/api";
 import {
   count,
@@ -176,15 +177,6 @@ function credentialRequestsById(
   return index;
 }
 
-/** How much of a key's local cap is left; 0 when it is used up. */
-function localBudgetLeft(credential: Credential) {
-  if (!credential.budget_micros) return Infinity;
-  return Math.max(
-    0,
-    credential.budget_micros - credential.spent_micros - credential.held_micros,
-  );
-}
-
 /**
  * The state of one key. `requests` is what `credentialRequestsById` collected
  * for it, newest first.
@@ -259,14 +251,8 @@ const healthLabels = () => ({
 const plural = (one: string, many: string, n: number) =>
   n === 1 ? one : many.replace("{count}", count(n));
 
-// What the ?filter=budget-used deep link means. The admin Overview links here
-// from a tile that counts every key whose spent amount has reached its local
-// cap, so this page has to show that same set: a key a disabled host or proxy
-// strands, or one a held reservation pushed over the cap, is counted there and
-// must not disappear here.
-const budgetUsedUp = (credential: Credential) =>
-  credential.budget_micros > 0 &&
-  credential.spent_micros >= credential.budget_micros;
+// Include reservations in the budget filter, just as in the health indicator.
+const budgetUsedUp = (credential: Credential) => localBudgetLeft(credential) === 0;
 
 // An identifier in a cell: enough of it to match the raw value a request
 // detail prints, with the whole value in the tooltip.
@@ -1260,7 +1246,7 @@ export function Upstreams() {
   return (
     <>
       <PageHeader
-        title={t.upstreams}
+        title={t.upstreamsTitle}
         description={t.upstreamsDescription}
         action={
           <div className="rp-management-actions rp-upstream-header-actions">
@@ -1372,17 +1358,20 @@ export function Upstreams() {
             <span>{count(visibleRows.length)}</span>
           </h2>
           <div className="rp-upstream-heading-tools">
-            <InfoTip label={up.healthTipTitle} title={up.healthTipTitle}>
-              <p>{up.healthTip}</p>
-            </InfoTip>
-            <InfoTip label={up.budgetTipTitle} title={up.budgetTipTitle}>
-              <p>{up.budgetTip}</p>
-            </InfoTip>
-            <InfoTip label={up.quotaTipTitle} title={up.quotaTipTitle}>
-              <p>{up.quotaTip}</p>
-            </InfoTip>
-            <InfoTip label={up.limitsTipTitle} title={up.limitsTipTitle}>
-              <p>{up.limitsTip}</p>
+            <InfoTip label={t.credentials} title={t.credentials}>
+              <dl className="rp-upstream-help">
+                {[
+                  [up.healthTipTitle, up.healthTip],
+                  [up.budgetTipTitle, up.budgetTip],
+                  [up.quotaTipTitle, up.quotaTip],
+                  [up.limitsTipTitle, up.limitsTip],
+                ].map(([term, description]) => (
+                  <div key={term}>
+                    <dt>{term}</dt>
+                    <dd>{description}</dd>
+                  </div>
+                ))}
+              </dl>
             </InfoTip>
             {deepSeekCredentials.length > 0 && (
               <IconButton

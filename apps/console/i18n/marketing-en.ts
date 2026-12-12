@@ -1,7 +1,7 @@
 export const marketing = {
   eyebrow: "OPEN-SOURCE API INFRASTRUCTURE",
   description:
-    "Route requests across API keys. Manage model access, usage, and billing in one workspace. Use your existing OpenAI and Anthropic SDKs, for DeepSeek models too.",
+    "Use your RelayPine key and base URL to call OpenAI, Claude and DeepSeek.",
   heroNote: "MIT licensed · Self-hostable",
   productNav: "Routing",
   integrationNav: "Quickstart",
@@ -45,7 +45,8 @@ export const marketing = {
     "RelayPine is open source under the MIT license. Review the implementation, deploy an instance, or contribute on GitHub.",
   sourceCta: "View on GitHub",
   startTitle: "Connect your application.",
-  startDescription: "Sign in with an email verification code to create a workspace.",
+  startDescription:
+    "Sign in with an email verification code to create a workspace.",
   footerTagline: "API routing for OpenAI, Claude and DeepSeek.",
   backTop: "Back to top",
 };

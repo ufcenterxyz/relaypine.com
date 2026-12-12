@@ -4,10 +4,12 @@ import type { landingEn } from "./landing-en";
 export const landingZh: Record<keyof typeof landingEn, string> = {
   skipToContent: "跳到主要内容",
   mainNav: "主导航",
-  seeQuickstart: "查看快速接入",
-  // One line per span: each fits the headline column at every width, so no
-  // span wraps and leaves an orphan word on a line of its own.
-  heroTitle: "OpenAI、Claude\n与 DeepSeek\n统一 API 网关。",
+  seeQuickstart: "快速接入",
+  integrationGuide: "接入指南",
+  heroTitle: "用原生 SDK 接入 ",
+  heroAccent: "AI 网关",
+  requestExample: "请求示例",
+  copyCode: "复制代码",
   // The closing call to action, for a visitor who already has a session: the
   // line under the heading must not tell them to sign in again.
   startDescriptionSignedIn: "打开控制台，创建 API 密钥并设置 API 地址。",

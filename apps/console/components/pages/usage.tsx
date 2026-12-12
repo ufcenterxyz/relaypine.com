@@ -1,12 +1,11 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { Button, Select, SelectItem } from "@heroui/react";
-import { FileSearch, Plus, X } from "lucide-react";
+import { FileSearch, Plus, SlidersHorizontal, X } from "lucide-react";
 import { t, c, u } from "@/i18n";
 
-import { count } from "@/lib/format";
+import { count, getFormatLocale } from "@/lib/format";
 import { isErrorRequest, requestStatus } from "@/lib/status";
 import type { RequestLog } from "@/lib/types";
 import { useConsole } from "../console-provider";
@@ -15,18 +14,17 @@ import {
   FilterTabs,
   ListPage,
   ListToolbar,
-  PageHeader,
   SearchInput,
   useUrlState,
 } from "../shared";
-import { RequestTable } from "../request-table";
-import { RequestByIdModal, RequestDetailModal } from "../request-detail";
+import { RequestWorkbench, useRequestSelection } from "../request-workbench";
 import { ResourceForm } from "../resource-form";
 
 // The filters of the page, as they live in the URL. A link from another page
 // (/app/usage?model=<id>) opens the page with that filter, and a filter the
 // user changes is written to the address bar without a navigation.
 const urlFilters = { status: "all", key: "", model: "", workspace: "", q: "" };
+const defaults = { ...urlFilters, request: "", page: "1" };
 type StatusFilter = "all" | "completed" | "errors";
 interface FilterChip {
   key: keyof typeof urlFilters;
@@ -47,9 +45,11 @@ const requestID = (value: string) =>
 export function Usage() {
   const { state } = useConsole();
   const isOperator = state.surface === "admin" && state.user.operator;
-  const [filters, setFilters] = useUrlState(urlFilters);
-  const search = useSearchParams();
-  const requestId = search.get("request") ?? "";
+  const [filters, update] = useUrlState(defaults);
+  const setFilters = (next: Partial<typeof urlFilters>) =>
+    update({ ...next, request: "", page: "1" });
+  const { requestId, openRequest } = useRequestSelection();
+  const [showOptions, setShowOptions] = useState(false);
   const [openById, setOpenById] = useState(false);
   // What was last typed into Open by ID, so that a mistyped ID can be fixed.
   const [typedId, setTypedId] = useState("");
@@ -131,10 +131,8 @@ export function Usage() {
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [state.requests, workspaceNames, workspace]);
   const otherFilters = status !== "all" || !!key || !!model || !!workspace;
-  // Every active filter, once, as a chip that removes it.
+  // Status and text have direct clear controls. Exact filters get chips.
   const chips: FilterChip[] = [];
-  if (status !== "all")
-    chips.push({ key: "status", label: u.chipStatus, value: statusLabels[status] });
   if (key) chips.push({ key: "key", label: u.chipKey, value: keyName(key) });
   if (model) chips.push({ key: "model", label: u.chipModel, value: model });
   // The chip is the only control that removes a workspace filter, so it
@@ -145,7 +143,7 @@ export function Usage() {
       label: u.chipWorkspace,
       value: workspaceName(workspace),
     });
-  if (q) chips.push({ key: "q", label: u.chipSearch, value: q });
+
   // A chip leaves the page when it is used. Focus goes to the chip beside it,
   // or, when none is left, to the filters themselves.
   const focusAfterRemoval = (removed: string[]) => {
@@ -168,51 +166,44 @@ export function Usage() {
   const loaded = count(state.requests.length);
   const hasRequests = state.requests.length > 0;
   const searchLabel = isOperator ? u.searchAdmin : u.search;
-  const opened = state.requests.find((row) => row.id === requestId);
-  // Opening a request is a history entry, so Back closes the dialog; closing
-  // it replaces that entry.
-  const openRequest = (id: string) => {
-    if (!id || id === requestId) return;
-    const params = new URLSearchParams(window.location.search);
-    params.set("request", id);
-    window.history.pushState(null, "", `${window.location.pathname}?${params}`);
-  };
-  const closeRequest = () => {
-    const params = new URLSearchParams(window.location.search);
-    params.delete("request");
-    const query = params.toString();
-    window.history.replaceState(
-      null,
-      "",
-      query ? `${window.location.pathname}?${query}` : window.location.pathname,
-    );
-    // A request that opened needs no correction, so the field of Open by ID
-    // starts empty the next time; one that did not keeps what was typed.
-    if (opened) setTypedId("");
-    if (openedFromDialog.current) {
-      openedFromDialog.current = false;
-      // A request opened from the Open by ID dialog has no trigger of its own
-      // once that dialog is gone, so focus goes back to its button as soon as
-      // the request dialog has left the page.
-      let frames = 0;
-      const focusWhenClosed = () => {
-        if (document.querySelector('[role="dialog"]') && frames++ < 120) {
-          requestAnimationFrame(focusWhenClosed);
-          return;
-        }
-        openByIdButton.current?.focus();
-      };
-      requestAnimationFrame(focusWhenClosed);
-    }
-  };
-  // A dialog that Back or Forward closed had no trigger either.
+  const date = new Intl.DateTimeFormat(getFormatLocale(), {
+    month: "short",
+    day: "numeric",
+    year: rows.some(
+      (row) =>
+        new Date(row.created_at).getFullYear() !== new Date().getFullYear(),
+    )
+      ? "numeric"
+      : undefined,
+  });
+  const range = rows.length
+    ? date.formatRange(
+        new Date(rows[rows.length - 1].created_at),
+        new Date(rows[0].created_at),
+      )
+    : "";
   useEffect(() => {
-    if (!requestId) openedFromDialog.current = false;
+    if (!requestId && openedFromDialog.current) {
+      openedFromDialog.current = false;
+      openByIdButton.current?.focus();
+    }
   }, [requestId]);
   return (
-    <ListPage>
-      <PageHeader title={t.usage} description={t.usageDescription} />
-      <div className={isOperator ? "rp-usage-toolbar is-operator" : "rp-usage-toolbar"}>
+    <ListPage className="rp-usage-page">
+      <div className="rp-usage-heading">
+        <h1>{u.pageTitle}</h1>
+        <span>{range}</span>
+        {(hasRequests || q) && (
+          <SearchInput
+            value={q}
+            onChange={(value) => setFilters({ q: value })}
+            label={searchLabel}
+            placeholder={u.placeholder}
+            className="rp-usage-search"
+          />
+        )}
+      </div>
+      <div className="rp-usage-toolbar" data-options={showOptions}>
         <ListToolbar>
           {hasRequests && (
             <>
@@ -222,6 +213,15 @@ export function Usage() {
                 onChange={(next) => setFilters({ status: next })}
                 options={tabs}
               />
+              <button
+                type="button"
+                className="rp-usage-options"
+                aria-expanded={showOptions}
+                aria-label={u.filters}
+                onClick={() => setShowOptions((value) => !value)}
+              >
+                <SlidersHorizontal size={17} />
+              </button>
               <Select
                 aria-label={u.filterKey}
                 placeholder={u.allKeys}
@@ -266,21 +266,9 @@ export function Usage() {
           >
             {u.openById}
           </Button>
-          {/* A search that came from the URL keeps its box, so that its chip
-              always has the control it removes behind it. */}
-          {(hasRequests || q) && (
-            <SearchInput
-              value={q}
-              onChange={(value) => setFilters({ q: value })}
-              label={searchLabel}
-              placeholder={searchLabel}
-              className="rp-usage-search"
-            />
-          )}
-          {/* What the filters match, announced as it changes. The footer line
-              under the rows says what the total is. */}
+          {/* Announce the scope of the loaded snapshot as filters change. */}
           {hasRequests && (
-            <span className="rp-list-toolbar-summary rp-usage-summary" role="status">
+            <span className="sr-only" role="status">
               {t.showingOf
                 .replace("{shown}", count(rows.length))
                 .replace("{total}", loaded)}
@@ -290,7 +278,11 @@ export function Usage() {
           )}
         </ListToolbar>
         {chips.length > 0 && (
-          <div className="rp-usage-chips" role="group" aria-label={u.activeFilters}>
+          <div
+            className="rp-usage-chips"
+            role="group"
+            aria-label={u.activeFilters}
+          >
             {chips.map((chip) => (
               <button
                 key={chip.key}
@@ -299,8 +291,6 @@ export function Usage() {
                 }}
                 type="button"
                 className="rp-usage-chip"
-                // A long value is cut; its tooltip has all of it.
-                title={`${chip.label}: ${chip.value}`}
                 aria-label={u.removeFilter.replace(
                   "{label}",
                   `${chip.label}: ${chip.value}`,
@@ -325,18 +315,9 @@ export function Usage() {
           </div>
         )}
       </div>
-      <RequestTable
+      <RequestWorkbench
         requests={rows}
-        resetKey={`${status}|${key}|${model}|${workspace}|${q}`}
-        pageSize={20}
-        onOpen={(row) => openRequest(row.id)}
-        footer={
-          <span className="rp-usage-scope">
-            {u.scopeNote
-              .replace("{shown}", count(rows.length))
-              .replace("{total}", loaded)}
-          </span>
-        }
+        resetKey={JSON.stringify([status, key, model, workspace, q])}
         empty={
           // Nothing was loaded, so there is nothing to search: the workspace
           // is empty whatever the URL asks for.
@@ -379,20 +360,6 @@ export function Usage() {
           )
         }
       />
-      {requestId &&
-        (opened ? (
-          <RequestDetailModal
-            key={requestId}
-            request={opened}
-            onClose={closeRequest}
-          />
-        ) : (
-          <RequestByIdModal
-            key={requestId}
-            id={requestId}
-            onClose={closeRequest}
-          />
-        ))}
       {openById && (
         <ResourceForm
           title={u.openByIdTitle}
@@ -417,7 +384,13 @@ export function Usage() {
           onSubmit={async (values) => {
             // What was typed stays in the field, so that an ID that turns out
             // not to exist can be corrected instead of typed again.
-            setTypedId(String(values.id));
+            setTypedId(
+              state.requests.some(
+                (row) => row.id === requestID(String(values.id)),
+              )
+                ? ""
+                : String(values.id),
+            );
             openedFromDialog.current = true;
             openRequest(requestID(String(values.id)));
           }}
