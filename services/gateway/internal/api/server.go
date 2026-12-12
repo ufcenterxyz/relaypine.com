@@ -23,6 +23,7 @@ import (
 )
 
 type Server struct {
+	usageCache     credentialUsageCache
 	EmailAuth      *EmailAuth
 	PricingFetcher func(context.Context, []string) pricing.Catalog
 	// BackupBalanceFetcher replaces vendor balance reads in tests.
@@ -340,6 +341,8 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, user domain.User,
 		write(w, 200, value)
 	case "/api/admin/credentials/discover":
 		s.discoverCredential(w, r, user)
+	case "/api/admin/credentials/usage":
+		s.credentialUsage(w, r)
 	case "/api/admin/credentials/balances":
 		s.credentialBalances(w, r, user)
 	case "/api/admin/backups":

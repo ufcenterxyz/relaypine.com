@@ -74,7 +74,11 @@ Published model lists are filtered by protocol, enabled state, and access-key pe
 
 Enter only a provider-issued API key. Keep cookies, login tokens and account exports out of the gateway. In **Upstreams → Keys and hosts**, set **API funding** to **Pay as you go** or **Subscription / pack**. Existing keys stay **Unclassified** until labeled.
 
-In **Subscriptions and packs**, record a monthly plan or quota pack once. Link each key drawing from it to that plan. Set a renewal or expiry date and update the remaining allowance manually. A blank balance means unknown. Zero means depleted. The dashboard flags plans due in the next seven days, past their date, or with no remaining allowance. Archive a plan to stop reminders while keeping its key links.
+Open **Upstreams → Usage** to see the last 30 days of completed requests, known tokens, failovers and gateway costs per credential. The report reads existing history on demand. Rotating a key preserves the credential’s history. Unknown usage, pending costs and booked upper bounds are shown separately.
+
+A provider organization can draw from both included and purchased credits. Model access, rate limits and gateway costs do not identify which balance paid for a request. Check the organization’s billing records before assigning a funding label. Keep unverified keys unclassified.
+
+In **Plans and packs**, record a monthly plan or quota pack once. Link each key drawing from it to that plan. Set a renewal or expiry date and update the remaining allowance manually. A blank balance means unknown. Zero means depleted. The dashboard flags plans due in the next seven days, past their date, or with no remaining allowance. Archive a plan to stop reminders while keeping its key links.
 
 Verify resets and overage terms with the provider. Plan records do not change routing, rate limits, model prices, local budgets or settlement. A zero local key budget means no spending cap. Hosts with saved keys keep their original scheme, hostname and port. To change origin, add a host and supply the key again.
 

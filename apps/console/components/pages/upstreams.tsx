@@ -44,6 +44,7 @@ import { useConsole } from "../console-provider";
 import { BackupForm } from "../backup-form";
 import { UpstreamBalanceCell } from "../deepseek";
 import { CredentialForm } from "../credential-form";
+import { CredentialUsage } from "../credential-usage";
 import { UpstreamPlans } from "../upstream-plans";
 import {
   BusyButton,
@@ -691,13 +692,13 @@ function showSaved() {
 export function Upstreams() {
   const { state, refresh } = useConsole();
   const router = useRouter();
-  const planTab = useSearchParams().get("tab") === "plans";
+  const tab = useSearchParams().get("tab");
   const plans = state.upstream_plans ?? [];
   async function savePlan(input: UpstreamPlan) {
     try {
       const plan = await api<UpstreamPlan>("/api/admin/upstream-plans", input);
       await refresh();
-      if (planTab) showSaved();
+      if (tab === "plans") showSaved();
       return plan;
     } catch (e) {
       if (e instanceof ApiError && e.code === "invalid_upstream_plan") throw new Error(up.planSaveError);
@@ -705,29 +706,36 @@ export function Upstreams() {
       throw e;
     }
   }
-  if (!planTab) return <UpstreamKeys plans={plans} onSavePlan={savePlan} />;
+  if (tab !== "plans" && tab !== "usage") return <UpstreamKeys plans={plans} onSavePlan={savePlan} />;
   const backupIDs = new Set((state.endpoints ?? []).filter(isBackup).map((item) => item.id));
   return (
     <>
       <PageHeader title={t.upstreamsTitle} description={t.upstreamsDescription} />
-      <UpstreamNav planTab />
-      <UpstreamPlans
-        plans={plans}
-        credentials={(state.credentials ?? []).filter((key) => !backupIDs.has(key.endpoint_id))}
-        onSelect={(id) => router.push(`/app/upstreams?source=plan_credits&plan=${encodeURIComponent(id)}`)}
-        onSave={async (plan) => { await savePlan(plan); }}
-      />
+      <UpstreamNav tab={tab} />
+      {tab === "usage" ? (
+        <CredentialUsage credentials={state.credentials ?? []} endpoints={state.endpoints ?? []} />
+      ) : (
+        <UpstreamPlans
+          plans={plans}
+          credentials={(state.credentials ?? []).filter((key) => !backupIDs.has(key.endpoint_id))}
+          onSelect={(id) => router.push(`/app/upstreams?source=plan_credits&plan=${encodeURIComponent(id)}`)}
+          onSave={async (plan) => { await savePlan(plan); }}
+        />
+      )}
     </>
   );
 }
 
-function UpstreamNav({ planTab = false }: { planTab?: boolean }) {
+function UpstreamNav({ tab = "keys" }: { tab?: "keys" | "usage" | "plans" }) {
   return (
     <nav className="rp-upstream-nav" aria-label={t.upstreams}>
-      <Link href="/app/upstreams" aria-current={planTab ? undefined : "page"}>
+      <Link href="/app/upstreams" aria-current={tab === "keys" ? "page" : undefined}>
         {up.credentialsTab}
       </Link>
-      <Link href="/app/upstreams?tab=plans" aria-current={planTab ? "page" : undefined}>
+      <Link href="/app/upstreams?tab=usage" aria-current={tab === "usage" ? "page" : undefined}>
+        {up.usageTab}
+      </Link>
+      <Link href="/app/upstreams?tab=plans" aria-current={tab === "plans" ? "page" : undefined}>
         {up.subscriptionsTab}
       </Link>
     </nav>
