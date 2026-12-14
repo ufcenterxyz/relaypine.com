@@ -2,6 +2,10 @@ import type { UpstreamsCopy } from "./upstreams-en";
 
 // Copy that belongs to the upstreams area only. Shared copy lives in ../zh.ts.
 export const upstreamsZh: UpstreamsCopy = {
+  bailianHost: "阿里云百炼（北京）",
+  bailianURL: "请填写北京工作空间的完整地址，格式为 https://ws-….cn-beijing.maas.aliyuncs.com/apps/anthropic",
+  bailianMapping: "仅接收 Anthropic 格式的 deepseek-flash，转发为 deepseek-v4.1-flash-1017。同一会话优先沿用上次的上游密钥，闲置两小时后重新选路。",
+  bailianVerify: "验证会向所选工作空间发送一条固定的 count_tokens 请求。请根据百炼配额设置每分钟 Token 上限，长会话可能超过默认的 10 万。",
   billingSource: "API 费用来源",
   allSources: "全部费用来源",
   metered: "按量付费",

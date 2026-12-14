@@ -47,10 +47,12 @@ type Repository interface {
 	SavePayload(context.Context, string, domain.RequestPayload) error
 }
 type Handler struct {
-	repo         Repository
-	limiter      routeLimiter
-	allowPrivate bool
-	capture      bool
+	affinity      *redis.Client
+	largeRequests atomic.Int32
+	repo          Repository
+	limiter       routeLimiter
+	allowPrivate  bool
+	capture       bool
 	// limits keeps the rate limits official upstreams report for each key.
 	limits *limitRecorder
 	// target overrides endpoint addressing; tests point vendor presets at
@@ -84,7 +86,7 @@ func (h *Handler) heartbeatEvery() time.Duration {
 
 // capture records each request's body and the response for request inspection.
 func New(repo Repository, client *redis.Client, allowPrivate, capture bool) *Handler {
-	return &Handler{repo: repo, limiter: &redisLimiter{client}, allowPrivate: allowPrivate, capture: capture, limits: &limitRecorder{client: client, last: map[string]domain.ReportedLimit{}}, reviews: redisReviews{client}}
+	return &Handler{repo: repo, affinity: client, limiter: &redisLimiter{client}, allowPrivate: allowPrivate, capture: capture, limits: &limitRecorder{client: client, last: map[string]domain.ReportedLimit{}}, reviews: redisReviews{client}}
 }
 
 type candidate struct {
@@ -105,6 +107,8 @@ type candidate struct {
 	model, base, authMode string
 }
 type plan struct {
+	affinityKey               string
+	large                     bool
 	key                       domain.AccessKey
 	model                     domain.Model
 	provider, path, requestID string
@@ -331,7 +335,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if isCreate && r.Method == http.MethodPost {
 		p.count = strings.HasSuffix(p.path, "/count_tokens")
+		defer func() {
+			if p.large {
+				h.largeRequests.Add(-1)
+			}
+		}()
 		if err = h.prepare(r, &p, models); err != nil {
+			if errors.Is(err, errLargeBusy) {
+				w.Header().Set("Retry-After", "1")
+				fail(w, 429, "rate_limit_error", err.Error())
+				return
+			}
 			if errors.Is(err, errDeepSeekIsolation) {
 				fail(w, 503, "configuration_unavailable", err.Error())
 				return
@@ -564,6 +578,9 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 			return
 		}
 		last.settlement.LatencyMS = time.Since(started).Milliseconds()
+		if current.endpoint.Provider == domain.VendorBailian {
+			last.settlement.Usage.UpstreamVendor = domain.VendorBailian
+		}
 		last.settlement.Usage.ImagesRemoved, last.settlement.Usage.ToolsRemoved = p.imagesRemoved, p.toolsRemoved
 		settleCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if err := h.repo.Settle(settleCtx, p.requestID, last.settlement); err != nil {
@@ -580,6 +597,10 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 		// Settlement is written first; a body that cannot be stored never
 		// affects accounting.
 		if h.capture {
+			if current.endpoint.Provider == domain.VendorBailian && last.upstream != nil {
+				// Workspace error bodies can include credentials or account IDs.
+				last.upstream = &domain.CapturedResponse{Status: last.upstream.Status, Bytes: last.upstream.Bytes, Truncated: true}
+			}
 			h.savePayload(r, p, capture, last.upstream, last.traceID)
 		}
 	}()
@@ -678,6 +699,7 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 			keeper.set(held)
 		}
 		attempts++
+		h.rememberFlash(r.Context(), p.affinityKey, *c)
 		last = h.forward(w, r, p, *c)
 		if !last.retry {
 			return
@@ -731,8 +753,7 @@ func (h *Handler) models(w http.ResponseWriter, p plan, models []domain.Model) {
 				continue
 			}
 			if e.IsBackup() {
-				// Image models are served only through official credentials,
-				// and DeepSeek models only through DeepSeek's own API.
+				// Image and DeepSeek models have no backup catalog entries.
 				if !m.IsImage() && !m.IsDeepSeek() {
 					_, usable = BackupModel(e.Vendor, p.provider, m.UpstreamModel)
 				}
@@ -771,7 +792,10 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 		return errors.New("unable to read request")
 	}
 	if len(body) > maxRequestBytes {
-		return errors.New("request body exceeds 2 MiB")
+		body, err = h.readFlashImages(r, p, models, body)
+		if err != nil {
+			return err
+		}
 	}
 	p.original = body
 	m := object(body)
@@ -789,6 +813,9 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 		return errors.New("model is unavailable or not allowed for this key")
 	}
 	deepseek := p.model.IsDeepSeek()
+	if p.large && (!p.model.IsDeepSeekFlash() || !p.model.AcceptsImages()) {
+		return errors.New("request body exceeds 2 MiB")
+	}
 	if p.provider == "anthropic" {
 		// DeepSeek ignores beta flags and never receives the header, so a
 		// DeepSeek model needs only a well-formed one.
@@ -808,13 +835,19 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 	if !validAccounting(p.model) || p.model.MaxOutputTokens <= 0 {
 		return errors.New("model has no complete price and output limit configuration")
 	}
-	images, err := contentPolicy{deepseek: deepseek}.validatePayload(m, p.path, p.model.UpstreamModel)
+	images, err := contentPolicy{deepseek: deepseek, large: p.large}.validatePayload(m, p.path, p.model.UpstreamModel)
 	if err != nil {
 		return err
+	}
+	if int64(len(body))-images.Base64Bytes > maxRequestBytes {
+		return errors.New("request body excluding validated image data exceeds 2 MiB")
 	}
 	if deepseek {
 		if err = p.checkDeepSeek(m); err != nil {
 			return err
+		}
+		if h.affinity != nil && p.provider == "anthropic" && p.model.IsDeepSeekFlash() {
+			p.affinityKey = flashSession(h.identityKey, p.key, r.Header, p.clientUser)
 		}
 	}
 	// Only OpenAI's Chat Completions and Responses keep "flex" after validation.
@@ -946,6 +979,9 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 // DeepSeek's host receives DeepSeek's rewrite of another vendor's request; a
 // DeepSeek model's body is already DeepSeek's.
 func (p plan) upstreamBody(c candidate, identityKey []byte) ([]byte, error) {
+	if c.endpoint.Provider == domain.VendorBailian {
+		return p.bailianBody(c)
+	}
 	if p.image != nil || p.deepseekBody || !c.backup && !c.deepseek {
 		return p.body, nil
 	}
@@ -1005,8 +1041,7 @@ func (h *Handler) candidates(ctx context.Context, p plan, config domain.RouteCon
 		if endpoint.IsBackup() {
 			// A backup has no stored model allowlist: it carries the official
 			// model under the vendor's catalog name, and only for stateless calls.
-			// Official reference prices still apply to the customer. DeepSeek
-			// models are served only by DeepSeek.
+			// Official reference prices still apply to the customer.
 			id, ok := BackupModel(endpoint.Vendor, p.provider, p.model.UpstreamModel)
 			if !ok || p.model.IsDeepSeek() || p.binding != nil || p.resource || !backupPath(p.provider, p.path) {
 				continue
@@ -1014,6 +1049,11 @@ func (h *Handler) candidates(ctx context.Context, p plan, config domain.RouteCon
 			model = id
 		} else if !domain.Routable(p.model, endpoint, p.provider) {
 			continue
+		} else if endpoint.Provider == domain.VendorBailian {
+			if c.WorkspaceID != "" || (p.path != "/v1/messages" && p.path != countPath) {
+				continue
+			}
+			model = domain.BailianFlashID
 		}
 		if p.flex {
 			if !flexRoute(endpoint) {
@@ -1077,6 +1117,7 @@ func (h *Handler) candidates(ctx context.Context, p plan, config domain.RouteCon
 	// Balanced strategy accounts for normalized load and the remaining budget
 	// fraction; priority is a stable tie-breaker, never an override of capacity.
 	// Backups always follow every primary route, in the operator's order.
+	sticky := h.preferredFlash(ctx, p.affinityKey)
 	sort.SliceStable(result, func(i, j int) bool {
 		a, b := result[i], result[j]
 		if a.backup != b.backup {
@@ -1087,6 +1128,12 @@ func (h *Handler) candidates(ctx context.Context, p plan, config domain.RouteCon
 				return a.credential.Priority > b.credential.Priority
 			}
 			return a.credential.ID < b.credential.ID
+		}
+		if sticky != "" {
+			pa, pb := sticky == flashRoute(a), sticky == flashRoute(b)
+			if pa != pb {
+				return pa
+			}
 		}
 		switch config.Strategy {
 		case "highest_balance":
@@ -1116,6 +1163,9 @@ func (h *Handler) candidates(ctx context.Context, p plan, config domain.RouteCon
 		}
 		if a.credential.Priority != b.credential.Priority {
 			return a.credential.Priority > b.credential.Priority
+		}
+		if p.affinityKey != "" {
+			return redisKey(p.affinityKey+flashRoute(a)) < redisKey(p.affinityKey+flashRoute(b))
 		}
 		return a.credential.ID < b.credential.ID
 	})
@@ -1195,12 +1245,12 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 	// An allowlist prevents cookie, connection-token and internal-header leakage.
 	if p.provider == "anthropic" {
 		version := r.Header.Get("Anthropic-Version")
-		if version == "" {
+		if version == "" || c.endpoint.Provider == domain.VendorBailian {
 			version = "2023-06-01"
 		}
 		upstream.Header.Set("Anthropic-Version", version)
 		// Workspaces and beta flags are Anthropic's, never DeepSeek's.
-		if !c.deepseek {
+		if !c.deepseek && c.endpoint.Provider != domain.VendorBailian {
 			// Workspace scope belongs to the selected upstream credential. A client
 			// must not be able to move that credential's spend to another workspace.
 			if c.credential.WorkspaceID != "" {
@@ -1323,7 +1373,11 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 		if result.retryAfter != "" {
 			w.Header().Set("Retry-After", result.retryAfter)
 		}
-		fail(w, clientStatus, "upstream_error", upstreamError(raw))
+		if c.endpoint.Provider == domain.VendorBailian {
+			fail(w, clientStatus, "upstream_error", "The upstream rejected the request. Check the model limits and request format.")
+		} else {
+			fail(w, clientStatus, "upstream_error", upstreamError(raw))
+		}
 		return
 	}
 	if p.stream {
@@ -1487,6 +1541,22 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 			}
 		}
 	}
+	if c.endpoint.Provider == domain.VendorBailian {
+		if p.count {
+			if !validTokenCount(obj) {
+				err = errors.New("invalid token count")
+			} else {
+				body, err = json.Marshal(map[string]json.RawMessage{"input_tokens": obj["input_tokens"]})
+			}
+		} else {
+			body, err = flashReply(obj)
+		}
+		if err != nil {
+			settlement.Status, settlement.ErrorCode = "failed", "invalid_response"
+			fail(w, 502, "upstream_error", "Unexpected upstream response")
+			return
+		}
+	}
 	if p.count || p.resource {
 		settlement.Usage.Known = true
 		if p.count && p.model.IsDeepSeek() {
@@ -1495,7 +1565,7 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 			}
 		}
 	} else {
-		settlement.Usage, _ = parseRouteUsage(obj["usage"], p.provider, c.deepseek)
+		settlement.Usage, _ = parseRouteUsage(obj["usage"], p.provider, c.deepseek || c.endpoint.Provider == domain.VendorBailian)
 		toolUsage()
 	}
 	settlement.Status = "completed"

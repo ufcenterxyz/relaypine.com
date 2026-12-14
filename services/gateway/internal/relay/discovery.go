@@ -104,8 +104,11 @@ func discoverCredential(ctx context.Context, endpoint domain.Endpoint, credentia
 		LimitsSource: "default", Warnings: []string{}, CheckedAt: time.Now().UTC().Format(time.RFC3339),
 	}
 	credential.Secret, credential.WorkspaceID = strings.TrimSpace(credential.Secret), strings.TrimSpace(credential.WorkspaceID)
-	if (endpoint.Provider != "openai" && endpoint.Provider != "anthropic" && endpoint.Provider != domain.VendorDeepSeek) || credential.Secret == "" || len(credential.Secret) > 4096 || strings.ContainsAny(credential.Secret, "\r\n\x00") || !domain.ValidAnthropicWorkspaceID(credential.WorkspaceID) || endpoint.Provider != "anthropic" && credential.WorkspaceID != "" {
+	if (endpoint.Provider != "openai" && endpoint.Provider != "anthropic" && endpoint.Provider != domain.VendorDeepSeek && !endpoint.IsBailianFlash()) || credential.Secret == "" || len(credential.Secret) > 4096 || strings.ContainsAny(credential.Secret, "\r\n\x00") || !domain.ValidAnthropicWorkspaceID(credential.WorkspaceID) || endpoint.Provider != "anthropic" && credential.WorkspaceID != "" {
 		return result, discoveryError(400, "invalid_discovery", "Choose a valid endpoint, API key, and optional Anthropic workspace.")
+	}
+	if endpoint.IsBailianFlash() {
+		return discoverBailian(ctx, endpoint, credential, client, result)
 	}
 	if endpoint.Provider == domain.VendorDeepSeek {
 		return discoverDeepSeek(ctx, credential.Secret, allowPrivate, client, result)

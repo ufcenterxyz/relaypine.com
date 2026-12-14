@@ -11,7 +11,7 @@ import (
 // can leave extra bytes in this bound; that over-reserves rather than discounts
 // unvalidated input. The original image payload is still forwarded unchanged.
 func estimatedInputTokens(bodyBytes int, images imageInputSummary) (int64, error) {
-	if bodyBytes < 0 || bodyBytes > maxRequestBytes || images.Base64Bytes < 0 || images.Base64Bytes > int64(bodyBytes) {
+	if bodyBytes < 0 || bodyBytes > images.policy.bodyLimit() || images.Base64Bytes < 0 || images.Base64Bytes > int64(bodyBytes) {
 		return 0, errors.New("invalid image input bound")
 	}
 	if images.OpenAIImages < 0 || images.OpenAITokens < 0 || images.OpenAITokens > int64(images.OpenAIImages)*48170 {
@@ -38,7 +38,7 @@ func estimatedInputTokens(bodyBytes int, images imageInputSummary) (int64, error
 // image adds domain.DeepSeekImageTokens instead of Claude's pixel formula.
 // OpenAI-format images already carry that bound in OpenAITokens.
 func deepseekInputTokens(bodyBytes int, images imageInputSummary) (int64, error) {
-	text, err := estimatedInputTokens(bodyBytes, imageInputSummary{Base64Bytes: images.Base64Bytes, OpenAIImages: images.OpenAIImages, OpenAITokens: images.OpenAITokens})
+	text, err := estimatedInputTokens(bodyBytes, imageInputSummary{policy: images.policy, Base64Bytes: images.Base64Bytes, OpenAIImages: images.OpenAIImages, OpenAITokens: images.OpenAITokens})
 	if err != nil {
 		return 0, err
 	}

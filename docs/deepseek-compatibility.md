@@ -2,7 +2,7 @@
 
 RelayPine 把 DeepSeek 官方 API 当作官方上游：一把 DeepSeek Key 同时提供 OpenAI 格式（Chat Completions、Responses）和 Anthropic 格式（Messages、count_tokens），一个 DeepSeek 模型在 `/openai/v1` 和 `/anthropic/v1` 上使用同一个模型 ID，一次访问 Key 授权覆盖两种格式。价格按 DeepSeek 的高峰与空闲时段计费。接口的完整规则见 [HTTP 契约](../contracts/http.md) 的 “DeepSeek official API” 一节；本文说明配置方法、行为差异和运维步骤。
 
-DeepSeek 模型由 DeepSeek 处理请求，DeepSeek 在中华人民共和国境内按其条款与隐私政策处理数据（见 [合规](#合规)）。RelayPine 与 DeepSeek 没有合作关系，名称只用于标识支持的 API。
+除下述百炼通道外，DeepSeek 模型由 DeepSeek 处理请求，DeepSeek 在中华人民共和国境内按其条款与隐私政策处理数据（见 [合规](#合规)）。RelayPine 与 DeepSeek 没有合作关系，名称只用于标识支持的 API。
 
 ## 管理员配置
 
@@ -12,6 +12,15 @@ DeepSeek 模型由 DeepSeek 处理请求，DeepSeek 在中华人民共和国境�
 4. Upstreams 的凭据表显示每个 DeepSeek 账户的余额（各币种的原始金额，每分钟最多读取一次，点刷新会重新读取）。余额只用于显示，不参与预算、选路或停用。
 
 **旧的兼容上游。** 提供商为 `openai` 或 `anthropic`、地址指向 `api.deepseek.com` 的上游（任意大小写、端口和路径）不能保存为启用状态（400 `deepseek_host_requires_preset`），控制台在这类上游旁标出 “Migrate to DeepSeek official”。迁移方法：在 DeepSeek official 下添加同一账户的 Key，把模型重新导入为 DeepSeek 模型，再停用旧上游。旧上游在停用前仍按 DeepSeek 路线的规则转发，只能承接 `deepseek-*` 上游模型，因为 DeepSeek 会用自家模型回答 `claude-*` 等名称。
+
+## Flash 双上游
+
+1. 在管理端启用 DeepSeek 的 `deepseek-flash`，公开 ID 和上游 ID 保持一致。如需视觉输入，启用 `text,image`。官方 Key 可单独使用。
+2. 在上游管理添加 API 地址，选择“阿里云百炼（北京）”，填入工作空间完整的 `https://ws-….cn-beijing.maas.aliyuncs.com/apps/anthropic` 地址。保存后单独添加该工作空间的 Key，点击验证会用固定的 ping 调用 `count_tokens`。认证固定为 Bearer，实际模型为 `deepseek-v4.1-flash-1017`。根据实际配额调整每分钟 Token 数和配额组，百炼默认 10 万 TPM 可能不足以处理长会话。停用这条通道时关闭对应地址或密钥。
+3. Claude Code 使用 `https://relaypine.com/anthropic` 和 `deepseek-flash`。只有 Messages 和 count_tokens 会选用百炼，两个 OpenAI 接口始终只用官方。两条通道的客户计费都采用同一模型价格，网关记录的百炼成本也是按该模型费率估算，实际费用以供应商账单为准。
+4. 新会话根据负载策略选择上游，同分时按会话散列分配。网关先取 `X-Claude-Code-Session-Id`，再取 `metadata.user_id` 中的 JSON 字段 `session_id` 或旧格式的 `_session_` 后缀。缺少会话标识时按访问密钥和模型复用。Redis 在租户、项目和访问密钥范围内保存摘要，两小时无请求后过期。额度、并发、限流或明确拒绝导致切换时，后续请求优先使用新通道。已输出或处理结果不明的请求不会重发。两家缓存独立，切换后的首次请求可能是冷缓存。
+5. 用相同会话连续发送相同长前缀，查看请求详情中的服务方、上游密钥和缓存读取量。Anthropic 缓存命中占比用 `cache_read_input_tokens / (input_tokens + cache_creation_input_tokens + cache_read_input_tokens)`，分母为零时跳过。OpenAI 的 `prompt_tokens` 已含缓存。按会话、供应商分别核对，排除 count_tokens。
+6. 在隔离测试 Redis 上设置 `REDIS_TEST_ADDR`，进入 `services/gateway` 后运行 `go test -race -count=1 ./internal/relay -run 'TestFlash|TestBailian'`，覆盖双会话选路、流式缓存统计、拒绝和容量降级、模型与主机隔离、多图边界。测试全部使用合成凭据。
 
 ## 客户端接入
 
@@ -141,7 +150,7 @@ DeepSeek 按终端用户 ID 隔离提示缓存。网关在每个 DeepSeek 请求
 
 ## 在编程 Agent 中使用
 
-单个请求上限 2 MiB，约 30 万–60 万 Token，图片按 base64 大小计算。请把自动压缩阈值设在 30 万 Token 以下，不要使用 `[1m]` 模型后缀。以下示例中的模型 ID 是常见的导入结果，请替换为后台实际发布的 ID；`https://relaypine.com` 换成你的部署地址。
+普通请求上限为 2 MiB。开启图片输入的 Flash 经 Anthropic 接口可发送最多 20 张图，总请求上限 8 MiB，单图 base64 与非图片部分分别上限 2 MiB。超过限制时请在客户端压缩历史截图。请把自动压缩阈值设在 30 万 Token 以下，不要使用 `[1m]` 模型后缀。以下示例中的模型 ID 是常见的导入结果，请替换为后台实际发布的 ID；`https://relaypine.com` 换成你的部署地址。
 
 **Claude Code：**
 
@@ -238,7 +247,7 @@ DeepSeek 内容审核拒绝输入时返回 400，消息包含 `Content Exists Ri
 
 ## 合规
 
-- DeepSeek 模型的请求由 DeepSeek 在中华人民共和国境内按其条款与隐私政策处理，适用中国法律。控制台的模型页、请求详情和接入说明都向客户说明这一点。
+- 官方通道的请求由 DeepSeek 在中华人民共和国境内按其条款与隐私政策处理，适用中国法律。控制台的模型页、请求详情和接入说明都向客户说明这一点。
 - DeepSeek 开放平台服务条款把开发者视为面向终端用户的服务提供者：需要向终端用户提供隐私说明（第 3.3 条），并告知输出由 AI 生成（第 8.1 条）。运营者应在自己的客户条款中把这些义务转达给客户，以 DeepSeek 条款原文为准。
 - 页面中的 DeepSeek 名称只用于标识支持的 API 和上游服务，不代表合作关系（第 5.3 条）。
 - 网关不启用 DeepSeek 的 `safety_check`：启用后 DeepSeek 按推理步骤限制输出，单个请求的成本无法设定上限。客户端只能省略它或发送 `{"level":"low"}`。面向公众提供服务时，内容安全和 AI 标识由运营者自行处理。

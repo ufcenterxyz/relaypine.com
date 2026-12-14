@@ -265,7 +265,7 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request, response *http.
 	}
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 64<<10), frameLimit)
-	tracker := streamTracker{}
+	tracker := streamTracker{deepseek: c.endpoint.Provider == domain.VendorBailian}
 	frame := []byte{}
 	committed := false
 	clientFailed := false
@@ -301,6 +301,12 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request, response *http.
 			resource, err := tracker.inspect(data, p)
 			if err != nil {
 				return err
+			}
+			if c.endpoint.Provider == domain.VendorBailian {
+				frame, err = bailianFrame(frame, data, tracker.failed)
+				if err != nil {
+					return err
+				}
 			}
 			if tracker.flexRefused && !committed {
 				// Nothing reached the client yet: the refusal is answered like

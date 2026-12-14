@@ -23,6 +23,7 @@ import {
 import { requestStatus, resourceStatus, type StatusTone } from "@/lib/status";
 import { backupRoutes, isBackup, type BackupRoute } from "@/lib/backups";
 import {
+  beijingWorkspace,
   deepSeekAddresses,
   deepSeekHost,
   hostNameAfterPreset,
@@ -77,12 +78,14 @@ const hostProviders = () => [
   { key: "openai", label: t.openai },
   { key: "anthropic", label: t.anthropic },
   { key: "deepseek", label: ds.hostPreset },
+  { key: "bailian", label: up.bailianHost },
 ];
 // The official address and authentication each provider choice starts with.
 const hostPresets: Record<string, { base_url: string; auth_mode: string }> = {
   openai: { base_url: "https://api.openai.com", auth_mode: "bearer" },
   anthropic: { base_url: "https://api.anthropic.com", auth_mode: "x-api-key" },
   deepseek: { base_url: deepSeekAddresses.openai, auth_mode: "bearer" },
+  bailian: { base_url: "", auth_mode: "bearer" },
 };
 // Errors whose text the console words itself.
 export function hostError(error: unknown) {
@@ -1042,6 +1045,7 @@ function UpstreamKeys({ plans, hostsOnly }: { plans: UpstreamPlan[]; hostsOnly: 
 
     // DeepSeek's addresses are fixed, and a saved host keeps its provider.
     const deepSeek = (values: FormValues) => values.provider === "deepseek";
+    const bailian = (values: FormValues) => values.provider === "bailian";
     const legacy = (values: FormValues) =>
       (values.provider === "openai" || values.provider === "anthropic") && deepSeekHost(String(values.base_url));
     setForm({
@@ -1068,8 +1072,9 @@ function UpstreamKeys({ plans, hostsOnly }: { plans: UpstreamPlan[]; hostsOnly: 
           readOnly: deepSeek,
           description: (values) => deepSeek(values)
             ? ds.hostLocked
-            : [bound && up.originLocked, legacy(values) && ds.legacyHostHelp].filter(Boolean).join(" "),
-          validate: (value) => {
+            : [bailian(values) && up.bailianURL, bound && up.originLocked, legacy(values) && ds.legacyHostHelp].filter(Boolean).join(" "),
+          validate: (value, values) => {
+            if (bailian(values) && !beijingWorkspace(value)) return up.bailianURL;
             try {
               const url = new URL(value);
               if (!["https:", "http:"].includes(url.protocol)) return t.urlRequired;
@@ -1084,7 +1089,7 @@ function UpstreamKeys({ plans, hostsOnly }: { plans: UpstreamPlan[]; hostsOnly: 
           key: "auth_mode",
           label: t.authMode,
           type: "select",
-          readOnly: deepSeek,
+          readOnly: (values) => deepSeek(values) || bailian(values),
           options: [
             { key: "bearer", label: t.bearer },
             { key: "x-api-key", label: t.apiKeyHeader },
@@ -1093,7 +1098,8 @@ function UpstreamKeys({ plans, hostsOnly }: { plans: UpstreamPlan[]; hostsOnly: 
         {
           key: "models",
           label: t.allowedModels,
-          description: (values) => (deepSeek(values) ? ds.hostAllowlistHelp : t.endpointModelsHelp),
+          readOnly: bailian,
+          description: (values) => bailian(values) ? up.bailianMapping : deepSeek(values) ? ds.hostAllowlistHelp : t.endpointModelsHelp,
         },
         enabledField(),
       ],
@@ -1113,6 +1119,7 @@ function UpstreamKeys({ plans, hostsOnly }: { plans: UpstreamPlan[]; hostsOnly: 
           ? {
               ...values,
               ...hostPresets[value],
+              models: value === "bailian" ? "deepseek-flash" : values.models === "deepseek-flash" ? "" : values.models,
               name: hostNameAfterPreset(String(values.name ?? ""), value),
             }
           : values,
@@ -1123,7 +1130,7 @@ function UpstreamKeys({ plans, hostsOnly }: { plans: UpstreamPlan[]; hostsOnly: 
             ...Object.fromEntries(Object.entries(values).filter(([key]) => key !== "official")),
             ...(deepSeek(values) ? hostPresets.deepseek : {}),
             id: endpoint?.id,
-            models: modelList(values.models),
+            models: bailian(values) ? ["deepseek-flash"] : modelList(values.models),
           });
         } catch (e) {
           throw hostError(e);

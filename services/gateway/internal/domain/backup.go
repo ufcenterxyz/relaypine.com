@@ -45,6 +45,9 @@ func (e Endpoint) IsBackup() bool { return e.Role == RoleBackup }
 // endpoint, like a backup, speaks both: one DeepSeek key serves the OpenAI and
 // the Anthropic formats.
 func (e Endpoint) Serves(protocol string) bool {
+	if e.Provider == VendorBailian {
+		return protocol == VendorAnthropic && e.IsBailianFlash()
+	}
 	if e.IsBackup() {
 		_, ok := FindBackupVendor(e.Vendor)
 		return ok && (protocol == "openai" || protocol == "anthropic")
@@ -59,6 +62,12 @@ func (e Endpoint) Serves(protocol string) bool {
 // backup always uses its vendor preset, never a stored address, and so does a
 // DeepSeek endpoint: Bearer authentication on both of DeepSeek's addresses.
 func (e Endpoint) Target(protocol string) (string, string) {
+	if e.Provider == VendorBailian {
+		if !e.Serves(protocol) {
+			return "", ""
+		}
+		return e.BaseURL, "bearer"
+	}
 	if e.IsBackup() {
 		vendor, ok := FindBackupVendor(e.Vendor)
 		if !ok {

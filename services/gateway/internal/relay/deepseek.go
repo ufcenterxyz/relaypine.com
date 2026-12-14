@@ -565,9 +565,8 @@ func deepseekClientUser(path string, m map[string]json.RawMessage, strict bool) 
 	return value, nil
 }
 
-// buildDeepSeekBody writes a DeepSeek model's upstream body once. Every route
-// of a DeepSeek model is a DeepSeek route, so the routes' rewrite applies to
-// all of them, and no other copy of the request is kept.
+// buildDeepSeekBody normalizes a DeepSeek request once. Bailian substitutes
+// the Flash model ID after this common rewrite.
 func (p *plan) buildDeepSeekBody(m map[string]json.RawMessage, key []byte) error {
 	if !p.model.AcceptsImages() {
 		p.imagesRemoved = replaceDeepSeekImages(m, p.path)

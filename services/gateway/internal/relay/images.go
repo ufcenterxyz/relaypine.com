@@ -45,7 +45,7 @@ func (c contentPolicy) inspectAnthropic(raw json.RawMessage) (imageInputSummary,
 	if len(raw) == 0 {
 		return summary, nil
 	}
-	if len(raw) > maxRequestBytes {
+	if len(raw) > c.bodyLimit() {
 		return summary, errors.New("request body exceeds 2 MiB")
 	}
 	var messages []json.RawMessage
@@ -180,7 +180,7 @@ func (s *imageInputSummary) addImage(block map[string]json.RawMessage) error {
 			return errors.New("invalid image base64 data")
 		}
 	}
-	if s.Base64Bytes+int64(len(data)) > maxRequestBytes {
+	if s.Base64Bytes+int64(len(data)) > int64(s.policy.bodyLimit()) {
 		return errors.New("request body exceeds 2 MiB")
 	}
 	decoded, err := base64.StdEncoding.Strict().DecodeString(data)

@@ -300,8 +300,12 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, user domain.User,
 	switch path {
 	case "/api/admin/endpoints":
 		var v domain.Endpoint
-		if read(r, &v) != nil || !nameOK(v.Name) || !validProvider(v.Provider) || len(v.Models) > 200 {
+		if read(r, &v) != nil || !nameOK(v.Name) || (!validProvider(v.Provider) && v.Provider != domain.VendorBailian) || len(v.Models) > 200 {
 			fail(w, 400, "invalid_endpoint", "Enter a name, provider and supported models.")
+			return
+		}
+		if v.Provider == domain.VendorBailian && !v.IsBailianFlash() {
+			fail(w, 400, "invalid_bailian_endpoint", "Use a Beijing workspace HTTPS URL ending in /apps/anthropic, Bearer authentication and only deepseek-flash.")
 			return
 		}
 		// The official vendor is computed, never accepted. A DeepSeek

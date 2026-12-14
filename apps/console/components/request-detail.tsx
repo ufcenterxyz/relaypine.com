@@ -428,7 +428,7 @@ function OverviewPanel({
               [t.status, <RequestStatus key="status" request={request} />],
               [d.stream, payload ? (streamed ? t.yes : t.no) : undefined],
               [ds.apiFormat, apiFormat(request, payload)],
-              [ds.servedByLabel, deepSeek ? ds.vendor : undefined],
+              [ds.servedByLabel, request.vendor ? vendorLabel(request.vendor) : undefined],
               [t.errorCode, request.error_code],
               ...(isOperator
                 ? ([
@@ -458,7 +458,7 @@ function OverviewPanel({
                 : []),
             ]}
           />
-          {deepSeek && <p className="rp-request-note">{ds.servedBy}</p>}
+          {request.vendor && <p className="rp-request-note">{deepSeek ? ds.officialNotice : ds.bailianNotice}</p>}
         </section>
         <section>
           <h3 className="rp-request-label">{d.usageFacts}</h3>

@@ -33,7 +33,7 @@ import { planStatus } from "@/lib/plan-status";
 import { isErrorRequest, requestStatus } from "@/lib/status";
 import type { Credential, Endpoint, RequestLog, Snapshot } from "@/lib/types";
 import { upstreamRoutes } from "@/lib/upstream-routes";
-import { officialVendor, servedByDeepSeek, vendorLabel } from "@/lib/vendors";
+import { officialVendor, vendorLabel } from "@/lib/vendors";
 import { useConsole } from "../console-provider";
 import {
   Empty,
@@ -367,7 +367,7 @@ function UpstreamTraffic({ state }: { state: Snapshot }) {
   >();
   for (const request of state.requests) {
     const host = hosts.get(keys.get(request.credential_id ?? "") ?? "");
-    const provider = servedByDeepSeek(request) ? "deepseek" : officialVendor(host);
+    const provider = request.vendor ?? officialVendor(host);
     const backup = isBackup(host)
       ? backupVendors.find((item) => item.id === host?.vendor)
       : undefined;

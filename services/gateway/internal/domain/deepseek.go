@@ -242,7 +242,8 @@ func AllowedModel(list []string, id string) bool {
 // client protocol. It does not check Enabled; callers do. A backup is never
 // routable here: its vendor's catalog mapping decides, and DeepSeek models
 // have none. The rules, in order:
-//  1. A DeepSeek model routes only to a DeepSeek endpoint, with a deepseek-*
+//  1. Apart from the explicit Bailian Flash mapping on Messages, a
+//     DeepSeek model routes only to a DeepSeek endpoint, with a deepseek-*
 //     upstream ID and no other vendor's reference price.
 //  2. A DeepSeek endpoint carries nothing else.
 //  3. A legacy endpoint at DeepSeek's host carries only deepseek-* upstream
@@ -256,6 +257,9 @@ func AllowedModel(list []string, id string) bool {
 func Routable(m Model, e Endpoint, protocol string) bool {
 	if e.IsBackup() || !m.Serves(protocol) || !e.Serves(protocol) {
 		return false
+	}
+	if e.Provider == VendorBailian {
+		return m.IsDeepSeekFlash() && e.IsBailianFlash() && protocol == VendorAnthropic
 	}
 	ev := e.OfficialVendor()
 	switch {

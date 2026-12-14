@@ -193,6 +193,10 @@ func (s *Store) SaveEndpoint(ctx context.Context, e domain.Endpoint) (domain.End
 	e.Official = ""
 	switch e.Provider {
 	case "openai", "anthropic":
+	case domain.VendorBailian:
+		if !e.IsBailianFlash() {
+			return e, errors.New("invalid Bailian Flash endpoint")
+		}
 	case domain.VendorDeepSeek:
 		e.BaseURL, e.AuthMode = domain.DeepSeekOpenAIBase, "bearer"
 	default:

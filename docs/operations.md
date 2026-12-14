@@ -6,7 +6,7 @@
 
 Compose 数据卷属于 `relaypine`。停止依赖可用 `docker compose stop`；不要用 `down -v` 删除业务数据。
 
-请求详情需要的请求与响应正文默认长期保存。每个请求最多保存 2 MiB 请求和 4 MiB 响应，gzip 压缩后用 `MASTER_KEY` 加密并绑定请求 ID；更换 `MASTER_KEY` 后旧正文无法读取。`REQUEST_BODY_RETENTION_DAYS` 留空（默认）时一直保留，设为 1–3650 则到期后分批删除；旧版本把 `0` 当作停止记录并删除全部正文，现在设为 `0` 会拒绝启动。`REQUEST_BODY_CAPTURE=false` 停止记录新正文，已存正文不受影响。所有副本必须使用相同的正文配置。
+请求详情需要的请求与响应正文默认长期保存。每个请求最多保存 2 MiB 请求（符合条件的 [Flash 多图请求](deepseek-compatibility.md#flash-双上游) 为 8 MiB）和 4 MiB 响应，gzip 压缩后用 `MASTER_KEY` 加密并绑定请求 ID；更换 `MASTER_KEY` 后旧正文无法读取。`REQUEST_BODY_RETENTION_DAYS` 留空（默认）时一直保留，设为 1–3650 则到期后分批删除；旧版本把 `0` 当作停止记录并删除全部正文，现在设为 `0` 会拒绝启动。`REQUEST_BODY_CAPTURE=false` 停止记录新正文，已存正文不受影响。所有副本必须使用相同的正文配置。
 
 正文默认存于 MySQL 的 `request_payloads` 表，适合本地和小流量部署，数据库备份也包含这些密文。流量变大后配置 S3 兼容对象存储（腾讯云 COS、Amazon S3、Cloudflare R2、MinIO）：`OBJECT_STORAGE_ENDPOINT`、`OBJECT_STORAGE_REGION`、`OBJECT_STORAGE_BUCKET`、`OBJECT_STORAGE_ACCESS_KEY_ID`、`OBJECT_STORAGE_SECRET_ACCESS_KEY` 需同时设置，缺一项网关拒绝启动；MinIO 等需要路径寻址的服务加 `OBJECT_STORAGE_PATH_STYLE=true`，COS 保持默认的虚拟主机寻址。此后 MySQL 只保留索引行，正文写入 `request-bodies/<年>/<月>/<日>/<请求 ID>`，内容在网关内加密，存储服务看不到明文。正文在响应结束后于后台上传，不增加请求延迟；上传失败、待上传积压超过 32 MiB 或网关正在停止时，正文先写入 MySQL，之后自动迁移到对象存储；启用前已存在 MySQL 的正文也会自动迁移。网关被强制终止时，尚未上传完的正文可能丢失，通常不到一秒的流量。存储桶不在数据库备份范围内，按需开启版本控制或跨地域复制。
 

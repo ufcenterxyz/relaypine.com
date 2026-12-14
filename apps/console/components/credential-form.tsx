@@ -831,7 +831,7 @@ export function CredentialForm({
                   </p>
                 )}
                 <p className="text-xs leading-5 text-default-500">
-                  {deepSeek ? ds.verifyScope : t.credentialVerificationScope}
+                  {deepSeek ? ds.verifyScope : endpoint?.provider === "bailian" ? up.bailianVerify : t.credentialVerificationScope}
                 </p>
               </section>
             )}

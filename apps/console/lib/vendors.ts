@@ -1,5 +1,5 @@
 import type { ApiProtocol, Endpoint, Model, OfficialVendor, RequestLog } from "./types";
-import { t, ds } from "@/i18n";
+import { t, ds, up } from "@/i18n";
 
 // The vendors whose official APIs RelayPine routes to. OpenAI and Anthropic
 // are also the two client protocols; DeepSeek serves both with one key.
@@ -15,7 +15,11 @@ const isProtocol = (value: string): value is ApiProtocol => value === "openai" |
 // A provider value as a vendor; anything unknown reads as OpenAI, as the
 // console did before DeepSeek.
 export const vendorOf = (provider: string): OfficialVendor => (isVendor(provider) ? provider : "openai");
-export const vendorLabel = (provider: string) => vendorLabels()[vendorOf(provider)];
+export const vendorLabel = (provider: string) =>
+  provider === "bailian" ? up.bailianHost : vendorLabels()[vendorOf(provider)];
+
+export const beijingWorkspace = (url: string) =>
+  /^https:\/\/ws-[a-z0-9]{1,60}\.cn-beijing\.maas\.aliyuncs\.com\/apps\/anthropic$/.test(url);
 
 // DeepSeek's official API: one key reaches both formats at fixed addresses,
 // with Bearer authentication on both.
@@ -59,7 +63,9 @@ export function officialVendor(endpoint?: Endpoint): OfficialVendor | undefined 
 // Verifying sends the key to that host, so an OpenAI or Anthropic key pasted
 // without choosing one never reaches DeepSeek.
 export function defaultKeyHost(endpoints: Endpoint[]): Endpoint | undefined {
-  const enabled = endpoints.filter((endpoint) => endpoint.enabled);
+  // A workspace credential must be deliberately assigned to its own host.
+  const choices = endpoints.filter((endpoint) => endpoint.provider !== "bailian");
+  const enabled = choices.filter((endpoint) => endpoint.enabled);
   const officialOpenAIOrAnthropic = (endpoint: Endpoint) => {
     const vendor = officialVendor(endpoint);
     return vendor === "openai" || vendor === "anthropic";
@@ -68,16 +74,12 @@ export function defaultKeyHost(endpoints: Endpoint[]): Endpoint | undefined {
     enabled.find(officialOpenAIOrAnthropic) ||
     enabled.find((endpoint) => !isDeepSeekEndpoint(endpoint)) ||
     enabled[0] ||
-    endpoints[0]
+    choices[0]
   );
 }
 
-// Whether DeepSeek's official API served a request. The gateway says so in
-// request.vendor, from the request's own price snapshot: the model it was
-// priced with was a DeepSeek model, which only DeepSeek hosts serve. Nothing
-// else is evidence: the catalog may have given the model's ID to another
-// model since, and other requests carry no vendor because a backup may have
-// served them.
+// The request record distinguishes DeepSeek official from Bailian even if
+// its credential or model has since changed.
 export const servedByDeepSeek = (request: Pick<RequestLog, "vendor">) => request.vendor === "deepseek";
 
 // Whether any model carries DeepSeek's off-peak price. Customers get none
@@ -85,9 +87,10 @@ export const servedByDeepSeek = (request: Pick<RequestLog, "vendor">) => request
 // request bills at peak, so there are no price periods to explain.
 export const offPeakPriced = (models: Model[]) => models.some((model) => isDeepSeekModel(model) && !!model.off_peak);
 
-// The name a new host's form starts with for each provider choice: only the
-// DeepSeek official preset has one.
-const presetNames = (): Partial<Record<string, string>> => ({ deepseek: ds.hostPreset });
+const presetNames = (): Partial<Record<string, string>> => ({
+  deepseek: ds.hostPreset,
+  bailian: up.bailianHost,
+});
 
 // A new host's name after its provider changes to another preset. No name,
 // or any preset's own default name, becomes the new preset's default name
@@ -111,6 +114,7 @@ export function protocolsOf(model: Pick<Model, "provider" | "protocols">): ApiPr
 
 // The client protocols an endpoint can carry.
 export function endpointProtocols(endpoint: Endpoint): ApiProtocol[] {
+  if (endpoint.provider === "bailian") return ["anthropic"];
   if (endpoint.role === "backup" || endpoint.provider === "deepseek") return ["openai", "anthropic"];
   return isProtocol(endpoint.provider) ? [endpoint.provider] : [];
 }
@@ -128,6 +132,13 @@ export function routable(model: Model, endpoint: Endpoint) {
   if (!served) return false;
   const vendor = officialVendor(endpoint);
   const reference = model.pricing_reference ? model.pricing_reference.provider || model.provider : undefined;
+  if (endpoint.provider === "bailian") {
+    return isDeepSeekModel(model) && model.id === "deepseek-flash" &&
+      model.upstream_model === model.id && endpoint.auth_mode === "bearer" &&
+      beijingWorkspace(endpoint.base_url) && endpoint.models.length === 1 &&
+      endpoint.models[0] === model.id &&
+      (!reference || (reference === "deepseek" && model.pricing_reference?.model === model.id));
+  }
   if (isDeepSeekModel(model)) {
     if (vendor !== "deepseek" || !deepSeekModelID(model.upstream_model)) return false;
     if (reference && reference !== "deepseek") return false;

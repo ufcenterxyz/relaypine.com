@@ -1211,12 +1211,12 @@ function ModelsAdminPage() {
       {importing && (
         <ModelImport
           credentials={(state.credentials || []).filter(
-            (credential) =>
-              !isBackup(
-                state.endpoints?.find((endpoint) => endpoint.id === credential.endpoint_id),
-              ),
+            (credential) => {
+              const endpoint = state.endpoints?.find((item) => item.id === credential.endpoint_id);
+              return endpoint?.provider !== "bailian" && !isBackup(endpoint);
+            },
           )}
-          endpoints={(state.endpoints || []).filter((endpoint) => !isBackup(endpoint))}
+          endpoints={(state.endpoints || []).filter((endpoint) => !isBackup(endpoint) && endpoint.provider !== "bailian")}
           models={state.models}
           onClose={() => setImporting(false)}
           onCredentialSaved={refresh}

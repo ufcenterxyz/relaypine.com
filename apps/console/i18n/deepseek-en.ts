@@ -67,6 +67,9 @@ export const deepseek = {
   toolsRemoved: "Web search tools removed",
   servedByLabel: "Served by",
   servedBy:
+    "DeepSeek models use the official API. Anthropic requests for deepseek-flash can also use Alibaba Cloud Bailian (Beijing). Both providers process requests in China under their respective terms and privacy policies.",
+  bailianNotice: "This request used Alibaba Cloud Bailian in Beijing under Alibaba Cloud’s terms and privacy policy.",
+  officialNotice:
     "Served by DeepSeek's official API. DeepSeek processes requests in the People's Republic of China under its terms and privacy policy.",
   apiFormat: "API format",
   formatChat: "Chat Completions",
@@ -100,7 +103,7 @@ export const deepseek = {
   claudeCodeTitle: "Claude Code with DeepSeek",
   codexTitle: "Codex with DeepSeek",
   agentBodyLimit:
-    "Requests are limited to 2 MiB, about 300,000–600,000 tokens; images count at their base64 size. Keep automatic compaction below 300,000 tokens and do not use the [1m] model suffix.",
+    "Requests are limited to 2 MiB. Anthropic deepseek-flash requests with image input enabled can include up to 20 images in 8 MiB total. Other content still has a 2 MiB limit. Compact before 300,000 tokens and omit the [1m] suffix.",
   claudeCodeImages:
     "Claude Code sends pasted screenshots to the model it runs, so every Claude Code model here is {model}, which accepts images.",
   claudeCodeOptIn: "Optional: run {model} as the main model.",

@@ -202,10 +202,13 @@ func (m Model) EffectiveBillingMode() string {
 
 // Rates are micro-USD per one million tokens. Amounts are micro-USD.
 type Usage struct {
-	InputTokens      int64 `json:"input_tokens"`
-	OutputTokens     int64 `json:"output_tokens"`
-	CachedTokens     int64 `json:"cached_tokens"`
-	CacheWriteTokens int64 `json:"cache_write_tokens"`
+	// Preserve the provider of a Flash attempt independently of later edits
+	// to the credential. The request reader moves it into Request.Vendor.
+	UpstreamVendor   string `json:"upstream_vendor,omitempty"`
+	InputTokens      int64  `json:"input_tokens"`
+	OutputTokens     int64  `json:"output_tokens"`
+	CachedTokens     int64  `json:"cached_tokens"`
+	CacheWriteTokens int64  `json:"cache_write_tokens"`
 	// Image tokens are counted apart from text tokens because image models
 	// price them separately. InputTokens and OutputTokens stay text-only.
 	ImageInputTokens  int64 `json:"image_input_tokens,omitempty"`
@@ -268,9 +271,8 @@ type Request struct {
 	// ServiceTier is ServiceTierFlex when the request asked for OpenAI Flex
 	// processing. Usage.ServiceTier tells the tier it was priced at.
 	ServiceTier string `json:"service_tier,omitempty"`
-	// Vendor is VendorDeepSeek when the request was priced with a DeepSeek
-	// model, which only DeepSeek's official API serves. It comes from the
-	// request's own price snapshot, so it stays right after the model changes.
+	// Vendor distinguishes DeepSeek official from Bailian for DeepSeek
+	// models using the recorded price snapshot and final attempt's usage.
 	// It is empty for every other request: an OpenAI or Anthropic model may be
 	// served by a backup, so its row does not name a vendor.
 	Vendor string `json:"vendor,omitempty"`
