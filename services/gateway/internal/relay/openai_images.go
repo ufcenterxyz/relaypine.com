@@ -85,8 +85,8 @@ func openAIImageTokenBound(upstream, detail string) (int64, bool) {
 // since DeepSeek counts at most 1,024 tokens per image whatever its size or
 // detail. https://api-docs.deepseek.com/guides/vision
 func (s *imageInputSummary) addOpenAIImage(upstream, source, detail string) error {
-	if len(s.Images)+s.OpenAIImages >= maxInputImages {
-		return errors.New("request exceeds the 20 image limit")
+	if err := s.checkNextImage(); err != nil {
+		return err
 	}
 	bound, ok := openAIImageTokenBound(upstream, detail)
 	if !ok {

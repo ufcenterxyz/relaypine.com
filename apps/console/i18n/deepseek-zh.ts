@@ -93,7 +93,7 @@ export const deepseekZh: DeepSeekCopy = {
   claudeCodeTitle: "在 Claude Code 中使用 DeepSeek",
   codexTitle: "在 Codex 中使用 DeepSeek",
   agentBodyLimit:
-    "请求上限为 2 MiB。已启用图片输入的 deepseek-flash 使用 Anthropic 格式时，含图片的请求最多 8 MiB、20 张图，图片以外仍限 2 MiB。建议在 30 万 Token 前自动压缩，模型名无需加 [1m]。",
+    "启用图片输入的 deepseek-flash 每次请求含历史消息最多 600 张图，超过 20 张仅走 DeepSeek 官方。网关默认限制为 2 MiB，Anthropic 格式的 Flash 图片请求可达 8 MiB，单图 base64 和非图片部分各限 2 MiB。建议在 30 万 Token 前自动压缩，模型名无需加 [1m]。",
   claudeCodeImages: "Claude Code 会把粘贴的截图发给当前模型，所以这里的 Claude Code 模型都使用支持图片的 {model}。",
   claudeCodeOptIn: "可选：主模型改用 {model}。",
   claudeCodeWebSearch: "通过 RelayPine 无法使用 DeepSeek 的联网搜索。请在 settings.json 中禁用 Claude Code 的 WebSearch 工具。",

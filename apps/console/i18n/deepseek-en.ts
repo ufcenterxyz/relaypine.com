@@ -103,7 +103,7 @@ export const deepseek = {
   claudeCodeTitle: "Claude Code with DeepSeek",
   codexTitle: "Codex with DeepSeek",
   agentBodyLimit:
-    "Requests are limited to 2 MiB. Anthropic deepseek-flash requests with image input enabled can include up to 20 images in 8 MiB total. Other content still has a 2 MiB limit. Compact before 300,000 tokens and omit the [1m] suffix.",
+    "With image input enabled, official deepseek-flash accepts up to 600 images across the conversation. Above 20 images, only the official route is eligible. The gateway allows 2 MiB per request, or 8 MiB for Anthropic Flash with up to 2 MiB per base64 image and 2 MiB of other content. Compact before 300,000 tokens and omit the [1m] suffix.",
   claudeCodeImages:
     "Claude Code sends pasted screenshots to the model it runs, so every Claude Code model here is {model}, which accepts images.",
   claudeCodeOptIn: "Optional: run {model} as the main model.",

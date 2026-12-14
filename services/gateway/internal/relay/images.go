@@ -6,16 +6,18 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
 )
 
-// These are local admission limits, deliberately narrower than the provider's.
-// The HTTP handler still enforces its existing 2 MiB limit for the whole body.
+// Image count, pixel budget and request body size are independent limits.
+// https://api-docs.deepseek.com/guides/vision
 const (
 	maxInputImages            = 20
+	maxFlashInputImages       = 600
 	maxImageDimension         = 8000
 	maxImagePixels      int64 = 16_000_000
 	maxTotalImagePixels       = 32_000_000
@@ -134,9 +136,20 @@ func (c contentPolicy) validateContainer(m map[string]json.RawMessage, omit stri
 	return c.validate(v, "")
 }
 
+func (s *imageInputSummary) checkNextImage() error {
+	limit := maxInputImages
+	if s.policy.flashImages {
+		limit = maxFlashInputImages
+	}
+	if len(s.Images)+s.OpenAIImages >= limit {
+		return fmt.Errorf("request exceeds the %d image limit", limit)
+	}
+	return nil
+}
+
 func (s *imageInputSummary) addImage(block map[string]json.RawMessage) error {
-	if len(s.Images) >= maxInputImages {
-		return errors.New("request exceeds the 20 image limit")
+	if err := s.checkNextImage(); err != nil {
+		return err
 	}
 	for key := range block {
 		if key != "type" && key != "source" && key != "cache_control" {

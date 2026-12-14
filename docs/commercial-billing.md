@@ -56,7 +56,7 @@ Flex 容量不足（上游 429，或回复、流的第一个事件以 `flex_unav
 
 ### Anthropic 图片输入的保守预留
 
-Messages 与 `count_tokens` 仅接受 user content（含 user 的 `tool_result.content`）中的内联 base64 静态 PNG/JPEG；图片 URL、上传文件引用和其他图片格式仍不支持。整个 JSON 请求仍限 2 MiB；本地最多 20 张、每轴 8,000 像素、单图 16,000,000 像素、总计 32,000,000 像素，所有限制同时执行。
+Messages 与 `count_tokens` 仅接受 user content（含 user 的 `tool_result.content`）中的内联 base64 静态 PNG/JPEG；图片 URL、上传文件引用和其他图片格式仍不支持。默认每次请求最多 20 张，整个 JSON 最多 2 MiB。启用图片输入的 deepseek-flash 最多 600 张，超过 20 张仅走官方，总请求上限 8 MiB，单图 base64 和非图片部分各限 2 MiB。网关解码限制为每轴 8,000 像素、单图 16,000,000 像素、总计 32,000,000 像素，所有限制同时执行。
 
 输入上界按下式计算，`ceil` 表示向上取整，宽高来自已验证图片：
 

@@ -182,7 +182,7 @@ DeepSeek 按终端用户 ID 隔离提示缓存。网关在每个 DeepSeek 请求
 
 ## 在编程 Agent 中使用
 
-普通请求上限为 2 MiB。开启图片输入的 Flash 经 Anthropic 接口可发送最多 20 张图，总请求上限 8 MiB，单图 base64 与非图片部分分别上限 2 MiB。超过限制时请在客户端压缩历史截图。请把自动压缩阈值设在 30 万 Token 以下，不要使用 `[1m]` 模型后缀。以下示例中的模型 ID 是常见的导入结果，请替换为后台实际发布的 ID；`https://relaypine.com` 换成你的部署地址。
+开启图片输入的 `deepseek-flash` 在 Messages、`count_tokens`、Chat Completions 和 Responses 中每次请求最多可含 600 张图，历史消息和工具返回的图片一并计数。超过 20 张仅走 DeepSeek 官方。按[官方图像规范](https://api-docs.deepseek.com/zh-cn/guides/vision/)，15 张及以上的图片每边最多 4096 像素。网关普通请求上限为 2 MiB，Flash 的 Anthropic 图片请求总上限为 8 MiB，单图 base64 与非图片部分各限 2 MiB，单图最多 1600 万像素，合计最多 3200 万像素。各项限制和模型上下文限制同时生效。超过限制时请在客户端压缩历史截图。请把自动压缩阈值设在 30 万 Token 以下，不要使用 `[1m]` 模型后缀。以下示例中的模型 ID 是常见的导入结果，请替换为后台实际发布的 ID；`https://relaypine.com` 换成你的部署地址。
 
 **Claude Code：**
 

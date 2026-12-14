@@ -254,7 +254,7 @@ func validatePayloadWithImages(m map[string]json.RawMessage, path, upstream stri
 // any other input, context_management on Messages (removed before forwarding),
 // and the loading records of client-side tool search. DeepSeek's own
 // server-side web tools are refused with their own reason.
-type contentPolicy struct{ deepseek, large bool }
+type contentPolicy struct{ deepseek, large, flashImages bool }
 
 // deepseekContentTypes are the content types DeepSeek models accept besides
 // every model's.

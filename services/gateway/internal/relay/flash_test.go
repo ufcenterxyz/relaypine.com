@@ -229,7 +229,11 @@ func TestFlashLargeToolImages(t *testing.T) {
 	h, f, _ := flashFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		b, _ := io.ReadAll(r.Body)
-		if bytes.Count(b, []byte("image/png")) != 20 || len(b) < 5800000 || !bytes.Contains(b, []byte(strings.Repeat("x", 300000))) {
+		n := bytes.Count(b, []byte("image/png"))
+		if n == 21 && !strings.HasPrefix(r.URL.Path, "/anthropic/") {
+			t.Error("extended image count sent to a non-official route")
+		}
+		if (n != 20 && n != 21) || len(b) < 5800000 || !bytes.Contains(b, []byte(strings.Repeat("x", 300000))) {
 			t.Error("lost images or context")
 		}
 		if strings.HasSuffix(r.URL.Path, "count_tokens") {
@@ -262,6 +266,9 @@ func TestFlashLargeToolImages(t *testing.T) {
 	}
 	path := "/anthropic" + countPath
 	check(path, big, 200)
+	extended := body(21, 300000, dsFlash)
+	check(path, extended, 200)
+	check("/anthropic/v1/messages", strings.Replace(extended, `{"model"`, `{"max_tokens":16,"model"`, 1), 200)
 	h.largeRequests.Store(maxLargeRequests)
 	if w := serve(h, path, big); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") == "" || h.largeRequests.Load() != maxLargeRequests {
 		t.Fatal("large request capacity guard")
@@ -269,14 +276,14 @@ func TestFlashLargeToolImages(t *testing.T) {
 	h.largeRequests.Store(0)
 	f.credentials[0].Enabled = false
 	check("/anthropic/v1/messages", strings.Replace(big, `{"model"`, `{"max_tokens":16,"model"`, 1), 200)
-	check(path, body(21, 100, dsFlash), 400)
+	check(path, extended, 503) // Only Bailian remains.
 	check(path, body(1, maxRequestBytes, dsFlash), 400)
 	check(path, body(0, flashBodyLimit, dsFlash), 400)
 	check(path, body(10, 100, dsPro), 400)
 	check("/openai/v1/chat/completions", big, 400)
 	f.key.Models = []string{dsPro}
 	check(path, big, 400)
-	if hits.Load() != 2 {
+	if hits.Load() != 4 {
 		t.Fatal("unexpected forwarding")
 	}
 }
@@ -314,5 +321,43 @@ func TestFlashStreamNeverReplaysPartialOutput(t *testing.T) {
 	w := serve(h, "/anthropic/v1/messages", `{"model":"deepseek-flash","messages":[{"role":"user","content":"ok"}],"max_tokens":10,"stream":true}`)
 	if hits.Load() != 1 || len(f.settlements) != 1 || f.settlements[0].Status != "failed" || !strings.Contains(w.Body.String(), "event: error") || strings.Contains(w.Body.String(), "bj-secret") {
 		t.Fatalf("stream failure: %d calls, HTTP %d", hits.Load(), w.Code)
+	}
+}
+
+func TestFlashImageCounts(t *testing.T) {
+	h, f, _ := deepseekFixture(t, nil)
+	pngBlock := imageBlock("png", fixtureImage(t, "png", 16, 16))
+	for _, tc := range []struct {
+		provider, path, field string
+		block                 any
+	}{
+		{"anthropic", "/v1/messages", "messages", pngBlock},
+		{"anthropic", countPath, "messages", pngBlock},
+		{"openai", "/v1/chat/completions", "messages", map[string]any{"type": "image_url", "image_url": map[string]any{"url": "https://example.com/a.png"}}},
+		{"openai", "/v1/responses", "input", map[string]any{"type": "input_image", "image_url": "https://example.com/a.png"}},
+	} {
+		for _, n := range []int{20, 21, 600, 601} {
+			t.Run(fmt.Sprintf("%s/%d", tc.path, n), func(t *testing.T) {
+				blocks := make([]any, n)
+				for i := range blocks {
+					blocks[i] = tc.block
+				}
+				body, err := json.Marshal(map[string]any{"model": dsFlash, tc.field: imageMessages(blocks...)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				p := plan{key: f.key, provider: tc.provider, path: tc.path, count: tc.path == countPath}
+				err = h.prepare(httptest.NewRequest("POST", tc.path, bytes.NewReader(body)), &p, f.models)
+				if n > 600 {
+					if err == nil || !strings.Contains(err.Error(), "600 image limit") {
+						t.Fatalf("over limit: %v", err)
+					}
+					return
+				}
+				if err != nil || p.inputImages != n || p.input < int64(n)*domain.DeepSeekImageTokens {
+					t.Fatalf("got images=%d input=%d err=%v", p.inputImages, p.input, err)
+				}
+			})
+		}
 	}
 }

@@ -138,7 +138,7 @@ type plan struct {
 	imageTool *imageToolPlan
 	// webSearch is set when a Responses request offers web_search.
 	webSearch *webSearchPlan
-	// inputImages counts the OpenAI image inputs of the request.
+	// inputImages includes images in user messages and nested tool results.
 	inputImages int
 	// contentType is the upstream body type; empty means JSON.
 	contentType string
@@ -841,7 +841,8 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 		return errors.New("model is unavailable or not allowed for this key")
 	}
 	deepseek := p.model.IsDeepSeek()
-	if p.large && (!p.model.IsDeepSeekFlash() || !p.model.AcceptsImages()) {
+	flashImages := p.model.IsDeepSeekFlash() && p.model.AcceptsImages()
+	if p.large && !flashImages {
 		return errors.New("request body exceeds 2 MiB")
 	}
 	if p.provider == "anthropic" {
@@ -863,7 +864,8 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 	if !validAccounting(p.model) || p.model.MaxOutputTokens <= 0 {
 		return errors.New("model has no complete price and output limit configuration")
 	}
-	images, err := contentPolicy{deepseek: deepseek, large: p.large}.validatePayload(m, p.path, p.model.UpstreamModel)
+	policy := contentPolicy{deepseek: deepseek, large: p.large, flashImages: flashImages}
+	images, err := policy.validatePayload(m, p.path, p.model.UpstreamModel)
 	if err != nil {
 		return err
 	}
@@ -882,7 +884,7 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 	}
 	// Only OpenAI's Chat Completions and Responses keep "flex" after validation.
 	p.flex = str(m["service_tier"]) == domain.ServiceTierFlex
-	p.inputImages = images.OpenAIImages
+	p.inputImages = images.OpenAIImages + len(images.Images)
 	if deepseek {
 		p.input, err = deepseekInputTokens(len(body), images)
 	} else {
@@ -1080,7 +1082,8 @@ func (h *Handler) candidates(ctx context.Context, p plan, config domain.RouteCon
 		} else if !domain.Routable(p.model, endpoint, p.provider) {
 			continue
 		} else if endpoint.Provider == domain.VendorBailian {
-			if c.WorkspaceID != "" || (p.path != "/v1/messages" && p.path != countPath) {
+			// The expanded image count is verified for the official route only.
+			if p.inputImages > maxInputImages || c.WorkspaceID != "" || (p.path != "/v1/messages" && p.path != countPath) {
 				continue
 			}
 			model = domain.BailianFlashID
