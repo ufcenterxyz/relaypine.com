@@ -47,12 +47,14 @@ type Repository interface {
 	SavePayload(context.Context, string, domain.RequestPayload) error
 }
 type Handler struct {
-	affinity      *redis.Client
-	largeRequests atomic.Int32
-	repo          Repository
-	limiter       routeLimiter
-	allowPrivate  bool
-	capture       bool
+	flashConnections  flashPool
+	firstMessageAfter time.Duration
+	affinity          *redis.Client
+	largeRequests     atomic.Int32
+	repo              Repository
+	limiter           routeLimiter
+	allowPrivate      bool
+	capture           bool
 	// limits keeps the rate limits official upstreams report for each key.
 	limits *limitRecorder
 	// target overrides endpoint addressing; tests point vendor presets at
@@ -1184,19 +1186,13 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 		result.status, result.code, result.message = status, "upstream_error", message
 		return result
 	}
-	tr, err := transport(c.proxyURL, h.allowPrivate)
+	tr, pooled, err := h.attemptTransport(p, c)
 	if err != nil {
 		*settlement = domain.Settlement{Status: "not_sent", Usage: domain.Usage{Known: true}, ErrorCode: "proxy_configuration"}
 		return reject(502, "Upstream proxy configuration unavailable")
 	}
-	defer tr.CloseIdleConnections()
-	if h.replyTimeout > 0 {
-		tr.ResponseHeaderTimeout = h.replyTimeout
-	}
-	if p.stream {
-		// The heartbeat keeps a streamed reply's client connected while the
-		// upstream is silent, so the request deadline bounds the wait.
-		tr.ResponseHeaderTimeout = 0
+	if !pooled {
+		defer tr.CloseIdleConnections()
 	}
 	target, err := upstreamURL(c.base, p.path, h.allowPrivate)
 	if err != nil {
@@ -1212,20 +1208,37 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 		return result
 	}
 	requestCtx := r.Context()
+	var cancelStream context.CancelCauseFunc
 	var stall *stallWatch
-	if c.deepseek && p.stream {
+	var timings *flashTiming
+	if p.flashMessages() {
+		timings = &flashTiming{start: time.Now()}
+		defer timings.finish(p, c, settlement)
+	}
+	bailian := c.endpoint.Provider == domain.VendorBailian
+	if (c.deepseek || bailian) && p.stream {
 		// DeepSeek streams keep-alive comments while a request waits, and its
 		// output while it runs: a silent stream is stuck.
-		var cancel context.CancelCauseFunc
-		requestCtx, cancel = context.WithCancelCause(requestCtx)
-		defer cancel(nil)
-		stall = watchStall(h.stallTimeout(), cancel)
+		requestCtx, cancelStream = context.WithCancelCause(requestCtx)
+		defer cancelStream(nil)
+		stall = watchStall(h.stallTimeout(), cancelStream)
 		defer stall.stop()
+		if bailian && timings != nil {
+			wait := h.firstMessageAfter
+			if wait <= 0 {
+				wait = bailianFirstMessageTimeout
+			}
+			timings.arm(cancelStream, wait, len(body))
+		}
 	}
 	var upstream *http.Request
 	var sent atomic.Bool
 	if err == nil {
-		ctx := httptrace.WithClientTrace(requestCtx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }, WroteRequest: func(httptrace.WroteRequestInfo) { sent.Store(true) }})
+		trace := &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }, WroteRequest: func(httptrace.WroteRequestInfo) { sent.Store(true) }}
+		if timings != nil {
+			timings.trace(trace)
+		}
+		ctx := httptrace.WithClientTrace(requestCtx, trace)
 		upstream, err = http.NewRequestWithContext(ctx, r.Method, target, bytes.NewReader(body))
 	}
 	if err != nil {
@@ -1268,6 +1281,12 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 	}
 	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(upstream)
+	if timings != nil && err == nil {
+		timings.receivedHeaders()
+		if response.StatusCode != http.StatusOK {
+			timings.stopFirst(false)
+		}
+	}
 	if err == nil && !c.backup {
 		if l, ok := reportedLimit(c.endpoint.Provider, response.Header); ok {
 			h.limits.note(c.credential.ID, c.model, l)
@@ -1287,6 +1306,17 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 				// take it without any risk of a second inference run.
 				h.cool([]limits{{scope: "credential:" + c.credential.ID}}, failureCooldown)
 				return reject(502, "Upstream connection failed")
+			}
+		}
+		if bailian && sent.Load() && r.Context().Err() == nil {
+			// The provider may have started inference. Cool the route for subsequent
+			// requests but never replay this one.
+			w.Header().Set("X-Should-Retry", "false")
+			h.cool([]limits{{scope: "credential:" + c.credential.ID}}, failureCooldown)
+			if errors.Is(context.Cause(requestCtx), errBailianFirst) || stall.fired() {
+				settlement.ErrorCode = "upstream_timeout"
+				fail(w, 503, "upstream_timeout", "The upstream did not start the message in time. The request was not replayed.")
+				return
 			}
 		}
 		var timeout net.Error
@@ -1393,7 +1423,14 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 			h.deepseekStream(w, r, response, stallReader{response.Body, stall}, p, settlement, stall)
 			return
 		}
-		h.stream(w, r, response, p, c, settlement)
+		h.stream(w, r, response, p, c, settlement, timings, stall)
+		if pooled && bailian && response.ProtoMajor == 1 && settlement.Status == "completed" {
+			// The SSE stop may precede the terminating HTTP chunk. Give it a
+			// short, bounded opportunity to arrive so the connection is reusable.
+			drain := time.AfterFunc(250*time.Millisecond, func() { cancelStream(nil) })
+			_, _ = io.CopyN(io.Discard, response.Body, 4096)
+			drain.Stop()
+		}
 		return
 	}
 	if p.image != nil {

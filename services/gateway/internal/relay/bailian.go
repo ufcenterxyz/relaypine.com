@@ -76,6 +76,17 @@ func flashReply(message map[string]json.RawMessage) ([]byte, error) {
 	return json.Marshal(message)
 }
 
+// Bailian sends a provisional prompt size before the cache lookup. A complete
+// delta replaces the estimate, including when the uncached input becomes zero.
+func bailianUsage(raw json.RawMessage) bool {
+	u := object(raw)
+	if u["cache_read_input_tokens"] == nil || u["cache_creation_input_tokens"] == nil {
+		return false
+	}
+	tokens, valid := parseRouteUsage(raw, domain.VendorAnthropic, true)
+	return valid && (tokens.InputTokens > 0 || tokens.CachedTokens > 0 || tokens.CacheWriteTokens > 0)
+}
+
 func bailianFrame(frame, data []byte, failed bool) ([]byte, error) {
 	if failed {
 		return []byte("event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"upstream_error\",\"message\":\"The upstream request failed.\"}}\n"), nil
@@ -84,7 +95,16 @@ func bailianFrame(frame, data []byte, failed bool) ([]byte, error) {
 	if str(event["type"]) != "message_start" {
 		return frame, nil
 	}
-	msg, err := flashReply(object(event["message"]))
+	message := object(event["message"])
+	if raw := message["usage"]; !bailianUsage(raw) && len(raw) != 0 {
+		// Some SDKs take the maximum over all events. Do not expose a
+		// speculative input count that can dwarf the final uncached total.
+		if usage := object(raw); usage != nil {
+			usage["input_tokens"] = json.RawMessage("0")
+			message["usage"], _ = json.Marshal(usage)
+		}
+	}
+	msg, err := flashReply(message)
 	if err != nil {
 		return nil, err
 	}

@@ -22,6 +22,14 @@ RelayPine 把 DeepSeek 官方 API 当作官方上游：一把 DeepSeek Key 同�
 5. 用相同会话连续发送相同长前缀，查看请求详情中的服务方、上游密钥和缓存读取量。Anthropic 缓存命中占比用 `cache_read_input_tokens / (input_tokens + cache_creation_input_tokens + cache_read_input_tokens)`，分母为零时跳过。OpenAI 的 `prompt_tokens` 已含缓存。按会话、供应商分别核对，排除 count_tokens。
 6. 在隔离测试 Redis 上设置 `REDIS_TEST_ADDR`，进入 `services/gateway` 后运行 `go test -race -count=1 ./internal/relay -run 'TestFlash|TestBailian'`，覆盖双会话选路、流式缓存统计、拒绝和容量降级、模型与主机隔离、多图边界。测试全部使用合成凭据。
 
+### 百炼流式计量与等待时间
+
+百炼的 `message_start` 可能只提供尚未拆分缓存的输入估算。网关将这类初始事件的 `input_tokens` 显示为 0，完整的 `message_delta` 会替换预估并给出输入、缓存读取、缓存创建及输出的最终计数。只有初始估算时不会按估算向客户扣款。例如起始预估 1740、结束输入 23、缓存读取 1664 时，合计输入为 1687。
+
+直连通道按供应商和工作空间主机复用连接，代理通道独立建连。百炼流式请求上传完毕后，若 45 秒仍未收到有效的 `message_start`，网关会终止等待。心跳、ping 和响应头均不能重置这个期限。已发送且结果不明的请求不会自动重发。流开始后按 3 分钟有效事件空闲超时处理。临时连接故障会使该密钥短暂退出候选。
+
+排查慢请求时可按请求 ID 查找 `Flash upstream timing`。日志仅记录失败或转发用时至少 3 秒的尝试。各时间均为从本次尝试开始计算的毫秒数。`connected_ms` 表示拿到连接，`written_ms` 表示写完上游请求，`first_byte_ms` 表示收到上游响应首字节，`headers_ms` 表示读完响应头，`message_start_ms` 用于百炼首条有效消息，`attempt_ms` 为本次尝试总耗时。0 表示不足 1 毫秒或事件未发生。请求列表的 `latency_ms` 还涵盖多次尝试，起点是首次成功预留之后，终点在结算和正文留存之前。
+
 ## 客户端接入
 
 | SDK | base URL | 接口 |

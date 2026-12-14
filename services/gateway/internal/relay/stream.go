@@ -3,6 +3,7 @@ package relay
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +21,8 @@ const maxFrameBytes = 1 << 20
 var cumulativeTokens = map[string]bool{"input_tokens": true, "output_tokens": true, "cache_read_input_tokens": true, "cache_creation_input_tokens": true}
 
 type streamTracker struct {
-	usage domain.Usage
+	bailian, promptConfirmed bool
+	usage                    domain.Usage
 	// The image tool's tokens from the final Response, and the partial
 	// images the stream delivered.
 	toolText, toolImage, toolOutput int64
@@ -108,6 +110,12 @@ func (t *streamTracker) inspect(data []byte, p plan) (string, error) {
 		if kind == "message_start" {
 			usageRaw = object(obj["message"])["usage"]
 		}
+		if t.bailian && (kind == "message_start" || kind == "message_delta") && bailianUsage(usageRaw) {
+			// This event is a self-contained measurement. In particular,
+			// never merge the initial estimate into the final prompt.
+			t.anthropic = map[string]json.RawMessage{}
+			t.promptConfirmed = true
+		}
 		u := object(usageRaw)
 		if len(usageRaw) > 0 && string(usageRaw) != "null" && u == nil {
 			// A malformed explicit update invalidates earlier partial totals.
@@ -129,7 +137,7 @@ func (t *streamTracker) inspect(data []byte, p plan) (string, error) {
 		raw, _ := json.Marshal(t.anthropic)
 		parsed, ok := parseRouteUsage(raw, p.provider, t.deepseek)
 		t.usage = domain.Usage{}
-		if ok {
+		if ok && (!t.bailian || t.promptConfirmed) {
 			t.usage = parsed
 		}
 		if kind == "message_stop" {
@@ -253,7 +261,7 @@ func (t *streamTracker) inspectChoices(raw json.RawMessage) {
 	}
 }
 
-func (h *Handler) stream(w http.ResponseWriter, r *http.Request, response *http.Response, p plan, c candidate, s *domain.Settlement) {
+func (h *Handler) stream(w http.ResponseWriter, r *http.Request, response *http.Response, p plan, c candidate, s *domain.Settlement, timings *flashTiming, stall *stallWatch) {
 	frameLimit := maxFrameBytes
 	// Request inspection keeps image events without their base64 images.
 	capture := captureOf(w)
@@ -265,7 +273,8 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request, response *http.
 	}
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 64<<10), frameLimit)
-	tracker := streamTracker{deepseek: c.endpoint.Provider == domain.VendorBailian}
+	bailian := c.endpoint.Provider == domain.VendorBailian
+	tracker := streamTracker{deepseek: bailian, bailian: bailian}
 	frame := []byte{}
 	committed := false
 	clientFailed := false
@@ -302,10 +311,17 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request, response *http.
 			if err != nil {
 				return err
 			}
-			if c.endpoint.Provider == domain.VendorBailian {
+			if bailian {
 				frame, err = bailianFrame(frame, data, tracker.failed)
 				if err != nil {
 					return err
+				}
+				kind := str(object(data)["type"])
+				if kind == "message_start" && timings != nil {
+					timings.stopFirst(true)
+				}
+				if kind != "" && kind != "ping" {
+					stall.touch()
 				}
 			}
 			if tracker.flexRefused && !committed {
@@ -413,6 +429,13 @@ func (h *Handler) stream(w http.ResponseWriter, r *http.Request, response *http.
 		if !tracker.failed && !bindingFailed && (r.Context().Err() != nil || clientFailed) {
 			s.Status = "canceled"
 			s.ErrorCode = "client_disconnected"
+		}
+		if bailian && s.Status == "failed" && !tracker.failed {
+			w.Header().Set("X-Should-Retry", "false")
+			h.cool([]limits{{scope: "credential:" + c.credential.ID}}, failureCooldown)
+			if stall.fired() || response.Request != nil && errors.Is(context.Cause(response.Request.Context()), errBailianFirst) {
+				s.ErrorCode = "upstream_timeout"
+			}
 		}
 		// A partial usage object is not a verified total. Retain the upstream
 		// reservation for reconciliation. A verified terminal event remains usable
