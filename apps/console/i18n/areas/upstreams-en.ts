@@ -2,7 +2,7 @@
 export const upstreamsEn = {
   bailianHost: "Alibaba Cloud Bailian (Beijing)",
   bailianURL: "Enter the Beijing workspace URL in the form https://ws-….cn-beijing.maas.aliyuncs.com/apps/anthropic",
-  bailianMapping: "Anthropic deepseek-flash maps to deepseek-v4.1-flash-1017. Load balancing is the default. Callers can enable X-Relaypine-Sticky and set X-Relaypine-Sticky-Max-Wait-Seconds from 0 to 3600 seconds (default 180).",
+  bailianMapping: "Anthropic deepseek-flash maps to deepseek-v4.1-flash-1017. Available providers take turns by default. The routing strategy selects a key within each provider. Callers can enable X-Relaypine-Sticky and set X-Relaypine-Sticky-Max-Wait-Seconds from 0 to 3600 seconds (default 180).",
   bailianVerify: "Verification sends a fixed count_tokens request to this workspace. Set TPM to match your quota. Long sessions can exceed the default of 100,000.",
   billingSource: "API funding",
   allSources: "All funding sources",

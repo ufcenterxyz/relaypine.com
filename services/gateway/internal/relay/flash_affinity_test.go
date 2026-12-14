@@ -351,7 +351,7 @@ func TestFlashOptInAndWaitIsolation(t *testing.T) {
 	}
 	l.loads = map[string]float64{ds: .7}
 	run("A", "", "", 200, true)
-	run("A", "false", "0", 200, true)
+	run("A", "false", "0", 200, false)
 	run("A", "", "0", 200, true)
 	if h.affinity.Get(ctx, key("A")).Val() != pin {
 		t.Fatal("opt-out modified the pin")
@@ -377,6 +377,7 @@ func TestFlashOptInAndWaitIsolation(t *testing.T) {
 	run("E", "true", "0", 200, true)
 	run("F", "true", "", 503, false)
 	status.Store(0)
+	run("F", "false", "", 200, true)
 	run("F", "false", "", 200, false)
 	health := flashHealth(flashRoute(candidate{endpoint: f.endpoints[0], credential: f.credentials[0]}))
 	if h.affinity.Exists(ctx, health).Val() != 0 || h.affinity.Get(ctx, key("A")).Val() != pin {

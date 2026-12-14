@@ -30,7 +30,7 @@ func TestBailianFinalPromptReplacesEstimate(t *testing.T) {
 		input, read int
 	}{{"cold", 1687, 0}, {"hot", 23, 1664}, {"fully cached", 0, 1687}} {
 		t.Run(tc.name, func(t *testing.T) {
-			h, f, l := flashFixture(t, func(w http.ResponseWriter, r *http.Request) {
+			h, f, _ := flashFixture(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Accept") == "text/event-stream" {
 					writeBailianStart(w)
 					writeBailianDelta(w, tc.input, tc.read)
@@ -38,7 +38,7 @@ func TestBailianFinalPromptReplacesEstimate(t *testing.T) {
 				}
 				fmt.Fprintf(w, `{"model":%q,"usage":{"input_tokens":%d,"output_tokens":49,"cache_creation_input_tokens":0,"cache_read_input_tokens":%d}}`, domain.BailianFlashID, tc.input, tc.read)
 			})
-			l.loads = map[string]float64{"credential:ds-key": .7}
+			f.credentials[0].Enabled = false
 			w := serve(h, "/anthropic/v1/messages", flashStreamBody)
 			if w.Code != 200 || strings.Contains(w.Body.String(), "1740") || !strings.Contains(w.Body.String(), fmt.Sprintf(`"input_tokens":%d`, tc.input)) || !strings.Contains(w.Body.String(), "message_stop") {
 				t.Fatalf("client saw the estimate or lost usage %.550s", w.Body.String())

@@ -482,6 +482,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reserved, costReserve = reserved+fee, costReserve+fee
 	}
 	p.reserved = reserved
+	h.rotateFlash(ctx, p, candidates, costReserve)
 	h.route(w, r, p, sharedLimits(p, config), candidates, reserved, costReserve)
 }
 
@@ -1204,21 +1205,6 @@ func (h *Handler) candidates(ctx context.Context, p plan, config domain.RouteCon
 		}
 		return a.credential.ID < b.credential.ID
 	})
-	// Preserve the configured load, budget and priority ordering. With no
-	// sticky opt-in, rotate only among equal leading Flash candidates.
-	if p.pin == nil && p.flashMessages() && len(result) > 1 {
-		first := result[0]
-		n := 1
-		for n < len(result) && result[n].score == first.score && result[n].balance == first.balance && result[n].credential.Priority == first.credential.Priority {
-			n++
-		}
-		if n > 1 {
-			i := int((h.flashRotation.Add(1) - 1) % uint64(n))
-			selected := result[i]
-			copy(result[1:i+1], result[:i])
-			result[0] = selected
-		}
-	}
 	return result, nil
 }
 
