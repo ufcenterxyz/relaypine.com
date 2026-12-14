@@ -113,7 +113,7 @@ func TestFlashStickySessionsAndFailover(t *testing.T) {
 	}
 	client := redis.NewClient(&redis.Options{Addr: addr})
 	defer client.Close()
-	var refuse atomic.Bool
+	var refuse atomic.Int32
 	calls := make(chan string, 20)
 	const system = `[{"type":"text","text":"stable prefix","cache_control":{"type":"ephemeral"}}]`
 	h, f, l := flashFixture(t, func(w http.ResponseWriter, r *http.Request) {
@@ -127,8 +127,8 @@ func TestFlashStickySessionsAndFailover(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer "+secret || r.Header.Get("X-Api-Key") != "" || r.Header.Get("Anthropic-Version") != "2023-06-01" || r.Header.Get("Anthropic-Beta") != "" || r.Header.Get("X-Claude-Code-Session-Id") != "" || str(obj["model"]) != model || string(obj["system"]) != system || bytes.Contains(body, []byte("session_id")) {
 			t.Error("wrong secret, protocol, alias or prefix")
 		}
-		if route == "ds" && refuse.Swap(false) {
-			http.Error(w, "private failure", 429)
+		if status := refuse.Swap(0); route == "ds" && status > 0 {
+			http.Error(w, "private failure", int(status))
 			return
 		}
 		if r.URL.Path == prefix+countPath {
@@ -165,10 +165,16 @@ func TestFlashStickySessionsAndFailover(t *testing.T) {
 			fields = ""
 			path += "/count_tokens"
 		}
-		w := serve(h, path+"?beta=true", `{"model":"deepseek-flash","metadata":{"user_id":`+string(meta)+`},"system":`+system+`,"messages":[{"role":"user","content":"hello"}]`+fields+`}`)
+		w := serveSticky(h, path+"?beta=true", `{"model":"deepseek-flash","metadata":{"user_id":`+string(meta)+`},"system":`+system+`,"messages":[{"role":"user","content":"hello"}]`+fields+`}`)
 		var got string
 		for len(calls) > 0 {
 			got += <-calls
+		}
+		if kind == "retry" {
+			if w.Code != 429 || got != want || w.Header().Get("Retry-After") == "" {
+				t.Fatalf("retry expected %q got %q HTTP %d", want, got, w.Code)
+			}
+			return
 		}
 		if w.Code != 200 || got != want || strings.Contains(w.Body.String(), domain.BailianFlashID) || strings.Contains(w.Body.String(), "private failure") {
 			t.Fatalf("session %q %s wanted %s got %s HTTP %d %.310s", id, kind, want, got, w.Code, w.Body.String())
@@ -194,16 +200,19 @@ func TestFlashStickySessionsAndFailover(t *testing.T) {
 	l.loads = map[string]float64{"credential:bj-key": .9}
 	run("B", "count", "bj")
 	run("B", "stream", "bj")
-	refuse.Store(true)
+	refuse.Store(429)
+	run("A", "retry", "ds")
+	run("A", "message", "ds")
+	refuse.Store(402)
 	run("A", "message", "dsbj")
 	run("A", "message", "bj")
 	run("", "message", "ds")
 	l.loads = map[string]float64{"credential:ds-key": .9}
 	run("", "message", "ds")
 	l.denied = map[string]bool{"credential:bj-key": true}
-	run("B", "message", "ds")
+	run("B", "retry", "")
 	l.denied = nil
-	run("B", "message", "ds")
+	run("B", "message", "bj")
 	key := flashSession(h.identityKey, f.key, nil, "user_x_session_B")
 	if ttl := client.TTL(context.Background(), key).Val(); ttl < flashAffinityTTL-time.Minute || ttl > flashAffinityTTL {
 		t.Errorf("bad ttl: %v", ttl)

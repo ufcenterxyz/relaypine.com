@@ -18,9 +18,27 @@ RelayPine 把 DeepSeek 官方 API 当作官方上游：一把 DeepSeek Key 同�
 1. 在管理端启用 DeepSeek 的 `deepseek-flash`，公开 ID 和上游 ID 保持一致。如需视觉输入，启用 `text,image`。官方 Key 可单独使用。
 2. 在上游管理添加 API 地址，选择“阿里云百炼（北京）”，填入工作空间完整的 `https://ws-….cn-beijing.maas.aliyuncs.com/apps/anthropic` 地址。保存后单独添加该工作空间的 Key，点击验证会用固定的 ping 调用 `count_tokens`。认证固定为 Bearer，实际模型为 `deepseek-v4.1-flash-1017`。根据实际配额调整每分钟 Token 数和配额组，百炼默认 10 万 TPM 可能不足以处理长会话。停用这条通道时关闭对应地址或密钥。
 3. Claude Code 使用 `https://relaypine.com/anthropic` 和 `deepseek-flash`。只有 Messages 和 count_tokens 会选用百炼，两个 OpenAI 接口始终只用官方。两条通道的客户计费都采用同一模型价格，网关记录的百炼成本也是按该模型费率估算，实际费用以供应商账单为准。
-4. 新会话根据负载策略选择上游，同分时按会话散列分配。网关先取 `X-Claude-Code-Session-Id`，再取 `metadata.user_id` 中的 JSON 字段 `session_id` 或旧格式的 `_session_` 后缀。缺少会话标识时按访问密钥和模型复用。Redis 在租户、项目和访问密钥范围内保存摘要，两小时无请求后过期。额度、并发、限流或明确拒绝导致切换时，后续请求优先使用新通道。已输出或处理结果不明的请求不会重发。两家缓存独立，切换后的首次请求可能是冷缓存。
+4. 默认按负载与优先级选路，条件相同时轮转。仅当请求携带 `X-Relaypine-Sticky: true` 时才启用会话绑定，新会话同分时按会话散列分配。网关先取 `X-Claude-Code-Session-Id`，再取 `metadata.user_id` 中的 JSON 字段 `session_id` 或旧格式的 `_session_` 后缀。缺少会话标识时按访问密钥和模型复用。Redis 在租户、项目和访问密钥范围内保存摘要，两小时无请求后过期。首次发送前即绑定厂商。切换后优先使用新通道。已输出或处理结果不明的请求不会重发。两家缓存独立，切换后的首次请求可能是冷缓存。
 5. 用相同会话连续发送相同长前缀，查看请求详情中的服务方、上游密钥和缓存读取量。Anthropic 缓存命中占比用 `cache_read_input_tokens / (input_tokens + cache_creation_input_tokens + cache_read_input_tokens)`，分母为零时跳过。OpenAI 的 `prompt_tokens` 已含缓存。按会话、供应商分别核对，排除 count_tokens。
 6. 在隔离测试 Redis 上设置 `REDIS_TEST_ADDR`，进入 `services/gateway` 后运行 `go test -race -count=1 ./internal/relay -run 'TestFlash|TestBailian'`，覆盖双会话选路、流式缓存统计、拒绝和容量降级、模型与主机隔离、多图边界。测试全部使用合成凭据。
+
+### 按请求启用会话绑定
+
+在 Claude Code 的 `ANTHROPIC_CUSTOM_HEADERS` 中按行加入下面两项。只对 `deepseek-flash` 的 Anthropic Messages 和 count_tokens 生效，上游收不到这两个请求头。
+
+```http
+X-Relaypine-Sticky: true
+X-Relaypine-Sticky-Max-Wait-Seconds: 180
+```
+
+省略第一项或设为 `false` 时按普通路由处理，不读写已有的会话绑定。开启后第二项为 0 到 3600 的整数秒，缺省为 180。0 允许在安全的前提下立即切换。正数从首次已知故障计时，每次调用按自己的设置判断。网关不会阻塞单个请求等待整个窗口，客户端可在收到可重试错误后按提示重试。非法或重复的有效设置会返回 400。
+
+### 切换厂商的条件
+
+- 短暂故障可在同一厂商内改用其他可用密钥。没有可用线路时，未发送或已明确拒绝的请求返回带 `Retry-After` 的错误，通常为 429 或 503。已发送且结果不明的请求不会重放，流已开始时会收到 SSE 错误事件。
+- 各副本通过 Redis 共享同一上游密钥的故障记录。相邻故障间隔最多 75 秒，跨度达到指定等待时间（默认 180 秒）时必须再次确认故障。成功会清零，单次失败后空等三分钟不生效。跨厂商切换前会原子复核原绑定及最新记录。最近一次确认仅在 15 秒内有效，以便已发出且结果不明的请求只影响下一次新请求。普通限流、鉴权失败、工作空间配额及临时预留不等于余额耗尽。本地限流和冷却不计入故障次数。
+- 允许立即切换的信号包括 [DeepSeek 官方 402](https://api-docs.deepseek.com/quick_start/error_codes)、[百炼 Arrearage](https://help.aliyun.com/zh/model-studio/error-code-start) 及上游密钥已结算支出达到预算上限。对外响应不返回供应商余额或密钥。
+- 在隔离 Redis 上运行 `go test -race -count=1 ./internal/relay -run 'TestFlash(Opt|Window|Concurrent|Budget|OutOfFunds|Sticky|Sent)'` 可验证可选请求头、等待时间隔离、首次失败、空白期、恢复、179 秒和 180 秒边界、跨副本并发绑定、余额与限流，以及发送结果不明时的处理。
 
 ### 百炼流式计量与等待时间
 

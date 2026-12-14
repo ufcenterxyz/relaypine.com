@@ -1,7 +1,6 @@
 package relay
 
 import (
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -89,25 +88,4 @@ func flashSession(key []byte, access domain.AccessKey, header http.Header, user 
 
 func flashRoute(c candidate) string {
 	return redisKey(c.endpoint.ID + "\x00" + c.credential.ID)
-}
-
-// This is a preference only. The limiter, budget reservation and reroute still
-// run on every attempt. An admitted replacement takes over the sliding TTL.
-func (h *Handler) preferredFlash(ctx context.Context, key string) string {
-	if key == "" || h.affinity == nil {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
-	defer cancel()
-	value, _ := h.affinity.Get(ctx, key).Result()
-	return value
-}
-
-func (h *Handler) rememberFlash(ctx context.Context, key string, c candidate) {
-	if key == "" || h.affinity == nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
-	defer cancel()
-	_ = h.affinity.Set(ctx, key, flashRoute(c), flashAffinityTTL).Err()
 }

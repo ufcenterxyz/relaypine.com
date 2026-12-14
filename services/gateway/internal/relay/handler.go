@@ -47,6 +47,7 @@ type Repository interface {
 	SavePayload(context.Context, string, domain.RequestPayload) error
 }
 type Handler struct {
+	flashRotation     atomic.Uint64
 	flashConnections  flashPool
 	firstMessageAfter time.Duration
 	affinity          *redis.Client
@@ -109,7 +110,7 @@ type candidate struct {
 	model, base, authMode string
 }
 type plan struct {
-	affinityKey               string
+	pin                       *flashPin
 	large                     bool
 	key                       domain.AccessKey
 	model                     domain.Model
@@ -170,6 +171,7 @@ type plan struct {
 
 // attempt is the outcome of one upstream call.
 type attempt struct {
+	exhausted  bool
 	settlement domain.Settlement
 	// retry marks a definitive rejection before any output: nothing was written
 	// to the client, so another route may still serve the request.
@@ -348,7 +350,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				fail(w, 429, "rate_limit_error", err.Error())
 				return
 			}
-			if errors.Is(err, errDeepSeekIsolation) {
+			if errors.Is(err, errDeepSeekIsolation) || errors.Is(err, errAffinityUnavailable) {
 				fail(w, 503, "configuration_unavailable", err.Error())
 				return
 			}
@@ -406,6 +408,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	candidates, err := h.candidates(ctx, p, config)
 	if err != nil {
+		if p.pin != nil {
+			w.Header().Set("Retry-After", "5")
+		}
 		if errors.Is(err, store.ErrUntrackedCostBudget) {
 			fail(w, 402, "untracked_cost_budget", "Usage-only models cannot enforce an upstream monetary budget. Use a credential without a local monetary cap, or configure this model for metered billing.")
 			return
@@ -418,6 +423,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(candidates) == 0 {
+		if p.pin.bound() {
+			flashRetry(w)
+			return
+		}
 		fail(w, 503, "upstream_unavailable", "No eligible upstream for this model")
 		return
 	}
@@ -617,7 +626,7 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 			break
 		}
 		c := &candidates[i]
-		if failedEndpoints[c.endpoint.ID] {
+		if !p.pin.permits(*c) || failedEndpoints[c.endpoint.ID] {
 			continue
 		}
 		// Cost is a hard eligibility condition, even when load is the ranking
@@ -701,8 +710,19 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 			keeper.set(held)
 		}
 		attempts++
-		h.rememberFlash(r.Context(), p.affinityKey, *c)
+		if !h.admitFlash(ctx, p.pin, *c) {
+			last = attempt{settlement: domain.Settlement{Status: "not_sent", Usage: domain.Usage{Known: true}, ErrorCode: "affinity_changed"}}
+			flashRetry(w)
+			return
+		}
 		last = h.forward(w, r, p, *c)
+		if p.pin == nil && p.flashMessages() && h.affinity != nil && last.settlement.Status == "completed" {
+			// A successful ordinary call proves recovery too. This clears
+			// credential health evidence without reading or changing any pin.
+			_ = h.affinity.Del(ctx, flashHealth(flashRoute(*c))).Err()
+		} else {
+			h.observeFlash(ctx, p.pin, last)
+		}
 		if !last.retry {
 			return
 		}
@@ -718,6 +738,8 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 			// The request can run once any refused route frees.
 			w.Header().Set("Retry-After", strconv.FormatInt(retryAfter(capacityErr.wait), 10))
 			fail(w, 429, "rate_limit_exceeded", "All eligible upstream capacity is in use")
+		} else if p.pin.bound() {
+			flashRetry(w)
 		} else if untrackedBudget {
 			fail(w, 402, "untracked_cost_budget", "Usage-only models cannot enforce an upstream monetary budget. Use a credential without a local monetary cap, or configure this model for metered billing.")
 		} else {
@@ -726,6 +748,9 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, p plan, shared [
 		return
 	}
 	// No other route accepted the request; report the last rejection.
+	if p.pin.bound() && last.retryAfter == "" {
+		last.retryAfter = "5"
+	}
 	if last.retryAfter != "" {
 		w.Header().Set("Retry-After", last.retryAfter)
 	}
@@ -848,8 +873,10 @@ func (h *Handler) prepare(r *http.Request, p *plan, models []domain.Model) error
 		if err = p.checkDeepSeek(m); err != nil {
 			return err
 		}
-		if h.affinity != nil && p.provider == "anthropic" && p.model.IsDeepSeekFlash() {
-			p.affinityKey = flashSession(h.identityKey, p.key, r.Header, p.clientUser)
+		if p.flashMessages() {
+			if err := h.configureFlash(p, r.Header); err != nil {
+				return err
+			}
 		}
 	}
 	// Only OpenAI's Chat Completions and Responses keep "flex" after validation.
@@ -1119,7 +1146,9 @@ func (h *Handler) candidates(ctx context.Context, p plan, config domain.RouteCon
 	// Balanced strategy accounts for normalized load and the remaining budget
 	// fraction; priority is a stable tie-breaker, never an override of capacity.
 	// Backups always follow every primary route, in the operator's order.
-	sticky := h.preferredFlash(ctx, p.affinityKey)
+	if err := h.loadFlash(ctx, p.pin, endpoints, credentials); err != nil {
+		return nil, err
+	}
 	sort.SliceStable(result, func(i, j int) bool {
 		a, b := result[i], result[j]
 		if a.backup != b.backup {
@@ -1131,8 +1160,12 @@ func (h *Handler) candidates(ctx context.Context, p plan, config domain.RouteCon
 			}
 			return a.credential.ID < b.credential.ID
 		}
-		if sticky != "" {
-			pa, pb := sticky == flashRoute(a), sticky == flashRoute(b)
+		if p.pin.bound() {
+			sa, sb := p.pin.vendor == a.endpoint.Provider, p.pin.vendor == b.endpoint.Provider
+			if sa != sb {
+				return sa
+			}
+			pa, pb := p.pin.route == flashRoute(a), p.pin.route == flashRoute(b)
 			if pa != pb {
 				return pa
 			}
@@ -1166,11 +1199,26 @@ func (h *Handler) candidates(ctx context.Context, p plan, config domain.RouteCon
 		if a.credential.Priority != b.credential.Priority {
 			return a.credential.Priority > b.credential.Priority
 		}
-		if p.affinityKey != "" {
-			return redisKey(p.affinityKey+flashRoute(a)) < redisKey(p.affinityKey+flashRoute(b))
+		if p.pin != nil {
+			return redisKey(p.pin.key+flashRoute(a)) < redisKey(p.pin.key+flashRoute(b))
 		}
 		return a.credential.ID < b.credential.ID
 	})
+	// Preserve the configured load, budget and priority ordering. With no
+	// sticky opt-in, rotate only among equal leading Flash candidates.
+	if p.pin == nil && p.flashMessages() && len(result) > 1 {
+		first := result[0]
+		n := 1
+		for n < len(result) && result[n].score == first.score && result[n].balance == first.balance && result[n].credential.Priority == first.credential.Priority {
+			n++
+		}
+		if n > 1 {
+			i := int((h.flashRotation.Add(1) - 1) % uint64(n))
+			selected := result[i]
+			copy(result[1:i+1], result[:i])
+			result[0] = selected
+		}
+	}
 	return result, nil
 }
 
@@ -1308,6 +1356,10 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 				return reject(502, "Upstream connection failed")
 			}
 		}
+		if p.pin != nil && sent.Load() {
+			// No retry hint for an ambiguous send, even on the official route.
+			w.Header().Set("X-Should-Retry", "false")
+		}
 		if bailian && sent.Load() && r.Context().Err() == nil {
 			// The provider may have started inference. Cool the route for subsequent
 			// requests but never replay this one.
@@ -1355,6 +1407,9 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, p plan, c cand
 			settlement.Usage = domain.Usage{Known: true}
 			failFlexUnavailable(w, upstreamRetryAfter(response.Header.Get("Retry-After")))
 			return
+		}
+		if p.pin != nil {
+			result.exhausted = flashOutOfFunds(c, status, raw)
 		}
 		h.coolRejected(c, response, raw)
 		settlement.Status = "failed"
